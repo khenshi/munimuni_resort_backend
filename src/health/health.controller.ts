@@ -1,0 +1,30 @@
+import { Controller, Get } from '@nestjs/common';
+import {
+  ApiOperation,
+  ApiServiceUnavailableResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { ZodResponse } from 'nestjs-zod';
+import { HealthService } from './health.service';
+import { LivenessDto, ReadinessDto } from './health.dto';
+
+@ApiTags('Health')
+@Controller('health')
+export class HealthController {
+  constructor(private readonly healthService: HealthService) {}
+
+  @Get('live')
+  @ApiOperation({ summary: 'Check whether the API process is running' })
+  @ZodResponse({ type: LivenessDto })
+  getLiveness(): LivenessDto {
+    return this.healthService.getLiveness();
+  }
+
+  @Get('ready')
+  @ApiOperation({ summary: 'Check whether required services are available' })
+  @ApiServiceUnavailableResponse({ description: 'Database is unavailable' })
+  @ZodResponse({ type: ReadinessDto })
+  getReadiness(): Promise<ReadinessDto> {
+    return this.healthService.getReadiness();
+  }
+}
