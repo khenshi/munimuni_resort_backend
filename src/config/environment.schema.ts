@@ -34,11 +34,10 @@ export const environmentSchema = z.object({
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info'),
-  SWAGGER_ENABLED: booleanFromEnvironment.default(true),
+  SWAGGER_ENABLED: booleanFromEnvironment.default(false),
   THROTTLE_TTL_MS: positiveInteger.default(60_000),
   THROTTLE_LIMIT: positiveInteger.default(100),
   DATABASE_URL: postgresUrl,
-  DIRECT_URL: postgresUrl,
 });
 
 export type Environment = z.infer<typeof environmentSchema>;

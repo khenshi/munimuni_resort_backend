@@ -4,7 +4,7 @@ import { APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod';
-import { validateEnvironment } from './config/environment.schema';
+import { Environment, validateEnvironment } from './config/environment.schema';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 
@@ -17,15 +17,15 @@ import { PrismaModule } from './prisma/prisma.module';
     }),
     LoggerModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
+      useFactory: (config: ConfigService<Environment, true>) => ({
         pinoHttp: {
-          level: config.getOrThrow<string>('LOG_LEVEL'),
+          level: config.getOrThrow('LOG_LEVEL', { infer: true }),
           redact: {
             paths: ['req.headers.authorization', 'req.headers.cookie'],
             censor: '[Redacted]',
           },
           transport:
-            config.getOrThrow<string>('NODE_ENV') === 'development'
+            config.getOrThrow('NODE_ENV', { infer: true }) === 'development'
               ? { target: 'pino-pretty', options: { singleLine: true } }
               : undefined,
         },
@@ -33,11 +33,11 @@ import { PrismaModule } from './prisma/prisma.module';
     }),
     ThrottlerModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
+      useFactory: (config: ConfigService<Environment, true>) => ({
         throttlers: [
           {
-            ttl: config.getOrThrow<number>('THROTTLE_TTL_MS'),
-            limit: config.getOrThrow<number>('THROTTLE_LIMIT'),
+            ttl: config.getOrThrow('THROTTLE_TTL_MS', { infer: true }),
+            limit: config.getOrThrow('THROTTLE_LIMIT', { infer: true }),
           },
         ],
       }),

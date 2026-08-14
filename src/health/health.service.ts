@@ -1,19 +1,20 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Environment } from '../config/environment.schema';
 import { PrismaService } from '../prisma/prisma.service';
 import { LivenessDto, ReadinessDto } from './health.dto';
 
 @Injectable()
 export class HealthService {
   constructor(
-    private readonly config: ConfigService,
+    private readonly config: ConfigService<Environment, true>,
     private readonly prisma: PrismaService,
   ) {}
 
   getLiveness(): LivenessDto {
     return {
       status: 'ok',
-      service: this.config.getOrThrow<string>('APP_NAME'),
+      service: this.config.getOrThrow('APP_NAME', { infer: true }),
       timestamp: new Date().toISOString(),
       uptime: process.uptime(),
     };

@@ -3,21 +3,22 @@ import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { cleanupOpenApiDoc } from 'nestjs-zod';
+import { Environment } from './config/environment.schema';
 
 export function configureApp(
   app: INestApplication,
-  config: ConfigService,
+  config: ConfigService<Environment, true>,
 ): void {
-  const apiPrefix = config.getOrThrow<string>('API_PREFIX');
+  const apiPrefix = config.getOrThrow('API_PREFIX', { infer: true });
 
   app.use(helmet());
   app.enableCors({
-    origin: config.getOrThrow<string[]>('CORS_ORIGINS'),
+    origin: config.getOrThrow('CORS_ORIGINS', { infer: true }),
     credentials: true,
   });
   app.setGlobalPrefix(apiPrefix);
 
-  if (config.getOrThrow<boolean>('SWAGGER_ENABLED')) {
+  if (config.getOrThrow('SWAGGER_ENABLED', { infer: true })) {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('MuniMuni Resort Management API')
       .setDescription('REST API for resort operations')

@@ -1,0 +1,53 @@
+export const permissions = [
+  {
+    key: 'users:read',
+    description: 'View user accounts',
+  },
+  {
+    key: 'users:create',
+    description: 'Create user accounts',
+  },
+  {
+    key: 'users:update',
+    description: 'Update user accounts',
+  },
+  {
+    key: 'users:suspend',
+    description: 'Suspend and reactivate user accounts',
+  },
+  {
+    key: 'users:reset-password',
+    description: 'Assign temporary passwords to user accounts',
+  },
+  {
+    key: 'roles:read',
+    description: 'View roles and their permissions',
+  },
+] as const;
+
+export const roles = [
+  {
+    key: 'SUPERADMIN',
+    name: 'Superadmin',
+    description: 'Unrestricted system administration',
+    permissions: permissions.map(({ key }) => key),
+  },
+  {
+    key: 'ADMIN',
+    name: 'Admin',
+    description: 'Operational account administration',
+    permissions: permissions.map(({ key }) => key),
+  },
+  {
+    key: 'MANAGER',
+    name: 'Manager',
+    description: 'Resort management operations',
+    permissions: [],
+  },
+  {
+    key: 'FRONT_DESK',
+    name: 'Front Desk',
+    description: 'Front desk operations',
+    permissions: [],
+  },
+] as const;

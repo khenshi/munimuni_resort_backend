@@ -10,7 +10,6 @@ describe('validateEnvironment', () => {
       CORS_ORIGINS: 'https://app.example.com, https://admin.example.com',
       SWAGGER_ENABLED: 'false',
       DATABASE_URL: databaseUrl,
-      DIRECT_URL: databaseUrl,
     });
 
     expect(environment.PORT).toBe(4000);
@@ -22,7 +21,7 @@ describe('validateEnvironment', () => {
     expect(environment.API_PREFIX).toBe('api/v1');
   });
 
-  it('rejects missing database URLs', () => {
+  it('rejects a missing runtime database URL', () => {
     expect(() => validateEnvironment({ NODE_ENV: 'test' })).toThrow(
       'Invalid environment configuration',
     );
