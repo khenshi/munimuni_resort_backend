@@ -5,7 +5,7 @@ Detailed implementation decisions and completed scope are recorded in the
 
 NestJS backend for the MuniMuni Resort Management System. The current milestones
 provide the application foundation, health checks, staff identity persistence,
-and secure staff authentication.
+secure staff authentication, and administrative staff-account management.
 
 ## Requirements
 
@@ -64,6 +64,25 @@ After changing a password, all refresh sessions are revoked. The frontend should
 discard its access token and return the user to login. Accounts with
 `mustChangePassword` can access only the identity, password-change, and logout
 operations until the password is changed.
+
+## Staff administration routes
+
+| Method | Route                              | Purpose                          |
+| ------ | ---------------------------------- | -------------------------------- |
+| POST   | `/api/v1/users`                    | Create a staff account           |
+| GET    | `/api/v1/users`                    | List visible staff accounts      |
+| GET    | `/api/v1/users/:id`                | Get a visible staff account      |
+| PATCH  | `/api/v1/users/:id`                | Update identity or role          |
+| PATCH  | `/api/v1/users/:id/status`         | Suspend or reactivate an account |
+| POST   | `/api/v1/users/:id/reset-password` | Assign a temporary password      |
+| GET    | `/api/v1/roles`                    | List assignable roles            |
+
+Superadmins can manage all initial roles. Admins can manage only manager and
+front-desk accounts. Role changes, suspension, and password resets revoke the
+target account's active refresh sessions; the final active superadmin cannot be
+demoted or suspended. See the
+[Milestone 4 documentation](./docs/04-staff-account-administration.md) for the
+permission and lifecycle rules.
 
 ## Commands
 

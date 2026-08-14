@@ -21,6 +21,6 @@ import { TokenService } from './services/token.service';
     PermissionsGuard,
     TrustedOriginGuard,
   ],
-  exports: [JwtAuthGuard, PermissionsGuard],
+  exports: [JwtAuthGuard, PasswordService, PermissionsGuard],
 })
 export class AuthModule {}

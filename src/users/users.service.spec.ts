@@ -1,0 +1,119 @@
+import { ConflictException, ForbiddenException } from '@nestjs/common';
+import type { AccessTokenPayload } from '../auth/auth.types';
+import { PasswordService } from '../auth/services/password.service';
+import { UserStatus } from '../generated/prisma/enums';
+import { PrismaService } from '../prisma/prisma.service';
+import { UsersService } from './users.service';
+
+const admin: AccessTokenPayload = {
+  sub: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+  sid: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+  type: 'access',
+  role: 'ADMIN',
+  permissions: [],
+  mustChangePassword: false,
+};
+
+const superadmin = { ...admin, role: 'SUPERADMIN' };
+const target = {
+  id: '86d38a39-43c0-4214-a936-74c80377af1a',
+  email: 'staff@example.com',
+  firstName: 'Staff',
+  lastName: 'Member',
+  status: UserStatus.ACTIVE,
+  mustChangePassword: false,
+  role: { key: 'MANAGER' },
+  lastLoginAt: null,
+  createdAt: new Date('2026-01-01T00:00:00.000Z'),
+  updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+};
+
+describe('UsersService', () => {
+  let revokedSessionInput:
+    | {
+        where: { userId: string; revokedAt: null };
+        data: { revokedAt: Date };
+      }
+    | undefined;
+  const database = {
+    role: { findUnique: jest.fn() },
+    user: {
+      create: jest.fn(),
+      findFirst: jest.fn(),
+      update: jest.fn(),
+      count: jest.fn(),
+    },
+    authSession: {
+      updateMany: jest.fn((input: typeof revokedSessionInput) => {
+        revokedSessionInput = input;
+        return Promise.resolve({ count: 1 });
+      }),
+    },
+    $queryRaw: jest.fn(),
+    $transaction: jest.fn(),
+  };
+  const passwords = { hash: jest.fn() };
+  const service = new UsersService(
+    database as unknown as PrismaService,
+    passwords as unknown as PasswordService,
+  );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    revokedSessionInput = undefined;
+    database.$transaction.mockImplementation(
+      (operation: (transaction: typeof database) => unknown) =>
+        Promise.resolve(operation(database)),
+    );
+  });
+
+  it('prevents admins from creating another administrator', async () => {
+    await expect(
+      service.create(admin, {
+        email: 'other-admin@example.com',
+        firstName: 'Other',
+        lastName: 'Admin',
+        role: 'ADMIN',
+        temporaryPassword: 'temporary-password',
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(passwords.hash).not.toHaveBeenCalled();
+    expect(database.user.create).not.toHaveBeenCalled();
+  });
+
+  it('revokes active sessions when an account is suspended', async () => {
+    database.user.findFirst.mockResolvedValue(target);
+    database.user.update.mockResolvedValue({
+      ...target,
+      status: UserStatus.SUSPENDED,
+    });
+
+    const result = await service.updateStatus(superadmin, target.id, {
+      status: UserStatus.SUSPENDED,
+    });
+
+    expect(result.status).toBe(UserStatus.SUSPENDED);
+    expect(revokedSessionInput?.where).toEqual({
+      userId: target.id,
+      revokedAt: null,
+    });
+    expect(revokedSessionInput?.data.revokedAt).toBeInstanceOf(Date);
+  });
+
+  it('keeps the final active superadmin active', async () => {
+    database.user.findFirst.mockResolvedValue({
+      ...target,
+      role: { key: 'SUPERADMIN' },
+    });
+    database.user.count.mockResolvedValue(1);
+
+    await expect(
+      service.updateStatus(superadmin, target.id, {
+        status: UserStatus.SUSPENDED,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(database.user.update).not.toHaveBeenCalled();
+  });
+});

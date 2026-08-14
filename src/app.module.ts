@@ -10,6 +10,8 @@ import { PermissionsGuard } from './auth/guards/permissions.guard';
 import { Environment, validateEnvironment } from './config/environment.schema';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { RolesModule } from './roles/roles.module';
+import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
@@ -48,6 +50,8 @@ import { PrismaModule } from './prisma/prisma.module';
     PrismaModule,
     AuthModule,
     HealthModule,
+    UsersModule,
+    RolesModule,
   ],
   providers: [
     { provide: APP_GUARD, useExisting: JwtAuthGuard },
