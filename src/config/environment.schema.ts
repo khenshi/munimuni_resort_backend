@@ -5,6 +5,7 @@ const booleanFromEnvironment = z
   .transform((value) => value === 'true');
 
 const positiveInteger = z.coerce.number().int().positive();
+const secret = z.string().min(32);
 const postgresUrl = z.url().refine(
   (value) => {
     const protocol = new URL(value).protocol;
@@ -13,32 +14,65 @@ const postgresUrl = z.url().refine(
   { message: 'Must be a PostgreSQL connection URL' },
 );
 
-export const environmentSchema = z.object({
-  NODE_ENV: z
-    .enum(['development', 'test', 'production'])
-    .default('development'),
-  APP_NAME: z.string().trim().min(1).default('munimuni-backend'),
-  HOST: z.string().trim().min(1).default('0.0.0.0'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-  API_PREFIX: z.string().trim().min(1).default('api/v1'),
-  CORS_ORIGINS: z
-    .string()
-    .default('http://localhost:3000')
-    .transform((value) =>
-      value
-        .split(',')
-        .map((origin) => origin.trim())
-        .filter(Boolean),
-    )
-    .pipe(z.array(z.url()).min(1)),
-  LOG_LEVEL: z
-    .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
-    .default('info'),
-  SWAGGER_ENABLED: booleanFromEnvironment.default(false),
-  THROTTLE_TTL_MS: positiveInteger.default(60_000),
-  THROTTLE_LIMIT: positiveInteger.default(100),
-  DATABASE_URL: postgresUrl,
-});
+export const environmentSchema = z
+  .object({
+    NODE_ENV: z
+      .enum(['development', 'test', 'production'])
+      .default('development'),
+    APP_NAME: z.string().trim().min(1).default('munimuni-backend'),
+    HOST: z.string().trim().min(1).default('0.0.0.0'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    API_PREFIX: z.string().trim().min(1).default('api/v1'),
+    CORS_ORIGINS: z
+      .string()
+      .default('http://localhost:3000')
+      .transform((value) =>
+        value
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.url()).min(1)),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
+    SWAGGER_ENABLED: booleanFromEnvironment.default(false),
+    THROTTLE_TTL_MS: positiveInteger.default(60_000),
+    THROTTLE_LIMIT: positiveInteger.default(100),
+    DATABASE_URL: postgresUrl,
+    JWT_ACCESS_SECRET: secret,
+    JWT_REFRESH_SECRET: secret,
+    JWT_ACCESS_TTL_SECONDS: positiveInteger.default(900),
+    JWT_REFRESH_TTL_SECONDS: positiveInteger.default(604_800),
+    JWT_ISSUER: z.string().trim().min(1).default('munimuni-backend'),
+    JWT_AUDIENCE: z.string().trim().min(1).default('munimuni-resort-app'),
+    AUTH_COOKIE_NAME: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .default('munimuni_refresh'),
+    AUTH_COOKIE_SECURE: booleanFromEnvironment.default(true),
+    AUTH_COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('lax'),
+  })
+  .superRefine((environment, context) => {
+    if (environment.JWT_ACCESS_SECRET === environment.JWT_REFRESH_SECRET) {
+      context.addIssue({
+        code: 'custom',
+        path: ['JWT_REFRESH_SECRET'],
+        message: 'Must be different from JWT_ACCESS_SECRET',
+      });
+    }
+
+    if (
+      environment.AUTH_COOKIE_SAME_SITE === 'none' &&
+      !environment.AUTH_COOKIE_SECURE
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['AUTH_COOKIE_SECURE'],
+        message: 'Must be true when AUTH_COOKIE_SAME_SITE is none',
+      });
+    }
+  });
 
 export type Environment = z.infer<typeof environmentSchema>;
 

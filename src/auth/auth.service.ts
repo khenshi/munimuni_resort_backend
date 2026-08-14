@@ -1,0 +1,280 @@
+import { randomUUID } from 'node:crypto';
+import {
+  BadRequestException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client';
+import { UserStatus } from '../generated/prisma/enums';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  AuthResponseDto,
+  ChangePasswordDto,
+  CurrentUserDto,
+  LoginDto,
+} from './dto/auth.dto';
+import { SessionContext } from './auth.types';
+import { PasswordService } from './services/password.service';
+import { TokenService } from './services/token.service';
+
+const userWithAuthorization = {
+  id: true,
+  email: true,
+  passwordHash: true,
+  firstName: true,
+  lastName: true,
+  status: true,
+  mustChangePassword: true,
+  role: {
+    select: {
+      key: true,
+      rolePermissions: { select: { permission: { select: { key: true } } } },
+    },
+  },
+} satisfies Prisma.UserSelect;
+
+const DUMMY_PASSWORD_HASH =
+  '$argon2id$v=19$m=65536,p=4,t=3$v2fRpY0BBAM4602Hs5Jqyg$/a2nGg2NQ4W+z1ICVtVZVyAiMqaT/4bv2YzVXp2cEUQ';
+
+type AuthorizedUser = Prisma.UserGetPayload<{
+  select: typeof userWithAuthorization;
+}>;
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly passwords: PasswordService,
+    private readonly tokens: TokenService,
+  ) {}
+
+  async login(
+    dto: LoginDto,
+    context: SessionContext,
+  ): Promise<{ response: AuthResponseDto; refreshToken: string }> {
+    const user = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+      select: userWithAuthorization,
+    });
+
+    const passwordIsValid = await this.passwords.verify(
+      user?.passwordHash ?? DUMMY_PASSWORD_HASH,
+      dto.password,
+    );
+
+    if (!user || user.status !== UserStatus.ACTIVE || !passwordIsValid) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    const sessionId = randomUUID();
+    const refreshToken = await this.tokens.signRefreshToken({
+      sub: user.id,
+      sid: sessionId,
+      type: 'refresh',
+    });
+    const now = new Date();
+
+    await this.prisma.$transaction([
+      this.prisma.authSession.create({
+        data: {
+          id: sessionId,
+          userId: user.id,
+          refreshTokenHash: this.tokens.hashRefreshToken(refreshToken),
+          expiresAt: this.refreshExpiresAt(now),
+          ipAddress: context.ipAddress,
+          userAgent: context.userAgent,
+        },
+      }),
+      this.prisma.user.update({
+        where: { id: user.id },
+        data: { lastLoginAt: now },
+      }),
+    ]);
+
+    return {
+      response: await this.createAuthResponse(user, sessionId),
+      refreshToken,
+    };
+  }
+
+  async refresh(
+    refreshToken: string | undefined,
+  ): Promise<{ response: AuthResponseDto; refreshToken: string }> {
+    if (!refreshToken) {
+      throw new UnauthorizedException('Refresh token is required');
+    }
+
+    const payload = await this.tokens.verifyRefreshToken(refreshToken);
+    const replacement = await this.tokens.signRefreshToken(payload);
+    const now = new Date();
+    const presentedHash = this.tokens.hashRefreshToken(refreshToken);
+    const replacementHash = this.tokens.hashRefreshToken(replacement);
+
+    const user = await this.prisma.$transaction(async (transaction) => {
+      const account = await transaction.user.findUnique({
+        where: { id: payload.sub },
+        select: userWithAuthorization,
+      });
+
+      if (!account || account.status !== UserStatus.ACTIVE) {
+        await transaction.authSession.updateMany({
+          where: { id: payload.sid, userId: payload.sub, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        return null;
+      }
+
+      const rotated = await transaction.authSession.updateMany({
+        where: {
+          id: payload.sid,
+          userId: payload.sub,
+          refreshTokenHash: presentedHash,
+          revokedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: {
+          refreshTokenHash: replacementHash,
+          expiresAt: this.refreshExpiresAt(now),
+          lastUsedAt: now,
+        },
+      });
+
+      if (rotated.count !== 1) {
+        await transaction.authSession.updateMany({
+          where: { id: payload.sid, userId: payload.sub, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        return null;
+      }
+
+      return account;
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('Refresh session is invalid');
+    }
+
+    return {
+      response: await this.createAuthResponse(user, payload.sid),
+      refreshToken: replacement,
+    };
+  }
+
+  async logout(refreshToken: string | undefined): Promise<void> {
+    if (!refreshToken) return;
+
+    try {
+      const payload = await this.tokens.verifyRefreshToken(refreshToken);
+      await this.prisma.authSession.updateMany({
+        where: {
+          id: payload.sid,
+          userId: payload.sub,
+          refreshTokenHash: this.tokens.hashRefreshToken(refreshToken),
+          revokedAt: null,
+        },
+        data: { revokedAt: new Date() },
+      });
+    } catch {
+      // Logout stays idempotent and the controller always clears the cookie.
+    }
+  }
+
+  async logoutAll(userId: string): Promise<void> {
+    await this.prisma.authSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  async changePassword(userId: string, dto: ChangePasswordDto): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { passwordHash: true, status: true },
+    });
+
+    if (
+      !user ||
+      user.status !== UserStatus.ACTIVE ||
+      !(await this.passwords.verify(user.passwordHash, dto.currentPassword))
+    ) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+
+    if (await this.passwords.verify(user.passwordHash, dto.newPassword)) {
+      throw new BadRequestException(
+        'New password must be different from the current password',
+      );
+    }
+
+    const passwordHash = await this.passwords.hash(dto.newPassword);
+    const now = new Date();
+
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { passwordHash, mustChangePassword: false },
+      }),
+      this.prisma.authSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
+      }),
+    ]);
+  }
+
+  async getCurrentUser(userId: string): Promise<CurrentUserDto> {
+    const user = await this.findAuthorizedUserById(userId);
+
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      throw new UnauthorizedException('Account is unavailable');
+    }
+
+    return this.toCurrentUser(user);
+  }
+
+  private findAuthorizedUserById(userId: string) {
+    return this.prisma.user.findUnique({
+      where: { id: userId },
+      select: userWithAuthorization,
+    });
+  }
+
+  private async createAuthResponse(
+    user: NonNullable<AuthorizedUser>,
+    sessionId: string,
+  ): Promise<AuthResponseDto> {
+    const currentUser = this.toCurrentUser(user);
+    const accessToken = await this.tokens.signAccessToken({
+      sub: user.id,
+      sid: sessionId,
+      type: 'access',
+      role: currentUser.role,
+      permissions: currentUser.permissions,
+      mustChangePassword: user.mustChangePassword,
+    });
+
+    return {
+      accessToken,
+      tokenType: 'Bearer',
+      expiresIn: this.tokens.accessTokenTtl,
+      user: currentUser,
+    };
+  }
+
+  private toCurrentUser(user: NonNullable<AuthorizedUser>): CurrentUserDto {
+    return {
+      id: user.id,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      role: user.role.key,
+      permissions: user.role.rolePermissions.map(
+        ({ permission }) => permission.key,
+      ),
+      mustChangePassword: user.mustChangePassword,
+    };
+  }
+
+  private refreshExpiresAt(from: Date): Date {
+    return new Date(from.getTime() + this.tokens.refreshTokenTtl * 1_000);
+  }
+}

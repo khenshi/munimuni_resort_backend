@@ -1,0 +1,129 @@
+import { UnauthorizedException } from '@nestjs/common';
+import { UserStatus } from '../generated/prisma/enums';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuthService } from './auth.service';
+import { TokenService } from './services/token.service';
+
+const user = {
+  id: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+  email: 'admin@example.com',
+  passwordHash: 'password-hash',
+  firstName: 'Test',
+  lastName: 'Admin',
+  status: UserStatus.ACTIVE,
+  mustChangePassword: false,
+  role: {
+    key: 'ADMIN',
+    rolePermissions: [{ permission: { key: 'users:read' } }],
+  },
+};
+
+describe('AuthService', () => {
+  let createdSessionInput: unknown;
+  const database = {
+    user: {
+      findUnique: jest.fn(),
+      update: jest.fn(),
+    },
+    authSession: {
+      create: jest.fn((input: unknown) => {
+        createdSessionInput = input;
+        return Promise.resolve({});
+      }),
+      updateMany: jest.fn(),
+    },
+    $transaction: jest.fn(),
+  };
+  const passwords = {
+    verify: jest.fn(),
+    hash: jest.fn(),
+  };
+  const tokens = {
+    signAccessToken: jest.fn(),
+    signRefreshToken: jest.fn(),
+    verifyRefreshToken: jest.fn(),
+    hashRefreshToken: jest.fn((token: string) => `hash:${token}`),
+    accessTokenTtl: 900,
+    refreshTokenTtl: 604_800,
+  };
+  const service = new AuthService(
+    database as unknown as PrismaService,
+    passwords,
+    tokens as unknown as TokenService,
+  );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    createdSessionInput = undefined;
+    database.$transaction.mockImplementation(
+      async (operation: unknown): Promise<unknown> => {
+        if (typeof operation === 'function') {
+          return (operation as (transaction: typeof database) => unknown)(
+            database,
+          );
+        }
+        return Promise.all(operation as Promise<unknown>[]);
+      },
+    );
+  });
+
+  it('creates a separate refresh session after successful login', async () => {
+    database.user.findUnique.mockResolvedValue(user);
+    database.user.update.mockResolvedValue(user);
+    passwords.verify.mockResolvedValue(true);
+    tokens.signRefreshToken.mockResolvedValue('refresh-token');
+    tokens.signAccessToken.mockResolvedValue('access-token');
+
+    const result = await service.login(
+      { email: user.email, password: 'valid-password' },
+      { ipAddress: '127.0.0.1', userAgent: 'test' },
+    );
+
+    expect(result.response.accessToken).toBe('access-token');
+    const createSession = createdSessionInput as {
+      data: { userId: string; refreshTokenHash: string };
+    };
+    expect(createSession.data.userId).toBe(user.id);
+    expect(createSession.data.refreshTokenHash).toBe('hash:refresh-token');
+  });
+
+  it('revokes a session when a rotated refresh token is reused', async () => {
+    tokens.verifyRefreshToken.mockResolvedValue({
+      sub: user.id,
+      sid: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+      type: 'refresh',
+    });
+    tokens.signRefreshToken.mockResolvedValue('replacement-token');
+    database.user.findUnique.mockResolvedValue(user);
+    const updateInputs: unknown[] = [];
+    database.authSession.updateMany
+      .mockImplementationOnce((input: unknown) => {
+        updateInputs.push(input);
+        return Promise.resolve({ count: 0 });
+      })
+      .mockImplementationOnce((input: unknown) => {
+        updateInputs.push(input);
+        return Promise.resolve({ count: 1 });
+      });
+
+    await expect(service.refresh('used-refresh-token')).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+    const revokeInput = updateInputs[1] as {
+      where: {
+        id: string;
+        userId: string;
+        revokedAt: null;
+      };
+      data: { revokedAt: unknown };
+    };
+    expect(revokeInput).toMatchObject({
+      where: {
+        id: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+        userId: user.id,
+        revokedAt: null,
+      },
+    });
+    expect(revokeInput.data.revokedAt).toBeInstanceOf(Date);
+  });
+});

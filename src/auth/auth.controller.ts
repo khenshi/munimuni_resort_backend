@@ -1,0 +1,151 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiNoContentResponse,
+  ApiOperation,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
+import type { Request, Response } from 'express';
+import { ZodResponse } from 'nestjs-zod';
+import { Throttle } from '@nestjs/throttler';
+import {
+  AllowForcedPasswordChange,
+  CurrentUser,
+  Public,
+} from './decorators/auth.decorators';
+import {
+  AuthResponseDto,
+  ChangePasswordDto,
+  CurrentUserDto,
+  LoginDto,
+} from './dto/auth.dto';
+import { AuthService } from './auth.service';
+import type { AccessTokenPayload, SessionContext } from './auth.types';
+import { TrustedOriginGuard } from './guards/trusted-origin.guard';
+import { AuthCookieService } from './services/auth-cookie.service';
+
+@ApiTags('Authentication')
+@Controller('auth')
+export class AuthController {
+  constructor(
+    private readonly auth: AuthService,
+    private readonly cookies: AuthCookieService,
+  ) {}
+
+  @Public()
+  @UseGuards(TrustedOriginGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('login')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Authenticate a staff account' })
+  @ApiUnauthorizedResponse({ description: 'Invalid email or password' })
+  @ZodResponse({ type: AuthResponseDto })
+  async login(
+    @Body() dto: LoginDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<AuthResponseDto> {
+    const result = await this.auth.login(dto, this.sessionContext(request));
+    this.cookies.set(response, result.refreshToken);
+    return result.response;
+  }
+
+  @Public()
+  @UseGuards(TrustedOriginGuard)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Rotate the refresh token and issue a new access token',
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Invalid or expired refresh session',
+  })
+  @ZodResponse({ type: AuthResponseDto })
+  async refresh(
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<AuthResponseDto> {
+    const result = await this.auth.refresh(this.cookies.read(request));
+    this.cookies.set(response, result.refreshToken);
+    return result.response;
+  }
+
+  @Public()
+  @UseGuards(TrustedOriginGuard)
+  @Post('logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Revoke the current refresh session' })
+  @ApiNoContentResponse()
+  async logout(
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<void> {
+    await this.auth.logout(this.cookies.read(request));
+    this.cookies.clear(response);
+  }
+
+  @AllowForcedPasswordChange()
+  @ApiBearerAuth()
+  @Post('logout-all')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Revoke every refresh session for the current user',
+  })
+  @ApiNoContentResponse()
+  async logoutAll(
+    @CurrentUser() user: AccessTokenPayload,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<void> {
+    await this.auth.logoutAll(user.sub);
+    this.cookies.clear(response);
+  }
+
+  @AllowForcedPasswordChange()
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('change-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Change the current password and revoke all sessions',
+  })
+  @ApiNoContentResponse()
+  async changePassword(
+    @CurrentUser() user: AccessTokenPayload,
+    @Body() dto: ChangePasswordDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<void> {
+    await this.auth.changePassword(user.sub, dto);
+    this.cookies.clear(response);
+  }
+
+  @AllowForcedPasswordChange()
+  @ApiBearerAuth()
+  @Get('me')
+  @ApiOperation({ summary: 'Return the current staff identity' })
+  @ZodResponse({ type: CurrentUserDto })
+  getCurrentUser(
+    @CurrentUser() user: AccessTokenPayload,
+  ): Promise<CurrentUserDto> {
+    return this.auth.getCurrentUser(user.sub);
+  }
+
+  private sessionContext(request: Request): SessionContext {
+    const userAgent = request.headers['user-agent'];
+    return {
+      ipAddress: request.ip,
+      userAgent: typeof userAgent === 'string' ? userAgent : undefined,
+    };
+  }
+}

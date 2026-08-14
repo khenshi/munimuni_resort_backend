@@ -1,8 +1,11 @@
 # MuniMuni Resort Management API
 
+Detailed implementation decisions and completed scope are recorded in the
+[milestone documentation](./docs/README.md).
+
 NestJS backend for the MuniMuni Resort Management System. The current milestones
-provide the application foundation, health checks, and staff identity persistence.
-Authentication endpoints are not implemented yet.
+provide the application foundation, health checks, staff identity persistence,
+and secure staff authentication.
 
 ## Requirements
 
@@ -39,6 +42,28 @@ All routes use the configurable `API_PREFIX` (`api/v1` by default).
 | GET    | `/api/v1/docs`         | Swagger UI (when enabled)                    |
 
 The readiness route returns HTTP 503 when PostgreSQL cannot be reached.
+
+## Staff authentication routes
+
+| Method | Route                          | Purpose                              |
+| ------ | ------------------------------ | ------------------------------------ |
+| POST   | `/api/v1/auth/login`           | Authenticate and create a session    |
+| POST   | `/api/v1/auth/refresh`         | Rotate the refresh token             |
+| POST   | `/api/v1/auth/logout`          | Revoke the current session           |
+| POST   | `/api/v1/auth/logout-all`      | Revoke every session for the user    |
+| POST   | `/api/v1/auth/change-password` | Change password and revoke sessions  |
+| GET    | `/api/v1/auth/me`              | Return the authenticated staff user  |
+
+Login and refresh return a 15-minute access JWT in the response body. The refresh
+token is stored only in a rotating, seven-day `HttpOnly` cookie. Browser clients
+must send requests with credentials enabled and keep the access token in memory.
+Cookie-authenticated routes reject requests whose `Origin` is not listed in
+`CORS_ORIGINS`.
+
+After changing a password, all refresh sessions are revoked. The frontend should
+discard its access token and return the user to login. Accounts with
+`mustChangePassword` can access only the identity, password-change, and logout
+operations until the password is changed.
 
 ## Commands
 
@@ -80,6 +105,13 @@ The current Prisma schema contains only the models approved for staff identity:
 
 Customers, staff HR records, bookings, and other resort data are intentionally
 not part of this milestone.
+
+## Authentication configuration
+
+Use separate random values of at least 32 characters for `JWT_ACCESS_SECRET` and
+`JWT_REFRESH_SECRET`; startup validation rejects identical secrets. In production,
+serve the API over HTTPS and set `AUTH_COOKIE_SECURE=true`. `SameSite=None` is
+accepted only with secure cookies enabled.
 
 ## Foundation behavior
 

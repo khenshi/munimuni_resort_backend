@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { cleanupOpenApiDoc } from 'nestjs-zod';
 import { Environment } from './config/environment.schema';
@@ -12,6 +13,7 @@ export function configureApp(
   const apiPrefix = config.getOrThrow('API_PREFIX', { infer: true });
 
   app.use(helmet());
+  app.use(cookieParser());
   app.enableCors({
     origin: config.getOrThrow('CORS_ORIGINS', { infer: true }),
     credentials: true,

@@ -6,10 +6,12 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
+import { Public } from '../auth/decorators/auth.decorators';
 import { HealthService } from './health.service';
 import { LivenessDto, ReadinessDto } from './health.dto';
 
 @ApiTags('Health')
+@Public()
 @SkipThrottle()
 @Controller('health')
 export class HealthController {
