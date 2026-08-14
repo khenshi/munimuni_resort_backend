@@ -14,11 +14,17 @@ import {
   ApiNoContentResponse,
   ApiOperation,
   ApiTags,
-  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { ZodResponse } from 'nestjs-zod';
 import { Throttle } from '@nestjs/throttler';
+import {
+  ApiForbiddenError,
+  ApiProtectedErrors,
+  ApiRateLimitError,
+  ApiUnauthorizedError,
+  ApiValidationError,
+} from '../common/http/swagger-error.decorators';
 import {
   AllowForcedPasswordChange,
   CurrentUser,
@@ -49,7 +55,10 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Authenticate a staff account' })
-  @ApiUnauthorizedResponse({ description: 'Invalid email or password' })
+  @ApiValidationError()
+  @ApiUnauthorizedError('Invalid email or password')
+  @ApiForbiddenError('Request origin is not trusted')
+  @ApiRateLimitError()
   @ZodResponse({ type: AuthResponseDto })
   async login(
     @Body() dto: LoginDto,
@@ -69,9 +78,9 @@ export class AuthController {
   @ApiOperation({
     summary: 'Rotate the refresh token and issue a new access token',
   })
-  @ApiUnauthorizedResponse({
-    description: 'Invalid or expired refresh session',
-  })
+  @ApiUnauthorizedError('Invalid or expired refresh session')
+  @ApiForbiddenError('Request origin is not trusted')
+  @ApiRateLimitError()
   @ZodResponse({ type: AuthResponseDto })
   async refresh(
     @Req() request: Request,
@@ -87,12 +96,17 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Revoke the current refresh session' })
+  @ApiForbiddenError('Request origin is not trusted')
+  @ApiRateLimitError()
   @ApiNoContentResponse()
   async logout(
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<void> {
-    await this.auth.logout(this.cookies.read(request));
+    await this.auth.logout(
+      this.cookies.read(request),
+      this.sessionContext(request),
+    );
     this.cookies.clear(response);
   }
 
@@ -103,12 +117,14 @@ export class AuthController {
   @ApiOperation({
     summary: 'Revoke every refresh session for the current user',
   })
+  @ApiProtectedErrors()
   @ApiNoContentResponse()
   async logoutAll(
     @CurrentUser() user: AccessTokenPayload,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<void> {
-    await this.auth.logoutAll(user.sub);
+    await this.auth.logoutAll(user.sub, this.sessionContext(request));
     this.cookies.clear(response);
   }
 
@@ -120,13 +136,16 @@ export class AuthController {
   @ApiOperation({
     summary: 'Change the current password and revoke all sessions',
   })
+  @ApiProtectedErrors()
+  @ApiValidationError()
   @ApiNoContentResponse()
   async changePassword(
     @CurrentUser() user: AccessTokenPayload,
     @Body() dto: ChangePasswordDto,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<void> {
-    await this.auth.changePassword(user.sub, dto);
+    await this.auth.changePassword(user.sub, dto, this.sessionContext(request));
     this.cookies.clear(response);
   }
 
@@ -134,6 +153,7 @@ export class AuthController {
   @ApiBearerAuth()
   @Get('me')
   @ApiOperation({ summary: 'Return the current staff identity' })
+  @ApiProtectedErrors()
   @ZodResponse({ type: CurrentUserDto })
   getCurrentUser(
     @CurrentUser() user: AccessTokenPayload,

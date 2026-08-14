@@ -4,6 +4,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { UserStatus } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
@@ -46,6 +47,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
     private readonly tokens: TokenService,
+    private readonly audit: AuditService,
   ) {}
 
   async login(
@@ -63,6 +65,7 @@ export class AuthService {
     );
 
     if (!user || user.status !== UserStatus.ACTIVE || !passwordIsValid) {
+      await this.recordFailedLogin(dto.email, context);
       throw new UnauthorizedException('Invalid email or password');
     }
 
@@ -74,8 +77,8 @@ export class AuthService {
     });
     const now = new Date();
 
-    await this.prisma.$transaction([
-      this.prisma.authSession.create({
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.authSession.create({
         data: {
           id: sessionId,
           userId: user.id,
@@ -84,12 +87,22 @@ export class AuthService {
           ipAddress: context.ipAddress,
           userAgent: context.userAgent,
         },
-      }),
-      this.prisma.user.update({
+      });
+      await transaction.user.update({
         where: { id: user.id },
         data: { lastLoginAt: now },
-      }),
-    ]);
+      });
+      await this.audit.record(
+        {
+          actorUserId: user.id,
+          action: 'AUTH_LOGIN_SUCCEEDED',
+          targetType: 'AUTH_SESSION',
+          targetId: sessionId,
+          context,
+        },
+        transaction,
+      );
+    });
 
     return {
       response: await this.createAuthResponse(user, sessionId),
@@ -160,33 +173,67 @@ export class AuthService {
     };
   }
 
-  async logout(refreshToken: string | undefined): Promise<void> {
+  async logout(
+    refreshToken: string | undefined,
+    context: SessionContext,
+  ): Promise<void> {
     if (!refreshToken) return;
 
     try {
       const payload = await this.tokens.verifyRefreshToken(refreshToken);
-      await this.prisma.authSession.updateMany({
-        where: {
-          id: payload.sid,
-          userId: payload.sub,
-          refreshTokenHash: this.tokens.hashRefreshToken(refreshToken),
-          revokedAt: null,
-        },
-        data: { revokedAt: new Date() },
+      await this.prisma.$transaction(async (transaction) => {
+        const revoked = await transaction.authSession.updateMany({
+          where: {
+            id: payload.sid,
+            userId: payload.sub,
+            refreshTokenHash: this.tokens.hashRefreshToken(refreshToken),
+            revokedAt: null,
+          },
+          data: { revokedAt: new Date() },
+        });
+        if (revoked.count === 1) {
+          await this.audit.record(
+            {
+              actorUserId: payload.sub,
+              action: 'AUTH_LOGOUT',
+              targetType: 'AUTH_SESSION',
+              targetId: payload.sid,
+              context,
+            },
+            transaction,
+          );
+        }
       });
     } catch {
       // Logout stays idempotent and the controller always clears the cookie.
     }
   }
 
-  async logoutAll(userId: string): Promise<void> {
-    await this.prisma.authSession.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
+  async logoutAll(userId: string, context: SessionContext): Promise<void> {
+    await this.prisma.$transaction(async (transaction) => {
+      const revoked = await transaction.authSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await this.audit.record(
+        {
+          actorUserId: userId,
+          action: 'AUTH_LOGOUT_ALL',
+          targetType: 'USER',
+          targetId: userId,
+          details: { sessionsRevoked: revoked.count },
+          context,
+        },
+        transaction,
+      );
     });
   }
 
-  async changePassword(userId: string, dto: ChangePasswordDto): Promise<void> {
+  async changePassword(
+    userId: string,
+    dto: ChangePasswordDto,
+    context: SessionContext,
+  ): Promise<void> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { passwordHash: true, status: true },
@@ -209,16 +256,27 @@ export class AuthService {
     const passwordHash = await this.passwords.hash(dto.newPassword);
     const now = new Date();
 
-    await this.prisma.$transaction([
-      this.prisma.user.update({
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.user.update({
         where: { id: userId },
         data: { passwordHash, mustChangePassword: false },
-      }),
-      this.prisma.authSession.updateMany({
+      });
+      await transaction.authSession.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: now },
-      }),
-    ]);
+      });
+      await this.audit.record(
+        {
+          actorUserId: userId,
+          action: 'AUTH_PASSWORD_CHANGED',
+          targetType: 'USER',
+          targetId: userId,
+          details: { mustChangePassword: false, sessionsRevoked: true },
+          context,
+        },
+        transaction,
+      );
+    });
   }
 
   async getCurrentUser(userId: string): Promise<CurrentUserDto> {
@@ -276,5 +334,21 @@ export class AuthService {
 
   private refreshExpiresAt(from: Date): Date {
     return new Date(from.getTime() + this.tokens.refreshTokenTtl * 1_000);
+  }
+
+  private async recordFailedLogin(
+    email: string,
+    context: SessionContext,
+  ): Promise<void> {
+    try {
+      await this.audit.record({
+        action: 'AUTH_LOGIN_FAILED',
+        targetType: 'USER',
+        details: { email },
+        context,
+      });
+    } catch {
+      // Audit availability must not change the generic authentication failure.
+    }
   }
 }

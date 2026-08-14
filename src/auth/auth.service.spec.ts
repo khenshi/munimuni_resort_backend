@@ -1,5 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { UserStatus } from '../generated/prisma/enums';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
 import { TokenService } from './services/token.service';
@@ -46,10 +47,12 @@ describe('AuthService', () => {
     accessTokenTtl: 900,
     refreshTokenTtl: 604_800,
   };
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const service = new AuthService(
     database as unknown as PrismaService,
     passwords,
     tokens as unknown as TokenService,
+    audit as unknown as AuditService,
   );
 
   beforeEach(() => {
@@ -85,6 +88,35 @@ describe('AuthService', () => {
     };
     expect(createSession.data.userId).toBe(user.id);
     expect(createSession.data.refreshTokenHash).toBe('hash:refresh-token');
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorUserId: user.id,
+        action: 'AUTH_LOGIN_SUCCEEDED',
+      }),
+      database,
+    );
+  });
+
+  it('audits a failed login without recording the submitted password', async () => {
+    database.user.findUnique.mockResolvedValue(null);
+    passwords.verify.mockResolvedValue(false);
+
+    await expect(
+      service.login(
+        { email: 'unknown@example.com', password: 'secret-password' },
+        { ipAddress: '127.0.0.1' },
+      ),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    expect(audit.record).toHaveBeenCalledWith({
+      action: 'AUTH_LOGIN_FAILED',
+      targetType: 'USER',
+      details: { email: 'unknown@example.com' },
+      context: { ipAddress: '127.0.0.1' },
+    });
+    expect(JSON.stringify(audit.record.mock.calls)).not.toContain(
+      'secret-password',
+    );
   });
 
   it('revokes a session when a rotated refresh token is reused', async () => {

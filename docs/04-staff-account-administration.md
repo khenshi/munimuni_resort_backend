@@ -80,7 +80,6 @@ permissions seeded in Milestone 2.
 ## Deferred work
 
 - Custom role and permission editing
-- Audit-log persistence and viewing
 - Staff HR profiles and job assignments
 - MFA and email-based recovery
 - Offline synchronization

@@ -8,7 +8,9 @@ import {
 import { Prisma } from '../generated/prisma/client';
 import { UserStatus } from '../generated/prisma/enums';
 import type { AccessTokenPayload } from '../auth/auth.types';
+import type { SessionContext } from '../auth/auth.types';
 import { PasswordService } from '../auth/services/password.service';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateUserDto,
@@ -44,11 +46,13 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
+    private readonly audit: AuditService,
   ) {}
 
   async create(
     actor: AccessTokenPayload,
     dto: CreateUserDto,
+    context: SessionContext,
   ): Promise<UserResponseDto> {
     this.assertRoleAssignable(actor, dto.role);
 
@@ -62,18 +66,31 @@ export class UsersService {
     const passwordHash = await this.passwords.hash(dto.temporaryPassword);
 
     try {
-      const user = await this.prisma.user.create({
-        data: {
-          email: dto.email,
-          firstName: dto.firstName,
-          lastName: dto.lastName,
-          passwordHash,
-          roleId: role.id,
-          mustChangePassword: true,
-        },
-        select: userSelect,
+      return await this.prisma.$transaction(async (transaction) => {
+        const user = await transaction.user.create({
+          data: {
+            email: dto.email,
+            firstName: dto.firstName,
+            lastName: dto.lastName,
+            passwordHash,
+            roleId: role.id,
+            mustChangePassword: true,
+          },
+          select: userSelect,
+        });
+        await this.audit.record(
+          {
+            actorUserId: actor.sub,
+            action: 'USER_CREATED',
+            targetType: 'USER',
+            targetId: user.id,
+            details: { after: this.auditSnapshot(user) },
+            context,
+          },
+          transaction,
+        );
+        return this.toResponse(user);
       });
-      return this.toResponse(user);
     } catch (error: unknown) {
       this.throwIfDuplicateEmail(error);
       throw error;
@@ -140,6 +157,7 @@ export class UsersService {
     actor: AccessTokenPayload,
     userId: string,
     dto: UpdateUserDto,
+    context: SessionContext,
   ): Promise<UserResponseDto> {
     try {
       return await this.prisma.$transaction(async (transaction) => {
@@ -183,6 +201,21 @@ export class UsersService {
           });
         }
 
+        await this.audit.record(
+          {
+            actorUserId: actor.sub,
+            action: 'USER_UPDATED',
+            targetType: 'USER',
+            targetId: target.id,
+            details: {
+              before: this.auditSnapshot(target),
+              after: this.auditSnapshot(updated),
+            },
+            context,
+          },
+          transaction,
+        );
+
         return this.toResponse(updated);
       });
     } catch (error: unknown) {
@@ -195,6 +228,7 @@ export class UsersService {
     actor: AccessTokenPayload,
     userId: string,
     dto: UpdateUserStatusDto,
+    context: SessionContext,
   ): Promise<UserResponseDto> {
     return this.prisma.$transaction(async (transaction) => {
       await this.acquireSuperadminLifecycleLock(transaction);
@@ -226,6 +260,21 @@ export class UsersService {
         });
       }
 
+      await this.audit.record(
+        {
+          actorUserId: actor.sub,
+          action: 'USER_STATUS_CHANGED',
+          targetType: 'USER',
+          targetId: target.id,
+          details: {
+            before: { status: target.status },
+            after: { status: updated.status },
+          },
+          context,
+        },
+        transaction,
+      );
+
       return this.toResponse(updated);
     });
   }
@@ -234,6 +283,7 @@ export class UsersService {
     actor: AccessTokenPayload,
     userId: string,
     dto: ResetUserPasswordDto,
+    context: SessionContext,
   ): Promise<void> {
     const passwordHash = await this.passwords.hash(dto.temporaryPassword);
 
@@ -254,6 +304,17 @@ export class UsersService {
         where: { userId: target.id, revokedAt: null },
         data: { revokedAt: new Date() },
       });
+      await this.audit.record(
+        {
+          actorUserId: actor.sub,
+          action: 'USER_PASSWORD_RESET',
+          targetType: 'USER',
+          targetId: target.id,
+          details: { mustChangePassword: true, sessionsRevoked: true },
+          context,
+        },
+        transaction,
+      );
     });
   }
 
@@ -340,6 +401,17 @@ export class UsersService {
       lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
+    };
+  }
+
+  private auditSnapshot(user: ManagedUser): Prisma.InputJsonObject {
+    return {
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      role: user.role.key,
+      status: user.status,
+      mustChangePassword: user.mustChangePassword,
     };
   }
 }

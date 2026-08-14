@@ -112,4 +112,3 @@ points remain visible at its root.
 - MFA and email recovery
 - Customer authentication
 - Offline synchronization
-- Full audit-log module

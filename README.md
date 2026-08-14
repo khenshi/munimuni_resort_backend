@@ -6,6 +6,8 @@ Detailed implementation decisions and completed scope are recorded in the
 NestJS backend for the MuniMuni Resort Management System. The current milestones
 provide the application foundation, health checks, staff identity persistence,
 secure staff authentication, and administrative staff-account management.
+Security-sensitive authentication and staff changes are also recorded in an
+append-only audit history.
 
 ## Requirements
 
@@ -42,6 +44,11 @@ All routes use the configurable `API_PREFIX` (`api/v1` by default).
 | GET    | `/api/v1/docs`         | Swagger UI (when enabled)                    |
 
 The readiness route returns HTTP 503 when PostgreSQL cannot be reached.
+
+Swagger documents successful responses and the applicable `400`, `401`, `403`,
+`404`, `409`, `429`, and `503` errors for each route. Error operations share a
+consistent documented schema containing `statusCode`, `message`, and optional
+validation `errors`.
 
 ## Staff authentication routes
 
@@ -84,6 +91,18 @@ demoted or suspended. See the
 [Milestone 4 documentation](./docs/04-staff-account-administration.md) for the
 permission and lifecycle rules.
 
+## Audit-log route
+
+| Method | Route                | Purpose                             |
+| ------ | -------------------- | ----------------------------------- |
+| GET    | `/api/v1/audit-logs` | List security and administrative events |
+
+Audit-log access requires both the `audit:read` permission and the
+`SUPERADMIN` role. Results support actor, action, target, and date filtering.
+Passwords, password hashes, tokens, cookies, and authorization headers are
+never stored. See the
+[Milestone 5 documentation](./docs/05-audit-logging.md) for the event contract.
+
 ## Commands
 
 ```bash
@@ -121,6 +140,7 @@ The current Prisma schema contains only the models approved for staff identity:
 - `Role` and `Permission` for database-backed authorization
 - `RolePermission` for explicit role assignments
 - `AuthSession` for revocable, per-device refresh sessions
+- `AuditLog` for append-only security and administrative history
 
 Customers, staff HR records, bookings, and other resort data are intentionally
 not part of this milestone.

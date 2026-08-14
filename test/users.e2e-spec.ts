@@ -5,6 +5,10 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import type {
+  AccessTokenPayload,
+  SessionContext,
+} from '../src/auth/auth.types';
 import { TokenService } from '../src/auth/services/token.service';
 import { RolesService } from '../src/roles/roles.service';
 import { UsersService } from '../src/users/users.service';
@@ -130,10 +134,14 @@ describe('Staff administration routes (e2e)', () => {
     expect(response.body).toEqual(staff);
     expect(response.body).not.toHaveProperty('passwordHash');
     expect(response.body).not.toHaveProperty('temporaryPassword');
-    expect(users.create).toHaveBeenCalledWith(
-      expect.objectContaining({ role: 'ADMIN' }),
-      expect.objectContaining({ email: 'staff@example.com' }),
-    );
+    const createCall = users.create.mock.calls[0] as unknown as [
+      AccessTokenPayload,
+      { email: string },
+      SessionContext,
+    ];
+    expect(createCall[0].role).toBe('ADMIN');
+    expect(createCall[1].email).toBe('staff@example.com');
+    expect(typeof createCall[2].ipAddress).toBe('string');
   });
 
   it('returns paginated users and assignable roles', async () => {

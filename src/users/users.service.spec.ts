@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { AccessTokenPayload } from '../auth/auth.types';
 import { PasswordService } from '../auth/services/password.service';
+import { AuditService } from '../audit/audit.service';
 import { UserStatus } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from './users.service';
@@ -15,6 +16,7 @@ const admin: AccessTokenPayload = {
 };
 
 const superadmin = { ...admin, role: 'SUPERADMIN' };
+const context = { ipAddress: '127.0.0.1', userAgent: 'test' };
 const target = {
   id: '86d38a39-43c0-4214-a936-74c80377af1a',
   email: 'staff@example.com',
@@ -53,9 +55,11 @@ describe('UsersService', () => {
     $transaction: jest.fn(),
   };
   const passwords = { hash: jest.fn() };
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const service = new UsersService(
     database as unknown as PrismaService,
     passwords as unknown as PasswordService,
+    audit as unknown as AuditService,
   );
 
   beforeEach(() => {
@@ -69,13 +73,17 @@ describe('UsersService', () => {
 
   it('prevents admins from creating another administrator', async () => {
     await expect(
-      service.create(admin, {
-        email: 'other-admin@example.com',
-        firstName: 'Other',
-        lastName: 'Admin',
-        role: 'ADMIN',
-        temporaryPassword: 'temporary-password',
-      }),
+      service.create(
+        admin,
+        {
+          email: 'other-admin@example.com',
+          firstName: 'Other',
+          lastName: 'Admin',
+          role: 'ADMIN',
+          temporaryPassword: 'temporary-password',
+        },
+        context,
+      ),
     ).rejects.toBeInstanceOf(ForbiddenException);
 
     expect(passwords.hash).not.toHaveBeenCalled();
@@ -89,9 +97,12 @@ describe('UsersService', () => {
       status: UserStatus.SUSPENDED,
     });
 
-    const result = await service.updateStatus(superadmin, target.id, {
-      status: UserStatus.SUSPENDED,
-    });
+    const result = await service.updateStatus(
+      superadmin,
+      target.id,
+      { status: UserStatus.SUSPENDED },
+      context,
+    );
 
     expect(result.status).toBe(UserStatus.SUSPENDED);
     expect(revokedSessionInput?.where).toEqual({
@@ -99,6 +110,13 @@ describe('UsersService', () => {
       revokedAt: null,
     });
     expect(revokedSessionInput?.data.revokedAt).toBeInstanceOf(Date);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'USER_STATUS_CHANGED',
+        targetId: target.id,
+      }),
+      database,
+    );
   });
 
   it('keeps the final active superadmin active', async () => {
@@ -109,9 +127,12 @@ describe('UsersService', () => {
     database.user.count.mockResolvedValue(1);
 
     await expect(
-      service.updateStatus(superadmin, target.id, {
-        status: UserStatus.SUSPENDED,
-      }),
+      service.updateStatus(
+        superadmin,
+        target.id,
+        { status: UserStatus.SUSPENDED },
+        context,
+      ),
     ).rejects.toBeInstanceOf(ConflictException);
 
     expect(database.user.update).not.toHaveBeenCalled();

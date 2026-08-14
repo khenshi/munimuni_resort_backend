@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod';
 import { AuthModule } from './auth/auth.module';
+import { AuditModule } from './audit/audit.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from './auth/guards/permissions.guard';
 import { Environment, validateEnvironment } from './config/environment.schema';
@@ -48,6 +49,7 @@ import { UsersModule } from './users/users.module';
       }),
     }),
     PrismaModule,
+    AuditModule,
     AuthModule,
     HealthModule,
     UsersModule,

@@ -6,11 +6,13 @@ import {
   CurrentUser,
   RequirePermissions,
 } from '../auth/decorators/auth.decorators';
+import { ApiProtectedErrors } from '../common/http/swagger-error.decorators';
 import { RoleListResponseDto } from './dto/roles.dto';
 import { RolesService } from './roles.service';
 
 @ApiTags('Roles')
 @ApiBearerAuth()
+@ApiProtectedErrors()
 @Controller('roles')
 export class RolesController {
   constructor(private readonly roles: RolesService) {}
