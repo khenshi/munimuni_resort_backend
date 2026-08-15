@@ -14,3 +14,7 @@ and deferred work.
 
 Future milestones should use the next numeric prefix and should be documented
 only after their scope has been agreed upon.
+
+## Developer guides
+
+- [Frontend Integration Guide](./frontend-integration-guide.md)
