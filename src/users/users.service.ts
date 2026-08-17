@@ -375,7 +375,7 @@ export class UsersService {
   private async acquireSuperadminLifecycleLock(
     transaction: Prisma.TransactionClient,
   ): Promise<void> {
-    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(20260814)`;
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(20260814)::text AS lock`;
   }
 
   private throwIfDuplicateEmail(error: unknown): void {

@@ -31,6 +31,7 @@ const target = {
 };
 
 describe('UsersService', () => {
+  let advisoryLockQuery: string | undefined;
   let revokedSessionInput:
     | {
         where: { userId: string; revokedAt: null };
@@ -51,7 +52,10 @@ describe('UsersService', () => {
         return Promise.resolve({ count: 1 });
       }),
     },
-    $queryRaw: jest.fn(),
+    $queryRaw: jest.fn((query: TemplateStringsArray) => {
+      advisoryLockQuery = query.join('');
+      return Promise.resolve([{ lock: '' }]);
+    }),
     $transaction: jest.fn(),
   };
   const passwords = { hash: jest.fn() };
@@ -64,6 +68,7 @@ describe('UsersService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    advisoryLockQuery = undefined;
     revokedSessionInput = undefined;
     database.$transaction.mockImplementation(
       (operation: (transaction: typeof database) => unknown) =>
@@ -105,6 +110,9 @@ describe('UsersService', () => {
     );
 
     expect(result.status).toBe(UserStatus.SUSPENDED);
+    expect(advisoryLockQuery).toContain(
+      'pg_advisory_xact_lock(20260814)::text',
+    );
     expect(revokedSessionInput?.where).toEqual({
       userId: target.id,
       revokedAt: null,

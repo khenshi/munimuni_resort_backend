@@ -25,9 +25,14 @@ export function configureApp(
       .setTitle('MuniMuni Resort Management API')
       .setDescription('REST API for resort operations')
       .setVersion('1.0')
+      .addBearerAuth()
       .build();
     const document = SwaggerModule.createDocument(app, swaggerConfig);
 
-    SwaggerModule.setup(`${apiPrefix}/docs`, app, cleanupOpenApiDoc(document));
+    SwaggerModule.setup(`${apiPrefix}/docs`, app, cleanupOpenApiDoc(document), {
+      swaggerOptions: {
+        persistAuthorization: true,
+      },
+    });
   }
 }

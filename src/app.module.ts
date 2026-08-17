@@ -30,9 +30,20 @@ import { UsersModule } from './users/users.module';
             paths: ['req.headers.authorization', 'req.headers.cookie'],
             censor: '[Redacted]',
           },
+          customSuccessMessage: (req, res, responseTime) =>
+            `${req.method} ${req.url} → ${res.statusCode} (${responseTime}ms)`,
+          customErrorMessage: (req, res, error) =>
+            `${req.method} ${req.url} → ${res.statusCode}: ${error.message}`,
           transport:
             config.getOrThrow('NODE_ENV', { infer: true }) === 'development'
-              ? { target: 'pino-pretty', options: { singleLine: true } }
+              ? {
+                  target: 'pino-pretty',
+                  options: {
+                    colorize: true,
+                    translateTime: 'HH:MM:ss.l',
+                    ignore: 'pid,hostname,req,res,responseTime',
+                  },
+                }
               : undefined,
         },
       }),
