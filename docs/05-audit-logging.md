@@ -42,6 +42,7 @@ not expose security history.
 - `USER_UPDATED`
 - `USER_STATUS_CHANGED`
 - `USER_PASSWORD_RESET`
+- `ROLE_PERMISSIONS_UPDATED`
 
 Successful state changes and their audit records use the same database
 transaction. Neither is committed when the other fails. A rejected login has no

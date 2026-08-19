@@ -1,0 +1,120 @@
+export const CURRENT_USER_EXAMPLE = {
+  id: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+  email: 'owner@example.com',
+  firstName: 'Resort',
+  lastName: 'Owner',
+  role: 'SUPERADMIN',
+  permissions: [
+    'audit:read',
+    'permissions:read',
+    'roles:read',
+    'roles:update',
+    'users:create',
+    'users:read',
+    'users:reset-password',
+    'users:suspend',
+    'users:update',
+  ],
+  mustChangePassword: false,
+};
+
+export const AUTH_RESPONSE_EXAMPLE = {
+  accessToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example-signature',
+  tokenType: 'Bearer',
+  expiresIn: 900,
+  user: CURRENT_USER_EXAMPLE,
+};
+
+export const USER_EXAMPLE = {
+  id: '86d38a39-43c0-4214-a936-74c80377af1a',
+  email: 'manager@example.com',
+  firstName: 'Maria',
+  lastName: 'Santos',
+  status: 'ACTIVE',
+  mustChangePassword: true,
+  role: 'MANAGER',
+  lastLoginAt: null,
+  createdAt: '2026-08-20T08:30:00.000Z',
+  updatedAt: '2026-08-20T08:30:00.000Z',
+};
+
+export const USER_LIST_EXAMPLE = {
+  data: [USER_EXAMPLE],
+  pagination: {
+    page: 1,
+    limit: 20,
+    total: 1,
+    totalPages: 1,
+  },
+};
+
+export const ROLE_EXAMPLE = {
+  key: 'MANAGER',
+  name: 'Manager',
+  description: 'Resort management operations',
+  permissions: ['roles:read', 'users:read'],
+};
+
+export const ROLE_LIST_EXAMPLE = [
+  {
+    key: 'FRONT_DESK',
+    name: 'Front Desk',
+    description: 'Front desk operations',
+    permissions: ['users:read'],
+  },
+  ROLE_EXAMPLE,
+];
+
+export const PERMISSION_LIST_EXAMPLE = [
+  {
+    key: 'roles:read',
+    description: 'View roles and their permissions',
+  },
+  {
+    key: 'users:read',
+    description: 'View user accounts',
+  },
+];
+
+export const AUDIT_LOG_LIST_EXAMPLE = {
+  data: [
+    {
+      id: '5acaf02e-6d79-43ad-be2e-73438ec81da7',
+      actor: {
+        id: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+        email: 'owner@example.com',
+        firstName: 'Resort',
+        lastName: 'Owner',
+      },
+      action: 'ROLE_PERMISSIONS_UPDATED',
+      targetType: 'ROLE',
+      targetId: 'c0cc0389-4b87-481a-a769-1d8244906d52',
+      details: {
+        before: ['users:read'],
+        after: ['roles:read', 'users:read'],
+        sessionsRevoked: 2,
+      },
+      ipAddress: '127.0.0.1',
+      userAgent: 'Mozilla/5.0',
+      createdAt: '2026-08-20T08:45:00.000Z',
+    },
+  ],
+  pagination: {
+    page: 1,
+    limit: 20,
+    total: 1,
+    totalPages: 1,
+  },
+};
+
+export const LIVENESS_EXAMPLE = {
+  status: 'ok',
+  service: 'munimuni-backend',
+  timestamp: '2026-08-20T08:00:00.000Z',
+  uptime: 3600.25,
+};
+
+export const READINESS_EXAMPLE = {
+  ...LIVENESS_EXAMPLE,
+  checks: { database: 'up' },
+};

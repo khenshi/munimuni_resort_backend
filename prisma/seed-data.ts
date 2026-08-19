@@ -24,6 +24,14 @@ export const permissions = [
     description: 'View roles and their permissions',
   },
   {
+    key: 'roles:update',
+    description: 'Assign permissions to roles',
+  },
+  {
+    key: 'permissions:read',
+    description: 'View the permission catalog',
+  },
+  {
     key: 'audit:read',
     description: 'View security and administrative audit logs',
   },
@@ -40,9 +48,14 @@ export const roles = [
     key: 'ADMIN',
     name: 'Admin',
     description: 'Operational account administration',
-    permissions: permissions
-      .filter(({ key }) => key !== 'audit:read')
-      .map(({ key }) => key),
+    permissions: [
+      'users:read',
+      'users:create',
+      'users:update',
+      'users:suspend',
+      'users:reset-password',
+      'roles:read',
+    ],
   },
   {
     key: 'MANAGER',

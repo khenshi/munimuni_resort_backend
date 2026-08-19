@@ -25,6 +25,11 @@ import {
   ApiUnauthorizedError,
   ApiValidationError,
 } from '../common/http/swagger-error.decorators';
+import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
+import {
+  AUTH_RESPONSE_EXAMPLE,
+  CURRENT_USER_EXAMPLE,
+} from '../common/http/swagger-success.examples';
 import {
   AllowForcedPasswordChange,
   CurrentUser,
@@ -59,7 +64,8 @@ export class AuthController {
   @ApiUnauthorizedError('Invalid email or password')
   @ApiForbiddenError('Request origin is not trusted')
   @ApiRateLimitError()
-  @ZodResponse({ type: AuthResponseDto })
+  @ApiSuccessExample(AuthResponseDto, AUTH_RESPONSE_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: AuthResponseDto })
   async login(
     @Body() dto: LoginDto,
     @Req() request: Request,
@@ -81,7 +87,8 @@ export class AuthController {
   @ApiUnauthorizedError('Invalid or expired refresh session')
   @ApiForbiddenError('Request origin is not trusted')
   @ApiRateLimitError()
-  @ZodResponse({ type: AuthResponseDto })
+  @ApiSuccessExample(AuthResponseDto, AUTH_RESPONSE_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: AuthResponseDto })
   async refresh(
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
@@ -154,7 +161,8 @@ export class AuthController {
   @Get('me')
   @ApiOperation({ summary: 'Return the current staff identity' })
   @ApiProtectedErrors()
-  @ZodResponse({ type: CurrentUserDto })
+  @ApiSuccessExample(CurrentUserDto, CURRENT_USER_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: CurrentUserDto })
   getCurrentUser(
     @CurrentUser() user: AccessTokenPayload,
   ): Promise<CurrentUserDto> {

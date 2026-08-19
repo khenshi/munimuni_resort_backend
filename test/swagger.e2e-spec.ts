@@ -1,0 +1,66 @@
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { AppModule } from '../src/app.module';
+import { AUTH_RESPONSE_EXAMPLE } from '../src/common/http/swagger-success.examples';
+
+type SwaggerResponse = {
+  content?: Record<
+    string,
+    {
+      examples?: Record<string, { value?: unknown }>;
+      schema?: unknown;
+    }
+  >;
+};
+
+type SwaggerOperation = {
+  responses?: Record<string, SwaggerResponse>;
+};
+
+describe('Swagger success examples (e2e)', () => {
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    const moduleFixture = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = moduleFixture.createNestApplication();
+    app.setGlobalPrefix('api/v1');
+  });
+
+  it('preserves response schemas and adds realistic examples', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Test API').build(),
+    );
+    const paths = document.paths as unknown as Record<
+      string,
+      Record<string, SwaggerOperation>
+    >;
+
+    const login =
+      paths['/api/v1/auth/login']?.post?.responses?.['200']?.content?.[
+        'application/json'
+      ];
+    const createdUser =
+      paths['/api/v1/users']?.post?.responses?.['201']?.content?.[
+        'application/json'
+      ];
+    const auditLogs =
+      paths['/api/v1/audit-logs']?.get?.responses?.['200']?.content?.[
+        'application/json'
+      ];
+    const logout = paths['/api/v1/auth/logout']?.post?.responses?.['204'];
+
+    expect(login?.schema).toBeDefined();
+    expect(login?.examples?.success?.value).toEqual(AUTH_RESPONSE_EXAMPLE);
+    expect(createdUser?.schema).toBeDefined();
+    expect(createdUser?.examples?.success?.value).toBeDefined();
+    expect(auditLogs?.schema).toBeDefined();
+    expect(auditLogs?.examples?.success?.value).toBeDefined();
+    expect(logout?.content).toBeUndefined();
+  });
+
+  afterAll(async () => app.close());
+});

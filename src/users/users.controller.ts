@@ -24,6 +24,11 @@ import {
   ApiProtectedErrors,
   ApiValidationError,
 } from '../common/http/swagger-error.decorators';
+import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
+import {
+  USER_EXAMPLE,
+  USER_LIST_EXAMPLE,
+} from '../common/http/swagger-success.examples';
 import {
   CreateUserDto,
   ListUsersQueryDto,
@@ -47,6 +52,7 @@ export class UsersController {
   @RequirePermissions('users:create')
   @ApiValidationError()
   @ApiConflictError('Email is already in use')
+  @ApiSuccessExample(UserResponseDto, USER_EXAMPLE, HttpStatus.CREATED)
   @ZodResponse({ status: HttpStatus.CREATED, type: UserResponseDto })
   create(
     @CurrentUser() actor: AccessTokenPayload,
@@ -59,7 +65,8 @@ export class UsersController {
   @Get()
   @RequirePermissions('users:read')
   @ApiValidationError()
-  @ZodResponse({ type: UserListResponseDto })
+  @ApiSuccessExample(UserListResponseDto, USER_LIST_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: UserListResponseDto })
   findAll(
     @CurrentUser() actor: AccessTokenPayload,
     @Query() query: ListUsersQueryDto,
@@ -71,7 +78,8 @@ export class UsersController {
   @RequirePermissions('users:read')
   @ApiValidationError()
   @ApiNotFoundError('User was not found or is outside the management boundary')
-  @ZodResponse({ type: UserResponseDto })
+  @ApiSuccessExample(UserResponseDto, USER_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: UserResponseDto })
   findOne(
     @CurrentUser() actor: AccessTokenPayload,
     @Param() params: UserIdParamsDto,
@@ -84,7 +92,8 @@ export class UsersController {
   @ApiValidationError()
   @ApiNotFoundError('User was not found or is outside the management boundary')
   @ApiConflictError('Email conflict or final-superadmin protection')
-  @ZodResponse({ type: UserResponseDto })
+  @ApiSuccessExample(UserResponseDto, USER_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: UserResponseDto })
   update(
     @CurrentUser() actor: AccessTokenPayload,
     @Param() params: UserIdParamsDto,
@@ -99,7 +108,8 @@ export class UsersController {
   @ApiValidationError()
   @ApiNotFoundError('User was not found or is outside the management boundary')
   @ApiConflictError('The final active superadmin must remain active')
-  @ZodResponse({ type: UserResponseDto })
+  @ApiSuccessExample(UserResponseDto, USER_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: UserResponseDto })
   updateStatus(
     @CurrentUser() actor: AccessTokenPayload,
     @Param() params: UserIdParamsDto,

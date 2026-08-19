@@ -51,7 +51,8 @@ The readiness route returns HTTP 503 when PostgreSQL cannot be reached.
 Swagger documents successful responses and the applicable `400`, `401`, `403`,
 `404`, `409`, `429`, and `503` errors for each route. Error operations share a
 consistent documented schema containing `statusCode`, `message`, and optional
-validation `errors`.
+validation `errors`. Successful JSON responses include realistic named examples;
+`204 No Content` operations intentionally have no response body.
 
 ## Staff authentication routes
 
@@ -86,6 +87,8 @@ operations until the password is changed.
 | PATCH  | `/api/v1/users/:id/status`         | Suspend or reactivate an account |
 | POST   | `/api/v1/users/:id/reset-password` | Assign a temporary password      |
 | GET    | `/api/v1/roles`                    | List assignable roles            |
+| GET    | `/api/v1/permissions`              | List the permission catalog      |
+| PUT    | `/api/v1/roles/:key/permissions`   | Replace role permissions         |
 
 Superadmins can manage all initial roles. Admins can manage only manager and
 front-desk accounts. Role changes, suspension, and password resets revoke the

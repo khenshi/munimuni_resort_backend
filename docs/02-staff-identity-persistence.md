@@ -33,6 +33,8 @@ without creating customer, staff HR, booking, or other business records.
 - `users:suspend`
 - `users:reset-password`
 - `roles:read`
+- `roles:update`
+- `permissions:read`
 
 ## Important decisions
 

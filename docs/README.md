@@ -11,6 +11,7 @@ and deferred work.
 3. [Staff Authentication](./03-staff-authentication.md)
 4. [Staff Account Administration](./04-staff-account-administration.md)
 5. [Audit Logging](./05-audit-logging.md)
+6. [Role and Permission Administration](./06-role-permission-administration.md)
 
 Future milestones should use the next numeric prefix and should be documented
 only after their scope has been agreed upon.
@@ -18,3 +19,11 @@ only after their scope has been agreed upon.
 ## Developer guides
 
 - [Frontend Integration Guide](./frontend-integration-guide.md)
+
+## Planned milestones
+
+Plans are living documents and may change before implementation:
+
+7. [Accommodation Inventory](./plans/07-accommodation-inventory.md)
+8. [Packages](./plans/08-packages.md)
+9. [Reservations and Unit Assignment](./plans/09-reservations.md)
