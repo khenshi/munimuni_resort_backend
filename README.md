@@ -64,6 +64,7 @@ validation `errors`. Successful JSON responses include realistic named examples;
 | POST   | `/api/v1/auth/logout-all`      | Revoke every session for the user    |
 | POST   | `/api/v1/auth/change-password` | Change password and revoke sessions  |
 | GET    | `/api/v1/auth/me`              | Return the authenticated staff user  |
+| PATCH  | `/api/v1/auth/me`              | Update the current staff name        |
 
 Login and refresh return a 15-minute access JWT in the response body. The refresh
 token is stored only in a rotating, seven-day `HttpOnly` cookie. Browser clients

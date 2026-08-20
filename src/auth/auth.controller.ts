@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Patch,
   Post,
   Req,
   Res,
@@ -40,6 +41,7 @@ import {
   ChangePasswordDto,
   CurrentUserDto,
   LoginDto,
+  UpdateOwnProfileDto,
 } from './dto/auth.dto';
 import { AuthService } from './auth.service';
 import type { AccessTokenPayload, SessionContext } from './auth.types';
@@ -167,6 +169,25 @@ export class AuthController {
     @CurrentUser() user: AccessTokenPayload,
   ): Promise<CurrentUserDto> {
     return this.auth.getCurrentUser(user.sub);
+  }
+
+  @ApiBearerAuth()
+  @Patch('me')
+  @ApiOperation({ summary: 'Update the current staff profile' })
+  @ApiProtectedErrors()
+  @ApiValidationError()
+  @ApiSuccessExample(CurrentUserDto, CURRENT_USER_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: CurrentUserDto })
+  updateOwnProfile(
+    @CurrentUser() user: AccessTokenPayload,
+    @Body() dto: UpdateOwnProfileDto,
+    @Req() request: Request,
+  ): Promise<CurrentUserDto> {
+    return this.auth.updateOwnProfile(
+      user.sub,
+      dto,
+      this.sessionContext(request),
+    );
   }
 
   private sessionContext(request: Request): SessionContext {

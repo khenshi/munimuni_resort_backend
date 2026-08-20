@@ -33,6 +33,11 @@ API requests stateless.
 | POST   | `/api/v1/auth/logout-all`      | Revoke all sessions for the user    |
 | POST   | `/api/v1/auth/change-password` | Change password and revoke sessions |
 | GET    | `/api/v1/auth/me`              | Return the current staff identity   |
+| PATCH  | `/api/v1/auth/me`              | Update the current staff name       |
+
+The self-service profile route accepts `firstName`, `lastName`, or both. It does
+not allow staff to change their email, role, permissions, status, or password,
+and each successful change is recorded in the audit log.
 
 ## Token strategy
 

@@ -29,6 +29,20 @@ export class AuthResponseDto extends createZodDto(
 
 export class CurrentUserDto extends createZodDto(userSchema) {}
 
+export class UpdateOwnProfileDto extends createZodDto(
+  z
+    .object({
+      firstName: z.string().trim().min(1).max(100).optional(),
+      lastName: z.string().trim().min(1).max(100).optional(),
+    })
+    .refine(
+      (data) => data.firstName !== undefined || data.lastName !== undefined,
+      {
+        message: 'At least one profile field must be provided',
+      },
+    ),
+) {}
+
 export class ChangePasswordDto extends createZodDto(
   z
     .object({

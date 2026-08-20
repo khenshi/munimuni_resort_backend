@@ -35,6 +35,7 @@ describe('Authentication routes (e2e)', () => {
     logoutAll: jest.fn(),
     changePassword: jest.fn(),
     getCurrentUser: jest.fn(),
+    updateOwnProfile: jest.fn(),
   };
 
   beforeAll(async () => {
@@ -63,6 +64,10 @@ describe('Authentication routes (e2e)', () => {
     });
     auth.logout.mockResolvedValue(undefined);
     auth.getCurrentUser.mockResolvedValue(user);
+    auth.updateOwnProfile.mockResolvedValue({
+      ...user,
+      firstName: 'Updated',
+    });
   });
 
   it('logs in from a trusted origin and sets a protected refresh cookie', async () => {
@@ -139,6 +144,49 @@ describe('Authentication routes (e2e)', () => {
       .set('Authorization', `Bearer ${accessToken}`)
       .expect(200)
       .expect(user);
+  });
+
+  it('allows staff to update only their own profile fields', async () => {
+    const accessToken = await tokens.signAccessToken({
+      sub: user.id,
+      sid: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+      type: 'access',
+      role: user.role,
+      permissions: user.permissions,
+      mustChangePassword: false,
+    });
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ firstName: ' Updated ' })
+      .expect(200)
+      .expect({ ...user, firstName: 'Updated' });
+
+    expect(auth.updateOwnProfile).toHaveBeenCalledWith(
+      user.id,
+      { firstName: 'Updated' },
+      { ipAddress: '::ffff:127.0.0.1', userAgent: undefined },
+    );
+  });
+
+  it('rejects an empty own-profile update', async () => {
+    const accessToken = await tokens.signAccessToken({
+      sub: user.id,
+      sid: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+      type: 'access',
+      role: user.role,
+      permissions: user.permissions,
+      mustChangePassword: false,
+    });
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({})
+      .expect(400);
+
+    expect(auth.updateOwnProfile).not.toHaveBeenCalled();
   });
 
   afterAll(async () => app.close());

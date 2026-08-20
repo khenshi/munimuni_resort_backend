@@ -158,4 +158,52 @@ describe('AuthService', () => {
     });
     expect(revokeInput.data.revokedAt).toBeInstanceOf(Date);
   });
+
+  it('updates and audits the current user profile', async () => {
+    database.user.findUnique.mockResolvedValue({ status: UserStatus.ACTIVE });
+    database.user.update.mockResolvedValue({
+      ...user,
+      firstName: 'Updated',
+    });
+
+    const result = await service.updateOwnProfile(
+      user.id,
+      { firstName: 'Updated' },
+      { ipAddress: '127.0.0.1', userAgent: 'test' },
+    );
+
+    expect(database.user.update).toHaveBeenCalledWith({
+      where: { id: user.id },
+      data: { firstName: 'Updated', lastName: undefined },
+      select: {
+        id: true,
+        email: true,
+        passwordHash: true,
+        firstName: true,
+        lastName: true,
+        status: true,
+        mustChangePassword: true,
+        role: {
+          select: {
+            key: true,
+            rolePermissions: {
+              select: { permission: { select: { key: true } } },
+            },
+          },
+        },
+      },
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      {
+        actorUserId: user.id,
+        action: 'USER_PROFILE_UPDATED',
+        targetType: 'USER',
+        targetId: user.id,
+        details: { fieldsUpdated: ['firstName'] },
+        context: { ipAddress: '127.0.0.1', userAgent: 'test' },
+      },
+      database,
+    );
+    expect(result.firstName).toBe('Updated');
+  });
 });

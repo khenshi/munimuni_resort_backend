@@ -13,6 +13,7 @@ import {
   ChangePasswordDto,
   CurrentUserDto,
   LoginDto,
+  UpdateOwnProfileDto,
 } from './dto/auth.dto';
 import { SessionContext } from './auth.types';
 import { PasswordService } from './services/password.service';
@@ -285,6 +286,49 @@ export class AuthService {
     if (!user || user.status !== UserStatus.ACTIVE) {
       throw new UnauthorizedException('Account is unavailable');
     }
+
+    return this.toCurrentUser(user);
+  }
+
+  async updateOwnProfile(
+    userId: string,
+    dto: UpdateOwnProfileDto,
+    context: SessionContext,
+  ): Promise<CurrentUserDto> {
+    const user = await this.prisma.$transaction(async (transaction) => {
+      const account = await transaction.user.findUnique({
+        where: { id: userId },
+        select: { status: true },
+      });
+
+      if (!account || account.status !== UserStatus.ACTIVE) {
+        throw new UnauthorizedException('Account is unavailable');
+      }
+
+      const updated = await transaction.user.update({
+        where: { id: userId },
+        data: {
+          firstName: dto.firstName,
+          lastName: dto.lastName,
+        },
+        select: userWithAuthorization,
+      });
+      await this.audit.record(
+        {
+          actorUserId: userId,
+          action: 'USER_PROFILE_UPDATED',
+          targetType: 'USER',
+          targetId: userId,
+          details: {
+            fieldsUpdated: Object.keys(dto),
+          },
+          context,
+        },
+        transaction,
+      );
+
+      return updated;
+    });
 
     return this.toCurrentUser(user);
   }

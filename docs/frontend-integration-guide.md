@@ -246,6 +246,7 @@ Current management boundaries:
 | Method | Route                              | Purpose                          |
 | ------ | ---------------------------------- | -------------------------------- |
 | GET    | `/auth/me`                         | Reload authenticated user        |
+| PATCH  | `/auth/me`                         | Update own first or last name    |
 | POST   | `/auth/logout-all`                 | Revoke every device session      |
 | POST   | `/auth/change-password`            | Change current password          |
 | POST   | `/users`                           | Create staff account             |
