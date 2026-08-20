@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AccommodationsModule } from './accommodations/accommodations.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -61,6 +62,7 @@ import { UsersModule } from './users/users.module';
       }),
     }),
     PrismaModule,
+    AccommodationsModule,
     AuditModule,
     AuthModule,
     HealthModule,

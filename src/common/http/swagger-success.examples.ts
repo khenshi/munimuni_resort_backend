@@ -118,3 +118,60 @@ export const READINESS_EXAMPLE = {
   ...LIVENESS_EXAMPLE,
   checks: { database: 'up' },
 };
+
+export const AMENITY_EXAMPLE = {
+  id: 'bb5ff2f7-6e16-47c4-9d13-a0184a551b22',
+  name: 'Air conditioning',
+  description: 'Air-conditioned accommodation',
+  isActive: true,
+  createdAt: '2026-08-20T08:00:00.000Z',
+  updatedAt: '2026-08-20T08:00:00.000Z',
+};
+
+export const ACCOMMODATION_TYPE_EXAMPLE = {
+  id: 'ce56cc18-9272-490c-900a-c459db55fef5',
+  name: 'Deluxe Room',
+  description: 'Room for couples and small families',
+  maxGuests: 4,
+  status: 'ACTIVE',
+  amenities: [AMENITY_EXAMPLE],
+  unitCount: 3,
+  activeUnitCount: 2,
+  createdAt: '2026-08-20T08:00:00.000Z',
+  updatedAt: '2026-08-20T08:00:00.000Z',
+};
+
+export const ACCOMMODATION_UNIT_EXAMPLE = {
+  id: '88c9c5ef-d0ec-45dd-94eb-ac36d8eb0b43',
+  code: 'D-01',
+  name: 'Deluxe Room 1',
+  description: 'Ground-floor room near the pool',
+  status: 'ACTIVE',
+  accommodationType: {
+    id: ACCOMMODATION_TYPE_EXAMPLE.id,
+    name: ACCOMMODATION_TYPE_EXAMPLE.name,
+    maxGuests: ACCOMMODATION_TYPE_EXAMPLE.maxGuests,
+    status: ACCOMMODATION_TYPE_EXAMPLE.status,
+  },
+  createdAt: '2026-08-20T08:00:00.000Z',
+  updatedAt: '2026-08-20T08:00:00.000Z',
+};
+
+export const AMENITY_LIST_EXAMPLE = {
+  data: [AMENITY_EXAMPLE],
+  pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+};
+
+export const ACCOMMODATION_TYPE_LIST_EXAMPLE = {
+  data: [ACCOMMODATION_TYPE_EXAMPLE],
+  pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+};
+
+export const PUBLIC_ACCOMMODATION_TYPE_LIST_EXAMPLE = {
+  data: [ACCOMMODATION_TYPE_EXAMPLE],
+};
+
+export const ACCOMMODATION_UNIT_LIST_EXAMPLE = {
+  data: [ACCOMMODATION_UNIT_EXAMPLE],
+  pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+};
