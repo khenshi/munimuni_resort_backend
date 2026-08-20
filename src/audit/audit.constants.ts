@@ -10,9 +10,22 @@ export const AUDIT_ACTIONS = [
   'USER_STATUS_CHANGED',
   'USER_PASSWORD_RESET',
   'ROLE_PERMISSIONS_UPDATED',
+  'ACCOMMODATION_TYPE_CREATED',
+  'ACCOMMODATION_TYPE_UPDATED',
+  'ACCOMMODATION_UNIT_CREATED',
+  'ACCOMMODATION_UNIT_UPDATED',
+  'AMENITY_CREATED',
+  'AMENITY_UPDATED',
 ] as const;
 
-export const AUDIT_TARGET_TYPES = ['AUTH_SESSION', 'ROLE', 'USER'] as const;
+export const AUDIT_TARGET_TYPES = [
+  'ACCOMMODATION_TYPE',
+  'ACCOMMODATION_UNIT',
+  'AMENITY',
+  'AUTH_SESSION',
+  'ROLE',
+  'USER',
+] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number];

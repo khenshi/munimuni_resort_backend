@@ -35,6 +35,18 @@ export const permissions = [
     key: 'audit:read',
     description: 'View security and administrative audit logs',
   },
+  {
+    key: 'accommodations:read',
+    description: 'View accommodation types, units, and amenities',
+  },
+  {
+    key: 'accommodations:create',
+    description: 'Create accommodation types, units, and amenities',
+  },
+  {
+    key: 'accommodations:update',
+    description: 'Update accommodation types, units, and amenities',
+  },
 ] as const;
 
 export const roles = [
@@ -55,18 +67,25 @@ export const roles = [
       'users:suspend',
       'users:reset-password',
       'roles:read',
+      'accommodations:read',
+      'accommodations:create',
+      'accommodations:update',
     ],
   },
   {
     key: 'MANAGER',
     name: 'Manager',
     description: 'Resort management operations',
-    permissions: [],
+    permissions: [
+      'accommodations:read',
+      'accommodations:create',
+      'accommodations:update',
+    ],
   },
   {
     key: 'FRONT_DESK',
     name: 'Front Desk',
     description: 'Front desk operations',
-    permissions: [],
+    permissions: ['accommodations:read'],
   },
 ] as const;
