@@ -2,7 +2,10 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from '../src/app.module';
-import { AUTH_RESPONSE_EXAMPLE } from '../src/common/http/swagger-success.examples';
+import {
+  ACCOMMODATION_TYPE_EXAMPLE,
+  AUTH_RESPONSE_EXAMPLE,
+} from '../src/common/http/swagger-success.examples';
 
 type SwaggerResponse = {
   content?: Record<
@@ -51,6 +54,9 @@ describe('Swagger success examples (e2e)', () => {
       paths['/api/v1/audit-logs']?.get?.responses?.['200']?.content?.[
         'application/json'
       ];
+    const accommodationType =
+      paths['/api/v1/accommodation-types/{id}']?.get?.responses?.['200']
+        ?.content?.['application/json'];
     const logout = paths['/api/v1/auth/logout']?.post?.responses?.['204'];
 
     expect(login?.schema).toBeDefined();
@@ -59,6 +65,10 @@ describe('Swagger success examples (e2e)', () => {
     expect(createdUser?.examples?.success?.value).toBeDefined();
     expect(auditLogs?.schema).toBeDefined();
     expect(auditLogs?.examples?.success?.value).toBeDefined();
+    expect(accommodationType?.schema).toBeDefined();
+    expect(accommodationType?.examples?.success?.value).toEqual(
+      ACCOMMODATION_TYPE_EXAMPLE,
+    );
     expect(logout?.content).toBeUndefined();
   });
 

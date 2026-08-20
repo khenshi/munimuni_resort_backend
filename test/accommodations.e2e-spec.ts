@@ -1,0 +1,135 @@
+import { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Test, TestingModule } from '@nestjs/testing';
+import request from 'supertest';
+import { App } from 'supertest/types';
+import { AccommodationsService } from '../src/accommodations/accommodations.service';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/app.setup';
+import { TokenService } from '../src/auth/services/token.service';
+import {
+  ACCOMMODATION_TYPE_EXAMPLE,
+  ACCOMMODATION_TYPE_LIST_EXAMPLE,
+  ACCOMMODATION_UNIT_EXAMPLE,
+  PUBLIC_ACCOMMODATION_TYPE_LIST_EXAMPLE,
+} from '../src/common/http/swagger-success.examples';
+
+describe('Accommodation inventory routes (e2e)', () => {
+  let app: INestApplication<App>;
+  let tokens: TokenService;
+  let createdUnitDto: unknown;
+  const accommodations = {
+    createAmenity: jest.fn(),
+    listAmenities: jest.fn(),
+    updateAmenity: jest.fn(),
+    createType: jest.fn(),
+    listTypes: jest.fn(),
+    listPublicTypes: jest.fn(),
+    getType: jest.fn(),
+    updateType: jest.fn(),
+    createUnit: jest.fn((_actor: unknown, dto: unknown) => {
+      createdUnitDto = dto;
+      return Promise.resolve(ACCOMMODATION_UNIT_EXAMPLE);
+    }),
+    listUnits: jest.fn(),
+    getUnit: jest.fn(),
+    updateUnit: jest.fn(),
+  };
+
+  beforeAll(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(AccommodationsService)
+      .useValue(accommodations)
+      .compile();
+    app = moduleFixture.createNestApplication();
+    configureApp(app, app.get(ConfigService));
+    tokens = app.get(TokenService);
+    await app.init();
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    createdUnitDto = undefined;
+    accommodations.listPublicTypes.mockResolvedValue(
+      PUBLIC_ACCOMMODATION_TYPE_LIST_EXAMPLE,
+    );
+    accommodations.listTypes.mockResolvedValue(ACCOMMODATION_TYPE_LIST_EXAMPLE);
+  });
+
+  it('allows public access only to the filtered accommodation catalog', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/public/accommodation-types')
+      .expect(200)
+      .expect(PUBLIC_ACCOMMODATION_TYPE_LIST_EXAMPLE);
+    await request(app.getHttpServer())
+      .get('/api/v1/accommodation-types')
+      .expect(401);
+  });
+
+  it('enforces accommodation permissions', async () => {
+    const token = await accessToken(tokens, []);
+    await request(app.getHttpServer())
+      .get('/api/v1/accommodation-types')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+  });
+
+  it('lists staff inventory with read permission', async () => {
+    const token = await accessToken(tokens, ['accommodations:read']);
+    await request(app.getHttpServer())
+      .get('/api/v1/accommodation-types?page=1&limit=20')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect(ACCOMMODATION_TYPE_LIST_EXAMPLE);
+  });
+
+  it('normalizes a unit code before creating a unit', async () => {
+    const token = await accessToken(tokens, ['accommodations:create']);
+    await request(app.getHttpServer())
+      .post('/api/v1/accommodation-units')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        accommodationTypeId: ACCOMMODATION_TYPE_EXAMPLE.id,
+        code: ' d-01 ',
+        name: 'Deluxe Room 1',
+      })
+      .expect(201)
+      .expect(ACCOMMODATION_UNIT_EXAMPLE);
+
+    expect(accommodations.createUnit).toHaveBeenCalledTimes(1);
+    expect(createdUnitDto).toEqual({
+      accommodationTypeId: ACCOMMODATION_TYPE_EXAMPLE.id,
+      code: 'D-01',
+      name: 'Deluxe Room 1',
+      status: 'ACTIVE',
+    });
+  });
+
+  it('rejects invalid accommodation capacity before calling the service', async () => {
+    const token = await accessToken(tokens, ['accommodations:create']);
+    await request(app.getHttpServer())
+      .post('/api/v1/accommodation-types')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Invalid Room', maxGuests: 0 })
+      .expect(400);
+    expect(accommodations.createType).not.toHaveBeenCalled();
+  });
+
+  afterAll(async () => app.close());
+});
+
+function accessToken(
+  tokens: TokenService,
+  permissions: string[],
+): Promise<string> {
+  return tokens.signAccessToken({
+    sub: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+    sid: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+    type: 'access',
+    role: 'ADMIN',
+    permissions,
+    mustChangePassword: false,
+  });
+}
