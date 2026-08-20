@@ -2,7 +2,7 @@
 
 ## Status
 
-Planned — depends on Milestone 7.
+Part 1 in progress — persistence foundation.
 
 ## Goal
 
@@ -87,6 +87,18 @@ requirements demand them.
 - Whether extra guests have a fixed surcharge
 - Whether inclusions need quantities and units or plain ordered text initially
 - Whether any package can contain no accommodation requirement
+
+## Approved decisions
+
+- Packages support `DAY_TOUR` and `OVERNIGHT`.
+- The basic day-tour package has no accommodation requirement and uses
+  per-person pricing. Its inclusion list may be empty.
+- Overnight packages use fixed pricing, require accommodation requirements, and
+  include entrance for the package's specified `includedGuests`.
+- Customers cannot customize package quantities or composition yet.
+- Guest limits do not distinguish adults and children yet.
+- Extra-guest pricing is deferred until the resort defines its rate policy.
+- Inclusions are optional ordered text entries.
 
 ## Decision log
 
