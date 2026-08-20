@@ -240,6 +240,7 @@ Current management boundaries:
 | POST   | `/auth/login`                  | Sets refresh cookie              |
 | POST   | `/auth/refresh`                | Rotates refresh cookie           |
 | POST   | `/auth/logout`                 | Clears current refresh session   |
+| GET    | `/public/accommodation-types`  | Public accommodation catalog    |
 
 ### Protected staff routes
 
@@ -259,6 +260,17 @@ Current management boundaries:
 | GET    | `/permissions`                     | List code-defined permissions    |
 | PUT    | `/roles/:key/permissions`           | Replace role permissions         |
 | GET    | `/audit-logs`                      | Superadmin audit history         |
+| POST   | `/amenities`                       | Create accommodation amenity    |
+| GET    | `/amenities`                       | List accommodation amenities    |
+| PATCH  | `/amenities/:id`                   | Update accommodation amenity    |
+| POST   | `/accommodation-types`             | Create accommodation type       |
+| GET    | `/accommodation-types`             | List accommodation types        |
+| GET    | `/accommodation-types/:id`         | Accommodation type details      |
+| PATCH  | `/accommodation-types/:id`         | Update type and amenities       |
+| POST   | `/accommodation-units`             | Create physical unit            |
+| GET    | `/accommodation-units`             | List physical units             |
+| GET    | `/accommodation-units/:id`         | Physical unit details           |
+| PATCH  | `/accommodation-units/:id`         | Update physical unit            |
 
 All paths in these tables are relative to the `/api/v1` base URL.
 

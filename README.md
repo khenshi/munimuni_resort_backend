@@ -110,6 +110,19 @@ Passwords, password hashes, tokens, cookies, and authorization headers are
 never stored. See the
 [Milestone 5 documentation](./docs/05-audit-logging.md) for the event contract.
 
+## Accommodation inventory routes
+
+Staff inventory routes are available under `/api/v1/amenities`,
+`/api/v1/accommodation-types`, and `/api/v1/accommodation-units`. They support
+creation, paginated listing, detail lookup where applicable, and updates through
+the `accommodations:read`, `accommodations:create`, and
+`accommodations:update` permissions.
+
+`GET /api/v1/public/accommodation-types` is public and returns only active types
+that have an active physical unit. See the
+[Milestone 7 documentation](./docs/07-accommodation-inventory.md) for routes and
+activation rules.
+
 ## Commands
 
 ```bash
@@ -141,16 +154,18 @@ to change the temporary password when authentication endpoints become available.
 
 ## Identity persistence
 
-The current Prisma schema contains only the models approved for staff identity:
+The current Prisma schema contains the approved identity, audit, and
+accommodation inventory models:
 
 - `User` for staff login identity
 - `Role` and `Permission` for database-backed authorization
 - `RolePermission` for explicit role assignments
 - `AuthSession` for revocable, per-device refresh sessions
 - `AuditLog` for append-only security and administrative history
+- `AccommodationType`, `AccommodationUnit`, `Amenity`, and
+  `AccommodationTypeAmenity` for physical accommodation inventory
 
-Customers, staff HR records, bookings, and other resort data are intentionally
-not part of this milestone.
+Customers, staff HR records, packages, and bookings are not implemented yet.
 
 ## Authentication configuration
 
