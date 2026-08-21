@@ -6,6 +6,9 @@ Detailed implementation decisions and completed scope are recorded in the
 Frontend developers should begin with the
 [Frontend Integration Guide](./docs/frontend-integration-guide.md).
 
+Deployment and production operations are documented in the
+[Deployment Guide](./docs/deployment.md).
+
 NestJS backend for the MuniMuni Resort Management System. The current milestones
 provide the application foundation, health checks, staff identity persistence,
 secure staff authentication, administrative staff-account management,

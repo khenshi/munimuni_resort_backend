@@ -22,6 +22,7 @@ only after their scope has been agreed upon.
 ## Developer guides
 
 - [Frontend Integration Guide](./frontend-integration-guide.md)
+- [Deployment Guide](./deployment.md)
 
 ## Planned milestones
 
