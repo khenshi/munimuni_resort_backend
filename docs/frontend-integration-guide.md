@@ -1,288 +1,213 @@
 # Frontend Integration Guide
-# Frontend Integration Guide
 
-This guide is the handoff contract for connecting a frontend application to the
-current MuniMuni backend. It describes only features that already exist.
+This guide describes the next frontend integration work for the current
+MuniMuni backend. Authentication, refresh-token handling, staff administration,
+role permissions, and audit logs have already been integrated and should be
+treated as established frontend behavior.
 
-## Current backend scope
+## Current integration target
 
-The backend currently provides:
+The newly available frontend domains are:
 
-- Health and database-readiness checks
-- Staff authentication with access and rotating refresh tokens
-- Staff account administration
-- Initial roles and permissions
-- Superadmin audit-log viewing
-- Swagger/OpenAPI documentation
+- Public accommodation and package browsing for customers
+- Accommodation types, physical units, and amenities for authorized staff
+- Package creation and management for authorized staff
 
-Customer booking, accommodations, pricing, availability, payments, and other
-resort operations are not implemented yet. Do not build production frontend
-flows that assume those endpoints already exist.
+Reservations, date-based availability, unit assignment, payments, package
+images, and extra-guest pricing are not implemented yet.
 
-## Run and inspect the API
+All paths below are relative to the configured base URL, which normally ends in
+`/api/v1`. Swagger remains the exact schema reference at `/api/v1/docs` when
+`SWAGGER_ENABLED=true`.
 
-The backend owner must configure the private `.env` file and database. Frontend
-developers should not commit or expose database URLs, JWT secrets, or bootstrap
-credentials.
+## Existing client behavior to retain
 
-Start the API:
+- Keep access tokens in application memory.
+- Send the access token as `Authorization: Bearer <token>` on staff routes.
+- Send `credentials: 'include'` for login, refresh, and logout.
+- Allow only one refresh request at a time.
+- Use `user.permissions` for interface visibility while allowing the backend to
+  make the final authorization decision.
+- Map backend validation `errors[].path` values to form fields.
 
-```bash
-npm install
-npm run prisma:generate
-npm run start:dev
-```
+## New permissions
 
-The default API prefix is `/api/v1`. If the backend runs on port `3001`, the
-frontend base URL is:
+| Permission              | Frontend capability                          |
+| ----------------------- | -------------------------------------------- |
+| `accommodations:read`   | View types, units, and amenities             |
+| `accommodations:create` | Create types, units, and amenities           |
+| `accommodations:update` | Edit types, units, amenities, and statuses   |
+| `packages:read`         | View staff package records                   |
+| `packages:create`       | Create packages                              |
+| `packages:update`       | Edit package details, composition, lifecycle |
+
+Do not hardcode permissions by role. Superadmins can change role-permission
+assignments through the backend.
+
+## Customer-facing integration
+
+### Public routes
+
+| Method | Route                         | Purpose                          |
+| ------ | ----------------------------- | -------------------------------- |
+| GET    | `/public/accommodation-types` | Active accommodation catalog     |
+| GET    | `/public/packages`            | Paginated active package catalog |
+| GET    | `/public/packages/:slug`      | Active package details           |
+
+These routes require no access token. The public package list supports:
 
 ```text
-http://localhost:3001/api/v1
+?type=DAY_TOUR&page=1&limit=20
+?type=OVERNIGHT&page=1&limit=20
 ```
 
-Useful checks:
+The package-detail page should use the package `slug`, not its UUID.
 
-```text
-GET /api/v1/health/live
-GET /api/v1/health/ready
-GET /api/v1/docs
-GET /api/v1/docs-json
-```
-
-Swagger is available only when `SWAGGER_ENABLED=true`. Treat Swagger as the
-route and payload reference, while this document explains the client workflow.
-
-## Local CORS configuration
-
-The frontend origin must be listed in the backend's `CORS_ORIGINS`. An origin
-includes the protocol and port. For example:
-
-```dotenv
-PORT=3001
-CORS_ORIGINS=http://localhost:3000,http://localhost:5173
-AUTH_COOKIE_SECURE=false
-AUTH_COOKIE_SAME_SITE=lax
-```
-
-Restart the backend after changing environment variables. Use secure cookies
-and HTTPS in production.
-
-## Authentication model
-
-The backend uses two tokens with different responsibilities:
-
-| Token         | Delivery                         | Frontend storage       | Default lifetime |
-| ------------- | -------------------------------- | ---------------------- | ---------------- |
-| Access token  | Login/refresh JSON response       | Application memory only | 15 minutes       |
-| Refresh token | `HttpOnly` cookie set by backend  | Browser-managed cookie | 7 days           |
-
-Never put the access token in `localStorage`, `sessionStorage`, IndexedDB, a
-normal JavaScript cookie, or a persisted state store. Keep it in memory, such as
-React context or a non-persisted state store. The refresh cookie cannot and
-should not be read by frontend JavaScript.
-
-### Required login lifecycle
-
-1. On application startup, call `POST /auth/refresh` with credentials included.
-2. If refresh succeeds, keep the returned access token and user in memory.
-3. If refresh returns `401`, show the login page. This is normal for a signed-out
-   visitor.
-4. Login through `POST /auth/login` with credentials included.
-5. Send the access token as `Authorization: Bearer <token>` on protected calls.
-6. If a protected request returns `401`, perform one refresh and retry the
-   original request once.
-7. If refresh fails, clear in-memory authentication and return to login.
-
-Refresh tokens rotate. The frontend must allow only one refresh request at a
-time. If several API calls receive `401` together, they should share one refresh
-promise instead of each calling `/auth/refresh`. Concurrent refresh attempts
-with the same old cookie can invalidate the session.
-
-### Minimal API client example
+### Public package shape
 
 ```ts
-const API_URL = 'http://localhost:3001/api/v1';
-
-let accessToken: string | null = null;
-let refreshInProgress: Promise<boolean> | null = null;
-
-async function refreshAccessToken(): Promise<boolean> {
-  if (!refreshInProgress) {
-    refreshInProgress = fetch(`${API_URL}/auth/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-    })
-      .then(async (response) => {
-        if (!response.ok) return false;
-        const body = (await response.json()) as AuthResponse;
-        accessToken = body.accessToken;
-        return true;
-      })
-      .finally(() => {
-        refreshInProgress = null;
-      });
-  }
-
-  return refreshInProgress;
-}
-
-export async function apiFetch(
-  path: string,
-  init: RequestInit = {},
-  allowRetry = true,
-): Promise<Response> {
-  const headers = new Headers(init.headers);
-  headers.set('Content-Type', 'application/json');
-  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
-
-  const response = await fetch(`${API_URL}${path}`, { ...init, headers });
-
-  if (response.status === 401 && allowRetry && (await refreshAccessToken())) {
-    return apiFetch(path, init, false);
-  }
-
-  return response;
-}
-```
-
-For `login`, `refresh`, and `logout`, set `credentials: 'include'`. Do not add a
-JSON `Content-Type` header when no JSON body is sent unless your client library
-requires it.
-
-## Authentication payloads
-
-Login request:
-
-```json
-{
-  "email": "admin@example.com",
-  "password": "temporary-password"
-}
-```
-
-Login and refresh response:
-
-```ts
-interface AuthResponse {
-  accessToken: string;
-  tokenType: 'Bearer';
-  expiresIn: number;
-  user: CurrentUser;
-}
-
-interface CurrentUser {
+interface PublicPackage {
   id: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-  role: string;
-  permissions: string[];
-  mustChangePassword: boolean;
+  name: string;
+  slug: string;
+  shortDescription: string | null;
+  description: string | null;
+  type: 'DAY_TOUR' | 'OVERNIGHT';
+  pricingMode: 'PER_PERSON' | 'FIXED';
+  basePrice: string;
+  includedGuests: number | null;
+  maxGuests: number;
+  requirements: Array<{
+    accommodationType: {
+      id: string;
+      name: string;
+      maxGuests: number;
+    };
+    quantity: number;
+  }>;
+  inclusions: string[];
 }
 ```
 
-The first bootstrap superadmin and every account created with a temporary
-password have `mustChangePassword: true`. When this is true, route the user to a
-change-password screen. Most protected business routes return `403` until the
-password is changed.
+Display price according to `pricingMode`:
 
-```text
-POST /api/v1/auth/change-password
-```
+- `PER_PERSON`: show a label such as `₱250.00 per person`.
+- `FIXED`: show a label such as `₱12,500.00 per package`.
+
+Treat `basePrice` as a decimal string. Do not convert it to a floating-point
+number for financial calculations. A display-only formatter may convert it
+carefully or use a decimal/currency library.
+
+For a day tour, `requirements` is empty and `includedGuests` is `null`. For an
+overnight package, `includedGuests` is the number of guests whose entrance is
+covered by the fixed package price.
+
+Public package responses intentionally exclude package status, timestamps, and
+physical unit identifiers. They describe the offer but do not promise
+availability for specific dates.
+
+## Staff accommodation screens
+
+### Routes
+
+| Method | Route                      | Purpose                      |
+| ------ | -------------------------- | ---------------------------- |
+| POST   | `/amenities`               | Create amenity               |
+| GET    | `/amenities`               | List amenities               |
+| PATCH  | `/amenities/:id`           | Update or deactivate amenity |
+| POST   | `/accommodation-types`     | Create accommodation type    |
+| GET    | `/accommodation-types`     | Search and filter types      |
+| GET    | `/accommodation-types/:id` | Type details                 |
+| PATCH  | `/accommodation-types/:id` | Update type and amenities    |
+| POST   | `/accommodation-units`     | Create physical unit         |
+| GET    | `/accommodation-units`     | Search and filter units      |
+| GET    | `/accommodation-units/:id` | Unit details                 |
+| PATCH  | `/accommodation-units/:id` | Update unit or status        |
+
+Recommended screen order:
+
+1. Amenity list and form
+2. Accommodation-type list and form
+3. Physical-unit list and form
+
+Create accommodation types as `INACTIVE`. Add at least one active physical unit
+before activating the type. If a `400` response says an active package depends
+on the type or units, direct staff to update/deactivate that package first.
+
+Unit codes are normalized to uppercase by the backend. Unit statuses are
+`ACTIVE`, `INACTIVE`, and `MAINTENANCE`.
+
+## Staff package screens
+
+### Routes
+
+| Method | Route           | Purpose                               |
+| ------ | --------------- | ------------------------------------- |
+| POST   | `/packages`     | Create package                        |
+| GET    | `/packages`     | Search, filter, and paginate packages |
+| GET    | `/packages/:id` | Package details                       |
+| PATCH  | `/packages/:id` | Update details and composition        |
+
+The staff list supports `search`, `type`, `status`, `page`, and `limit` query
+parameters. Package statuses are `DRAFT`, `ACTIVE`, and `INACTIVE`.
+
+### Basic day-tour request
 
 ```json
 {
-  "currentPassword": "temporary-password",
-  "newPassword": "a-new-password-of-at-least-12-characters"
+  "name": "Basic Day Tour",
+  "slug": "basic-day-tour",
+  "type": "DAY_TOUR",
+  "pricingMode": "PER_PERSON",
+  "basePrice": "250.00",
+  "maxGuests": 100,
+  "status": "DRAFT",
+  "requirements": [],
+  "inclusions": []
 }
 ```
 
-Changing the password revokes all refresh sessions. After success, clear the
-access token and send the user back to login.
+Do not send `includedGuests` for a basic day tour.
 
-## Permissions and navigation
+### Overnight-package request
 
-Use `user.permissions` to decide which menus and actions to show:
+```json
+{
+  "name": "Family Overnight Package",
+  "slug": "family-overnight-package",
+  "type": "OVERNIGHT",
+  "pricingMode": "FIXED",
+  "basePrice": "12500.00",
+  "includedGuests": 8,
+  "maxGuests": 8,
+  "status": "DRAFT",
+  "requirements": [
+    {
+      "accommodationTypeId": "ce56cc18-9272-490c-900a-c459db55fef5",
+      "quantity": 2
+    }
+  ],
+  "inclusions": ["Entrance for 8 guests", "Swimming pool access"]
+}
+```
 
-| Permission             | Frontend capability                  |
-| ---------------------- | ------------------------------------ |
-| `users:read`           | View staff accounts                  |
-| `users:create`         | Create staff accounts                |
-| `users:update`         | Edit staff identity or role          |
-| `users:suspend`        | Suspend or reactivate staff          |
-| `users:reset-password` | Assign a temporary password          |
-| `roles:read`           | Load assignable roles                |
-| `audit:read`           | View audit history                    |
+Populate accommodation choices using the staff accommodation-type list. Show
+only active types when staff are preparing to activate a package.
 
-Permission checks in the frontend improve navigation and user experience; they
-are not security controls. The backend always makes the final authorization
-decision.
+When `requirements` or `inclusions` is included in a `PATCH`, it replaces the
+entire existing list. Send the complete current list in its intended order.
+Omitting either property leaves that list unchanged.
 
-Current management boundaries:
+The backend rejects activation when:
 
-- `SUPERADMIN` can manage all initial roles and view audit logs.
-- `ADMIN` can manage only `MANAGER` and `FRONT_DESK` accounts.
-- Admin requests for privileged accounts may return `404` intentionally.
-- Use `GET /roles` to populate role options instead of hardcoding assignable
-  roles in a form.
-
-## Available routes
-
-### Public and session routes
-
-| Method | Route                          | Notes                            |
-| ------ | ------------------------------ | -------------------------------- |
-| GET    | `/health/live`                 | API process status               |
-| GET    | `/health/ready`                | Database connectivity            |
-| POST   | `/auth/login`                  | Sets refresh cookie              |
-| POST   | `/auth/refresh`                | Rotates refresh cookie           |
-| POST   | `/auth/logout`                 | Clears current refresh session   |
-| GET    | `/public/accommodation-types`  | Public accommodation catalog    |
-| GET    | `/public/packages`             | List active packages            |
-| GET    | `/public/packages/:slug`       | Active package details          |
-
-### Protected staff routes
-
-| Method | Route                              | Purpose                          |
-| ------ | ---------------------------------- | -------------------------------- |
-| GET    | `/auth/me`                         | Reload authenticated user        |
-| PATCH  | `/auth/me`                         | Update own first or last name    |
-| POST   | `/auth/logout-all`                 | Revoke every device session      |
-| POST   | `/auth/change-password`            | Change current password          |
-| POST   | `/users`                           | Create staff account             |
-| GET    | `/users`                           | Search and paginate staff        |
-| GET    | `/users/:id`                       | Staff account details            |
-| PATCH  | `/users/:id`                       | Update identity or role          |
-| PATCH  | `/users/:id/status`                | Suspend or reactivate            |
-| POST   | `/users/:id/reset-password`        | Assign temporary password        |
-| GET    | `/roles`                           | List roles and permissions       |
-| GET    | `/permissions`                     | List permission catalog          |
-| PUT    | `/roles/:key/permissions`          | Replace role permissions         |
-| GET    | `/audit-logs`                      | Superadmin audit history         |
-| POST   | `/amenities`                       | Create accommodation amenity    |
-| GET    | `/amenities`                       | List accommodation amenities    |
-| PATCH  | `/amenities/:id`                   | Update accommodation amenity    |
-| POST   | `/accommodation-types`             | Create accommodation type       |
-| GET    | `/accommodation-types`             | List accommodation types        |
-| GET    | `/accommodation-types/:id`         | Accommodation type details      |
-| PATCH  | `/accommodation-types/:id`         | Update type and amenities       |
-| POST   | `/accommodation-units`             | Create physical unit            |
-| GET    | `/accommodation-units`             | List physical units             |
-| GET    | `/accommodation-units/:id`         | Physical unit details           |
-| PATCH  | `/accommodation-units/:id`         | Update physical unit            |
-| POST   | `/packages`                        | Create package                  |
-| GET    | `/packages`                        | Search and filter packages      |
-| GET    | `/packages/:id`                    | Staff package details           |
-| PATCH  | `/packages/:id`                    | Update package and composition  |
-
-All paths in these tables are relative to the `/api/v1` base URL.
-
-Review Swagger for exact request schemas, response fields, filters, status codes,
-and validation limits before building each screen.
+- An accommodation type is inactive
+- There are fewer active units than the required quantity
+- The package maximum guests exceed combined accommodation capacity
+- An overnight package has no requirements or included guest count
 
 ## Error handling
 
-The common documented error body is:
+Use the existing common error contract:
 
 ```ts
 interface ApiError {
@@ -297,46 +222,25 @@ interface ApiError {
 }
 ```
 
-Handle status codes consistently:
+| Status | Frontend behavior                                       |
+| ------ | ------------------------------------------------------- |
+| `400`  | Show validation or package/inventory business rule      |
+| `401`  | Use the existing single-refresh-and-retry flow          |
+| `403`  | Hide unauthorized action and show access denied         |
+| `404`  | Show not found or return to the relevant list           |
+| `409`  | Show duplicate name, slug, email, or unit-code conflict |
+| `429`  | Prevent immediate retries                               |
+| `503`  | Show temporary backend/database unavailability          |
 
-| Status | Frontend behavior                                             |
-| ------ | ------------------------------------------------------------- |
-| `400`  | Show field validation or business-rule feedback               |
-| `401`  | Refresh once; if refresh fails, return to login                |
-| `403`  | Show access denied or redirect forced-password users           |
-| `404`  | Show not found; do not assume the resource never exists        |
-| `409`  | Show conflict, such as duplicate email or protected admin      |
-| `429`  | Disable rapid retries and show a retry-later message            |
-| `503`  | Show temporary backend/database unavailability                 |
+## Recommended next frontend increment
 
-For validation responses, map each `errors[].path` to the matching form field.
-Do not display raw internal errors or retry mutations automatically.
+1. Add public package list and package-detail pages.
+2. Add permission-aware accommodation inventory navigation.
+3. Implement amenities, then accommodation types, then units.
+4. Add staff package list and details.
+5. Add package creation in `DRAFT` status.
+6. Add package editing and activation last, after business-rule errors are
+   presented clearly.
 
-## Recommended frontend implementation order
-
-Keep the first frontend iteration small:
-
-1. Create a base API client and environment-based API URL.
-2. Add the startup refresh, login, logout, and in-memory auth state.
-3. Add the forced-password-change screen.
-4. Add a protected application shell and permission-aware navigation.
-5. Add staff listing and account details.
-6. Add create, edit, status, and password-reset actions one at a time.
-7. Add the superadmin audit-log page.
-
-At each step, confirm the request in Swagger, test `401`/`403` behavior, and
-avoid starting screens for backend domains that have not reached a completed
-milestone.
-
-## Handoff checklist
-
-- Agree on the backend URL for local development.
-- Add the frontend origin to `CORS_ORIGINS`.
-- Enable Swagger in the local backend environment.
-- Share bootstrap login details through a private channel, never Git.
-- Confirm the first login and forced-password-change flow.
-- Confirm refresh still works after a browser reload.
-- Confirm only one refresh request can run concurrently.
-- Confirm menus use permissions and the backend still handles rejected actions.
-- Keep generated or handwritten frontend API types aligned with Swagger.
-- Report backend contract changes before working around them in frontend code.
+Do not build reservation submission or availability calendars yet. Those
+contracts belong to the next backend milestone.
