@@ -23,7 +23,7 @@ data on the Render instance.
 2. Run the local verification commands:
 
    ```bash
-   npm ci
+   npm ci --include=dev
    npm test -- --runInBand
    npm run test:e2e -- --runInBand
    npm run lint
@@ -52,12 +52,12 @@ The current Neon database was migrated and seeded through Equipment Milestone 9.
 
 The Blueprint configures:
 
-| Setting      | Value                     |
-| ------------ | ------------------------- |
-| Runtime      | Node                      |
-| Build        | `npm ci && npm run build` |
-| Start        | `npm run start:prod`      |
-| Health check | `/api/v1/health/ready`    |
+| Setting      | Value                                   |
+| ------------ | --------------------------------------- |
+| Runtime      | Node                                    |
+| Build        | `npm ci --include=dev && npm run build` |
+| Start        | `npm run start:prod`                    |
+| Health check | `/api/v1/health/ready`                  |
 
 Render provides `PORT`. The API already listens on `0.0.0.0` and reads that
 value at runtime.
