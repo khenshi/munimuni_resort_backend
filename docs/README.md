@@ -23,6 +23,7 @@ only after their scope has been agreed upon.
 
 - [Frontend Integration Guide](./frontend-integration-guide.md)
 - [Deployment Guide](./deployment.md)
+- [Deployment Debugging Retrospective](./deployment-debugging.md)
 
 ## Planned milestones
 

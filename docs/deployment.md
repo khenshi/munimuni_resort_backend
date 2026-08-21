@@ -3,6 +3,9 @@
 This guide deploys the NestJS API to Render while keeping Neon PostgreSQL as
 the source of truth. The repository's `render.yaml` is the deployment contract.
 
+For an explanation of the first deployment failures and their fixes, see the
+[Deployment Debugging Retrospective](./deployment-debugging.md).
+
 ## Architecture
 
 ```text
