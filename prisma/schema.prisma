@@ -40,6 +40,36 @@ enum PackageStatus {
   INACTIVE
 }
 
+enum EquipmentTrackingMode {
+  INDIVIDUAL
+  QUANTITY
+}
+
+enum EquipmentPricingMode {
+  PER_USE
+  PER_HOUR
+  PER_DAY
+}
+
+enum EquipmentTypeStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum EquipmentAssetCondition {
+  NEW
+  GOOD
+  FAIR
+  POOR
+  DAMAGED
+}
+
+enum EquipmentAssetStatus {
+  AVAILABLE
+  MAINTENANCE
+  RETIRED
+}
+
 model User {
   id                 String        @id @default(uuid()) @db.Uuid
   email              String        @unique @db.VarChar(320)
@@ -236,4 +266,56 @@ model PackageInclusion {
   @@unique([packageId, position])
   @@index([packageId])
   @@map("package_inclusions")
+}
+
+model EquipmentCategory {
+  id          String          @id @default(uuid()) @db.Uuid
+  name        String          @unique @db.VarChar(100)
+  description String?         @db.VarChar(500)
+  isActive    Boolean         @default(true) @map("is_active")
+  types       EquipmentType[]
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([isActive])
+  @@map("equipment_categories")
+}
+
+model EquipmentType {
+  id                  String                @id @default(uuid()) @db.Uuid
+  categoryId          String                @map("category_id") @db.Uuid
+  category            EquipmentCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  name                String                @unique @db.VarChar(150)
+  description         String?               @db.VarChar(1000)
+  trackingMode        EquipmentTrackingMode @map("tracking_mode")
+  capacity            Int?
+  isRentable          Boolean               @default(false) @map("is_rentable")
+  rentalPrice         Decimal?              @map("rental_price") @db.Decimal(12, 2)
+  pricingMode         EquipmentPricingMode? @map("pricing_mode")
+  totalQuantity       Int?                  @map("total_quantity")
+  unavailableQuantity Int?                  @map("unavailable_quantity")
+  status              EquipmentTypeStatus   @default(INACTIVE)
+  assets              EquipmentAsset[]
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([categoryId, status])
+  @@index([trackingMode, status])
+  @@map("equipment_types")
+}
+
+model EquipmentAsset {
+  id              String                  @id @default(uuid()) @db.Uuid
+  equipmentTypeId String                  @map("equipment_type_id") @db.Uuid
+  equipmentType   EquipmentType           @relation(fields: [equipmentTypeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  code            String                  @unique @db.VarChar(50)
+  condition       EquipmentAssetCondition @default(GOOD)
+  status          EquipmentAssetStatus    @default(AVAILABLE)
+  notes           String?                 @db.VarChar(1000)
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([equipmentTypeId, status])
+  @@index([condition])
+  @@map("equipment_assets")
 }

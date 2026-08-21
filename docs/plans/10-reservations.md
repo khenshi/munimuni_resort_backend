@@ -1,4 +1,4 @@
-# Milestone 9 Plan: Reservations and Unit Assignment
+# Milestone 10 Plan: Reservations and Unit Assignment
 
 ## Status
 
@@ -136,3 +136,8 @@ may be used only for display-only historical details when appropriate.
 - Public reservation lookup uses booking reference plus email.
 - Renumbered from Milestone 8 after Role and Permission Administration was
   prioritized.
+
+### 2026-08-21
+
+- Renumbered from Milestone 9 because Equipment Inventory was prioritized before
+  reservations.

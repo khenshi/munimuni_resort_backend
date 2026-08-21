@@ -26,4 +26,5 @@ only after their scope has been agreed upon.
 
 Plans are living documents and may change before implementation:
 
-9. [Reservations and Unit Assignment](./plans/09-reservations.md)
+9. [Equipment Inventory](./plans/09-equipment-inventory.md)
+10. [Reservations and Unit Assignment](./plans/10-reservations.md)

@@ -59,6 +59,18 @@ export const permissions = [
     key: 'packages:update',
     description: 'Update resort packages',
   },
+  {
+    key: 'equipment:read',
+    description: 'View equipment categories, profiles, and inventory',
+  },
+  {
+    key: 'equipment:create',
+    description: 'Create equipment categories, profiles, and assets',
+  },
+  {
+    key: 'equipment:update',
+    description: 'Update equipment profiles, assets, and stock quantities',
+  },
 ] as const;
 
 export const roles = [
@@ -85,6 +97,9 @@ export const roles = [
       'packages:read',
       'packages:create',
       'packages:update',
+      'equipment:read',
+      'equipment:create',
+      'equipment:update',
     ],
   },
   {
@@ -98,12 +113,15 @@ export const roles = [
       'packages:read',
       'packages:create',
       'packages:update',
+      'equipment:read',
+      'equipment:create',
+      'equipment:update',
     ],
   },
   {
     key: 'FRONT_DESK',
     name: 'Front Desk',
     description: 'Front desk operations',
-    permissions: ['accommodations:read', 'packages:read'],
+    permissions: ['accommodations:read', 'packages:read', 'equipment:read'],
   },
 ] as const;
