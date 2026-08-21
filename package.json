@@ -5,6 +5,10 @@
   "author": "",
   "private": true,
   "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22 <25",
+    "npm": ">=10"
+  },
   "overrides": {
     "@nestjs/swagger": {
       "js-yaml": "5.2.3"
@@ -25,6 +29,7 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
+    "verify:deployment": "node scripts/verify-deployment.mjs",
     "prisma:generate": "prisma generate",
     "prisma:seed": "prisma db seed",
     "prisma:migrate:dev": "prisma migrate dev",
