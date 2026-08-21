@@ -25,22 +25,30 @@ import {
 } from '../common/http/swagger-error.decorators';
 import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
 import {
+  EQUIPMENT_ASSET_EXAMPLE,
+  EQUIPMENT_ASSET_LIST_EXAMPLE,
   EQUIPMENT_CATEGORY_EXAMPLE,
   EQUIPMENT_CATEGORY_LIST_EXAMPLE,
   EQUIPMENT_TYPE_EXAMPLE,
   EQUIPMENT_TYPE_LIST_EXAMPLE,
 } from '../common/http/swagger-success.examples';
 import {
+  CreateEquipmentAssetDto,
   CreateEquipmentCategoryDto,
   CreateEquipmentTypeDto,
+  EquipmentAssetListResponseDto,
+  EquipmentAssetResponseDto,
   EquipmentCategoryListResponseDto,
   EquipmentCategoryResponseDto,
   EquipmentResourceIdParamsDto,
   EquipmentTypeListResponseDto,
   EquipmentTypeResponseDto,
+  ListEquipmentAssetsQueryDto,
   ListEquipmentCategoriesQueryDto,
   ListEquipmentTypesQueryDto,
   UpdateEquipmentCategoryDto,
+  UpdateEquipmentAssetDto,
+  UpdateEquipmentStockDto,
   UpdateEquipmentTypeDto,
 } from './dto/equipment.dto';
 import { EquipmentService } from './equipment.service';
@@ -136,6 +144,81 @@ export class EquipmentCategoriesController extends EquipmentControllerBase {
   }
 }
 
+@ApiTags('Equipment Assets')
+@ApiBearerAuth()
+@ApiProtectedErrors()
+@Controller('equipment-assets')
+export class EquipmentAssetsController extends EquipmentControllerBase {
+  constructor(private readonly equipment: EquipmentService) {
+    super();
+  }
+
+  @Post()
+  @RequirePermissions('equipment:create')
+  @ApiOperation({ summary: 'Create an individually tracked equipment asset' })
+  @ApiValidationError()
+  @ApiConflictError('Equipment asset code is already in use')
+  @ApiSuccessExample(
+    EquipmentAssetResponseDto,
+    EQUIPMENT_ASSET_EXAMPLE,
+    HttpStatus.CREATED,
+  )
+  @ZodResponse({ status: HttpStatus.CREATED, type: EquipmentAssetResponseDto })
+  create(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Body() dto: CreateEquipmentAssetDto,
+    @Req() request: Request,
+  ) {
+    return this.equipment.createAsset(actor, dto, this.context(request));
+  }
+
+  @Get()
+  @RequirePermissions('equipment:read')
+  @ApiOperation({ summary: 'List individually tracked equipment assets' })
+  @ApiValidationError()
+  @ApiSuccessExample(
+    EquipmentAssetListResponseDto,
+    EQUIPMENT_ASSET_LIST_EXAMPLE,
+  )
+  @ZodResponse({ status: HttpStatus.OK, type: EquipmentAssetListResponseDto })
+  list(@Query() query: ListEquipmentAssetsQueryDto) {
+    return this.equipment.listAssets(query);
+  }
+
+  @Get(':id')
+  @RequirePermissions('equipment:read')
+  @ApiOperation({ summary: 'View an equipment asset' })
+  @ApiValidationError()
+  @ApiNotFoundError('Equipment asset not found')
+  @ApiSuccessExample(EquipmentAssetResponseDto, EQUIPMENT_ASSET_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: EquipmentAssetResponseDto })
+  get(@Param() params: EquipmentResourceIdParamsDto) {
+    return this.equipment.getAsset(params.id);
+  }
+
+  @Patch(':id')
+  @RequirePermissions('equipment:update')
+  @ApiOperation({ summary: 'Update an equipment asset' })
+  @ApiValidationError()
+  @ApiNotFoundError('Equipment asset not found')
+  @ApiConflictError('Equipment asset code is already in use')
+  @ApiSuccessExample(EquipmentAssetResponseDto, EQUIPMENT_ASSET_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: EquipmentAssetResponseDto })
+  update(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: EquipmentResourceIdParamsDto,
+    @Body() dto: UpdateEquipmentAssetDto,
+    @Req() request: Request,
+  ) {
+    return this.equipment.updateAsset(
+      actor,
+      params.id,
+      dto,
+      this.context(request),
+    );
+  }
+}
+
 @ApiTags('Equipment Types')
 @ApiBearerAuth()
 @ApiProtectedErrors()
@@ -202,6 +285,27 @@ export class EquipmentTypesController extends EquipmentControllerBase {
     @Req() request: Request,
   ) {
     return this.equipment.updateType(
+      actor,
+      params.id,
+      dto,
+      this.context(request),
+    );
+  }
+
+  @Patch(':id/stock')
+  @RequirePermissions('equipment:update')
+  @ApiOperation({ summary: 'Set stock counts for quantity-tracked equipment' })
+  @ApiValidationError()
+  @ApiNotFoundError('Equipment type not found')
+  @ApiSuccessExample(EquipmentTypeResponseDto, EQUIPMENT_TYPE_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: EquipmentTypeResponseDto })
+  updateStock(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: EquipmentResourceIdParamsDto,
+    @Body() dto: UpdateEquipmentStockDto,
+    @Req() request: Request,
+  ) {
+    return this.equipment.updateStock(
       actor,
       params.id,
       dto,

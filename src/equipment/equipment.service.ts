@@ -15,14 +15,20 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateEquipmentCategoryDto,
+  CreateEquipmentAssetDto,
   CreateEquipmentTypeDto,
+  EquipmentAssetListResponseDto,
+  EquipmentAssetResponseDto,
   EquipmentCategoryListResponseDto,
   EquipmentCategoryResponseDto,
   EquipmentTypeListResponseDto,
   EquipmentTypeResponseDto,
   ListEquipmentCategoriesQueryDto,
+  ListEquipmentAssetsQueryDto,
   ListEquipmentTypesQueryDto,
   UpdateEquipmentCategoryDto,
+  UpdateEquipmentAssetDto,
+  UpdateEquipmentStockDto,
   UpdateEquipmentTypeDto,
 } from './dto/equipment.dto';
 
@@ -62,6 +68,23 @@ type CategoryRecord = Prisma.EquipmentCategoryGetPayload<{
   select: typeof categorySelect;
 }>;
 type TypeRecord = Prisma.EquipmentTypeGetPayload<{ select: typeof typeSelect }>;
+
+const assetSelect = {
+  id: true,
+  code: true,
+  condition: true,
+  status: true,
+  notes: true,
+  equipmentType: {
+    select: { id: true, name: true, trackingMode: true, status: true },
+  },
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.EquipmentAssetSelect;
+
+type AssetRecord = Prisma.EquipmentAssetGetPayload<{
+  select: typeof assetSelect;
+}>;
 
 @Injectable()
 export class EquipmentService {
@@ -340,6 +363,195 @@ export class EquipmentService {
     }
   }
 
+  async updateStock(
+    actor: AccessTokenPayload,
+    id: string,
+    dto: UpdateEquipmentStockDto,
+    context: SessionContext,
+  ): Promise<EquipmentTypeResponseDto> {
+    return this.prisma.$transaction(async (transaction) => {
+      const before = await transaction.equipmentType.findUnique({
+        where: { id },
+        select: typeSelect,
+      });
+      if (!before) throw new NotFoundException('Equipment type not found');
+      if (before.trackingMode !== EquipmentTrackingMode.QUANTITY) {
+        throw new BadRequestException(
+          'Stock counts can only be updated for quantity-tracked equipment',
+        );
+      }
+      const available = dto.totalQuantity - dto.unavailableQuantity;
+      if (before.status === EquipmentTypeStatus.ACTIVE && available === 0) {
+        throw new BadRequestException(
+          'Active equipment must retain available stock',
+        );
+      }
+      const after = await transaction.equipmentType.update({
+        where: { id },
+        data: dto,
+        select: typeSelect,
+      });
+      await this.audit.record(
+        {
+          actorUserId: actor.sub,
+          action: 'EQUIPMENT_STOCK_UPDATED',
+          targetType: 'EQUIPMENT_TYPE',
+          targetId: id,
+          details: {
+            before: this.stockSnapshot(before),
+            after: this.stockSnapshot(after),
+          },
+          context,
+        },
+        transaction,
+      );
+      return this.toTypeResponse(after);
+    });
+  }
+
+  async createAsset(
+    actor: AccessTokenPayload,
+    dto: CreateEquipmentAssetDto,
+    context: SessionContext,
+  ): Promise<EquipmentAssetResponseDto> {
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        await this.assertIndividualType(transaction, dto.equipmentTypeId);
+        this.assertAssetState(dto.condition, dto.status);
+        const record = await transaction.equipmentAsset.create({
+          data: dto,
+          select: assetSelect,
+        });
+        await this.audit.record(
+          {
+            actorUserId: actor.sub,
+            action: 'EQUIPMENT_ASSET_CREATED',
+            targetType: 'EQUIPMENT_ASSET',
+            targetId: record.id,
+            details: { after: this.assetSnapshot(record) },
+            context,
+          },
+          transaction,
+        );
+        return this.toAssetResponse(record);
+      });
+    } catch (error: unknown) {
+      this.throwIfUniqueConflict(
+        error,
+        'Equipment asset code is already in use',
+      );
+      throw error;
+    }
+  }
+
+  async listAssets(
+    query: ListEquipmentAssetsQueryDto,
+  ): Promise<EquipmentAssetListResponseDto> {
+    const where: Prisma.EquipmentAssetWhereInput = {
+      equipmentTypeId: query.equipmentTypeId,
+      condition: query.condition,
+      status: query.status,
+      code: query.search
+        ? { contains: query.search, mode: 'insensitive' }
+        : undefined,
+    };
+    const [records, total] = await this.prisma.$transaction([
+      this.prisma.equipmentAsset.findMany({
+        where,
+        select: assetSelect,
+        orderBy: [{ code: 'asc' }, { id: 'asc' }],
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      this.prisma.equipmentAsset.count({ where }),
+    ]);
+    return this.paginated(
+      records.map((record) => this.toAssetResponse(record)),
+      query,
+      total,
+    );
+  }
+
+  async getAsset(id: string): Promise<EquipmentAssetResponseDto> {
+    const record = await this.prisma.equipmentAsset.findUnique({
+      where: { id },
+      select: assetSelect,
+    });
+    if (!record) throw new NotFoundException('Equipment asset not found');
+    return this.toAssetResponse(record);
+  }
+
+  async updateAsset(
+    actor: AccessTokenPayload,
+    id: string,
+    dto: UpdateEquipmentAssetDto,
+    context: SessionContext,
+  ): Promise<EquipmentAssetResponseDto> {
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        const before = await transaction.equipmentAsset.findUnique({
+          where: { id },
+          select: assetSelect,
+        });
+        if (!before) throw new NotFoundException('Equipment asset not found');
+        if (dto.equipmentTypeId) {
+          await this.assertIndividualType(transaction, dto.equipmentTypeId);
+        }
+        const condition = dto.condition ?? before.condition;
+        const status = dto.status ?? before.status;
+        this.assertAssetState(condition, status);
+        const removesAvailableAsset =
+          before.status === EquipmentAssetStatus.AVAILABLE &&
+          (status !== EquipmentAssetStatus.AVAILABLE ||
+            (dto.equipmentTypeId !== undefined &&
+              dto.equipmentTypeId !== before.equipmentType.id));
+        if (
+          removesAvailableAsset &&
+          before.equipmentType.status === EquipmentTypeStatus.ACTIVE
+        ) {
+          const otherAvailable = await transaction.equipmentAsset.count({
+            where: {
+              equipmentTypeId: before.equipmentType.id,
+              status: EquipmentAssetStatus.AVAILABLE,
+              id: { not: id },
+            },
+          });
+          if (otherAvailable === 0) {
+            throw new BadRequestException(
+              'Active equipment must retain an available asset',
+            );
+          }
+        }
+        const after = await transaction.equipmentAsset.update({
+          where: { id },
+          data: dto,
+          select: assetSelect,
+        });
+        await this.audit.record(
+          {
+            actorUserId: actor.sub,
+            action: 'EQUIPMENT_ASSET_UPDATED',
+            targetType: 'EQUIPMENT_ASSET',
+            targetId: id,
+            details: {
+              before: this.assetSnapshot(before),
+              after: this.assetSnapshot(after),
+            },
+            context,
+          },
+          transaction,
+        );
+        return this.toAssetResponse(after);
+      });
+    } catch (error: unknown) {
+      this.throwIfUniqueConflict(
+        error,
+        'Equipment asset code is already in use',
+      );
+      throw error;
+    }
+  }
+
   private async assertActiveCategory(
     transaction: Prisma.TransactionClient,
     id: string,
@@ -352,6 +564,28 @@ export class EquipmentService {
       throw new BadRequestException(
         'Equipment category must exist and be active',
       );
+  }
+
+  private async assertIndividualType(
+    transaction: Prisma.TransactionClient,
+    id: string,
+  ): Promise<void> {
+    const type = await transaction.equipmentType.findUnique({
+      where: { id },
+      select: { trackingMode: true },
+    });
+    if (!type) throw new BadRequestException('Equipment type does not exist');
+    if (type.trackingMode !== EquipmentTrackingMode.INDIVIDUAL) {
+      throw new BadRequestException(
+        'Assets can only belong to individually tracked equipment',
+      );
+    }
+  }
+
+  private assertAssetState(condition: string, status: string): void {
+    if (condition === 'DAMAGED' && status === EquipmentAssetStatus.AVAILABLE) {
+      throw new BadRequestException('Damaged equipment cannot be available');
+    }
   }
 
   private assertRentalPolicy(
@@ -415,6 +649,14 @@ export class EquipmentService {
     };
   }
 
+  private toAssetResponse(record: AssetRecord): EquipmentAssetResponseDto {
+    return {
+      ...record,
+      createdAt: record.createdAt.toISOString(),
+      updatedAt: record.updatedAt.toISOString(),
+    };
+  }
+
   private categorySnapshot(record: CategoryRecord): Prisma.InputJsonObject {
     return {
       name: record.name,
@@ -434,6 +676,24 @@ export class EquipmentService {
       rentalPrice: record.rentalPrice?.toFixed(2) ?? null,
       pricingMode: record.pricingMode,
       status: record.status,
+    };
+  }
+
+  private stockSnapshot(record: TypeRecord): Prisma.InputJsonObject {
+    return {
+      totalQuantity: record.totalQuantity,
+      unavailableQuantity: record.unavailableQuantity,
+      availableQuantity: this.availableStock(record),
+    };
+  }
+
+  private assetSnapshot(record: AssetRecord): Prisma.InputJsonObject {
+    return {
+      equipmentTypeId: record.equipmentType.id,
+      code: record.code,
+      condition: record.condition,
+      status: record.status,
+      notes: record.notes,
     };
   }
 

@@ -28,6 +28,12 @@ describe('EquipmentService', () => {
       count: jest.fn(),
       update: jest.fn(),
     },
+    equipmentAsset: {
+      create: jest.fn(),
+      findUnique: jest.fn(),
+      count: jest.fn(),
+      update: jest.fn(),
+    },
     $transaction: jest.fn(),
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
@@ -132,5 +138,74 @@ describe('EquipmentService', () => {
       ),
     ).rejects.toThrow('Equipment requires available stock before activation');
     expect(database.equipmentType.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects stock updates for individually tracked equipment', async () => {
+    database.equipmentType.findUnique.mockResolvedValue({
+      trackingMode: 'INDIVIDUAL',
+    });
+
+    await expect(
+      service.updateStock(
+        actor,
+        '6e5a64b5-7e6e-48bc-b13c-4b29a0245d52',
+        { totalQuantity: 4, unavailableQuantity: 1 },
+        context,
+      ),
+    ).rejects.toThrow(
+      'Stock counts can only be updated for quantity-tracked equipment',
+    );
+    expect(database.equipmentType.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects assets assigned to quantity-tracked equipment', async () => {
+    database.equipmentType.findUnique.mockResolvedValue({
+      trackingMode: 'QUANTITY',
+    });
+
+    await expect(
+      service.createAsset(
+        actor,
+        {
+          equipmentTypeId: '6e5a64b5-7e6e-48bc-b13c-4b29a0245d52',
+          code: 'VEST-001',
+          condition: 'GOOD',
+          status: 'AVAILABLE',
+        },
+        context,
+      ),
+    ).rejects.toThrow(
+      'Assets can only belong to individually tracked equipment',
+    );
+    expect(database.equipmentAsset.create).not.toHaveBeenCalled();
+  });
+
+  it('keeps at least one available asset on an active type', async () => {
+    database.equipmentAsset.findUnique.mockResolvedValue({
+      id: '61532103-f237-4b09-883f-04c20d969e27',
+      code: 'KAYAK-001',
+      condition: 'GOOD',
+      status: 'AVAILABLE',
+      notes: null,
+      equipmentType: {
+        id: '6e5a64b5-7e6e-48bc-b13c-4b29a0245d52',
+        name: 'Single Kayak',
+        trackingMode: 'INDIVIDUAL',
+        status: 'ACTIVE',
+      },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    database.equipmentAsset.count.mockResolvedValue(0);
+
+    await expect(
+      service.updateAsset(
+        actor,
+        '61532103-f237-4b09-883f-04c20d969e27',
+        { status: 'MAINTENANCE' },
+        context,
+      ),
+    ).rejects.toThrow('Active equipment must retain an available asset');
+    expect(database.equipmentAsset.update).not.toHaveBeenCalled();
   });
 });

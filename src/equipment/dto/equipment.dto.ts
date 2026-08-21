@@ -5,6 +5,8 @@ const id = z.uuid();
 const trackingMode = z.enum(['INDIVIDUAL', 'QUANTITY']);
 const pricingMode = z.enum(['PER_USE', 'PER_HOUR', 'PER_DAY']);
 const typeStatus = z.enum(['ACTIVE', 'INACTIVE']);
+const assetCondition = z.enum(['NEW', 'GOOD', 'FAIR', 'POOR', 'DAMAGED']);
+const assetStatus = z.enum(['AVAILABLE', 'MAINTENANCE', 'RETIRED']);
 const nullableText = (max: number) =>
   z.string().trim().max(max).nullable().optional();
 const money = z
@@ -44,6 +46,22 @@ const equipmentTypeResponse = z.object({
     unavailable: z.number().int().nonnegative(),
     available: z.number().int().nonnegative(),
   }),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+const typeSummary = z.object({
+  id,
+  name: z.string(),
+  trackingMode,
+  status: typeStatus,
+});
+const equipmentAssetResponse = z.object({
+  id,
+  equipmentType: typeSummary,
+  code: z.string(),
+  condition: assetCondition,
+  status: assetStatus,
+  notes: z.string().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
@@ -168,4 +186,72 @@ export class EquipmentTypeResponseDto extends createZodDto(
 ) {}
 export class EquipmentTypeListResponseDto extends createZodDto(
   z.object({ data: z.array(equipmentTypeResponse), pagination }),
+) {}
+
+export class UpdateEquipmentStockDto extends createZodDto(
+  z
+    .object({
+      totalQuantity: z.number().int().nonnegative(),
+      unavailableQuantity: z.number().int().nonnegative(),
+    })
+    .refine((data) => data.unavailableQuantity <= data.totalQuantity, {
+      message: 'Unavailable quantity cannot exceed total quantity',
+      path: ['unavailableQuantity'],
+    }),
+) {}
+
+export class CreateEquipmentAssetDto extends createZodDto(
+  z.object({
+    equipmentTypeId: id,
+    code: z
+      .string()
+      .trim()
+      .min(1)
+      .max(50)
+      .transform((value) => value.toUpperCase()),
+    condition: assetCondition.default('GOOD'),
+    status: assetStatus.default('AVAILABLE'),
+    notes: nullableText(1000),
+  }),
+) {}
+
+export class UpdateEquipmentAssetDto extends createZodDto(
+  z
+    .object({
+      equipmentTypeId: id.optional(),
+      code: z
+        .string()
+        .trim()
+        .min(1)
+        .max(50)
+        .transform((value) => value.toUpperCase())
+        .optional(),
+      condition: assetCondition.optional(),
+      status: assetStatus.optional(),
+      notes: nullableText(1000),
+    })
+    .refine(
+      (data) => Object.values(data).some((value) => value !== undefined),
+      {
+        message: 'At least one field must be provided',
+      },
+    ),
+) {}
+
+export class ListEquipmentAssetsQueryDto extends createZodDto(
+  z.object({
+    search: z.string().trim().min(1).max(50).optional(),
+    equipmentTypeId: id.optional(),
+    condition: assetCondition.optional(),
+    status: assetStatus.optional(),
+    page: z.coerce.number().int().positive().default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  }),
+) {}
+
+export class EquipmentAssetResponseDto extends createZodDto(
+  equipmentAssetResponse,
+) {}
+export class EquipmentAssetListResponseDto extends createZodDto(
+  z.object({ data: z.array(equipmentAssetResponse), pagination }),
 ) {}

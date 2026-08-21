@@ -278,3 +278,24 @@ export const EQUIPMENT_TYPE_LIST_EXAMPLE = {
   data: [EQUIPMENT_TYPE_EXAMPLE],
   pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
 };
+
+export const EQUIPMENT_ASSET_EXAMPLE = {
+  id: '61532103-f237-4b09-883f-04c20d969e27',
+  equipmentType: {
+    id: EQUIPMENT_TYPE_EXAMPLE.id,
+    name: EQUIPMENT_TYPE_EXAMPLE.name,
+    trackingMode: EQUIPMENT_TYPE_EXAMPLE.trackingMode,
+    status: EQUIPMENT_TYPE_EXAMPLE.status,
+  },
+  code: 'KAYAK-001',
+  condition: 'GOOD',
+  status: 'AVAILABLE',
+  notes: null,
+  createdAt: '2026-08-21T08:00:00.000Z',
+  updatedAt: '2026-08-21T08:00:00.000Z',
+};
+
+export const EQUIPMENT_ASSET_LIST_EXAMPLE = {
+  data: [EQUIPMENT_ASSET_EXAMPLE],
+  pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+};
