@@ -5,6 +5,7 @@ import { AppModule } from '../src/app.module';
 import {
   ACCOMMODATION_TYPE_EXAMPLE,
   AUTH_RESPONSE_EXAMPLE,
+  EQUIPMENT_TYPE_EXAMPLE,
   PACKAGE_EXAMPLE,
   PUBLIC_PACKAGE_EXAMPLE,
 } from '../src/common/http/swagger-success.examples';
@@ -63,6 +64,10 @@ describe('Swagger success examples (e2e)', () => {
       paths['/api/v1/packages/{id}']?.get?.responses?.['200']?.content?.[
         'application/json'
       ];
+    const equipmentType =
+      paths['/api/v1/equipment-types/{id}']?.get?.responses?.['200']?.content?.[
+        'application/json'
+      ];
     const publicPackageDetails =
       paths['/api/v1/public/packages/{slug}']?.get?.responses?.['200']
         ?.content?.['application/json'];
@@ -80,6 +85,10 @@ describe('Swagger success examples (e2e)', () => {
     );
     expect(packageDetails?.schema).toBeDefined();
     expect(packageDetails?.examples?.success?.value).toEqual(PACKAGE_EXAMPLE);
+    expect(equipmentType?.schema).toBeDefined();
+    expect(equipmentType?.examples?.success?.value).toEqual(
+      EQUIPMENT_TYPE_EXAMPLE,
+    );
     expect(publicPackageDetails?.schema).toBeDefined();
     expect(publicPackageDetails?.examples?.success?.value).toEqual(
       PUBLIC_PACKAGE_EXAMPLE,
