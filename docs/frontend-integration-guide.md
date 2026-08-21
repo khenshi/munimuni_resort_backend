@@ -12,6 +12,8 @@ The newly available frontend domains are:
 - Public accommodation and package browsing for customers
 - Accommodation types, physical units, and amenities for authorized staff
 - Package creation and management for authorized staff
+- Equipment categories, equipment types, individual assets, and quantity stock
+  for authorized staff
 
 Reservations, date-based availability, unit assignment, payments, package
 images, and extra-guest pricing are not implemented yet.
@@ -40,6 +42,9 @@ All paths below are relative to the configured base URL, which normally ends in
 | `packages:read`         | View staff package records                   |
 | `packages:create`       | Create packages                              |
 | `packages:update`       | Edit package details, composition, lifecycle |
+| `equipment:read`        | View equipment profiles and inventory        |
+| `equipment:create`      | Create categories, types, and assets          |
+| `equipment:update`      | Edit profiles, assets, statuses, and stock    |
 
 Do not hardcode permissions by role. Superadmins can change role-permission
 assignments through the backend.
@@ -205,6 +210,109 @@ The backend rejects activation when:
 - The package maximum guests exceed combined accommodation capacity
 - An overnight package has no requirements or included guest count
 
+## Staff equipment screens
+
+### Routes
+
+| Method | Route                             | Purpose                         |
+| ------ | --------------------------------- | ------------------------------- |
+| POST   | `/equipment-categories`           | Create a category               |
+| GET    | `/equipment-categories`           | List and filter categories      |
+| GET    | `/equipment-categories/:id`       | Category details                |
+| PATCH  | `/equipment-categories/:id`       | Edit or deactivate a category   |
+| POST   | `/equipment-types`                | Create an equipment profile     |
+| GET    | `/equipment-types`                | List and filter profiles        |
+| GET    | `/equipment-types/:id`            | Profile and calculated stock    |
+| PATCH  | `/equipment-types/:id`            | Edit a profile or lifecycle     |
+| PATCH  | `/equipment-types/:id/stock`      | Set quantity-tracked stock      |
+| POST   | `/equipment-assets`               | Create an individual asset      |
+| GET    | `/equipment-assets`               | List and filter assets          |
+| GET    | `/equipment-assets/:id`           | Asset details                   |
+| PATCH  | `/equipment-assets/:id`           | Edit condition, status, or type |
+
+Recommended screen order:
+
+1. Category management
+2. Equipment-type profiles
+3. Quantity stock or individual assets according to `trackingMode`
+4. Type activation after usable inventory exists
+
+Do not show an asset form for `QUANTITY` types. Do not show the aggregate stock
+form for `INDIVIDUAL` types.
+
+### Equipment-type requests
+
+An individually tracked rentable kayak profile:
+
+```json
+{
+  "categoryId": "e6734efe-802d-4c48-85cc-b8ee524c23c4",
+  "name": "Single Kayak",
+  "description": "One-person recreational kayak",
+  "trackingMode": "INDIVIDUAL",
+  "capacity": 1,
+  "isRentable": true,
+  "rentalPrice": "350.00",
+  "pricingMode": "PER_HOUR"
+}
+```
+
+A quantity-tracked, non-rentable life-vest profile:
+
+```json
+{
+  "categoryId": "e6734efe-802d-4c48-85cc-b8ee524c23c4",
+  "name": "Adult Life Vest",
+  "trackingMode": "QUANTITY",
+  "isRentable": false
+}
+```
+
+New profiles are always inactive with zero stock. `trackingMode` cannot be
+changed later.
+
+### Quantity stock
+
+Set both counts together:
+
+```json
+{
+  "totalQuantity": 30,
+  "unavailableQuantity": 4
+}
+```
+
+The profile response returns:
+
+```json
+{
+  "stock": {
+    "total": 30,
+    "unavailable": 4,
+    "available": 26
+  }
+}
+```
+
+`available` is calculated by the backend and must not be sent in requests.
+
+### Individual assets
+
+```json
+{
+  "equipmentTypeId": "6e5a64b5-7e6e-48bc-b13c-4b29a0245d52",
+  "code": "KAYAK-001",
+  "condition": "GOOD",
+  "status": "AVAILABLE",
+  "notes": null
+}
+```
+
+Codes are normalized to uppercase. Conditions are `NEW`, `GOOD`, `FAIR`,
+`POOR`, and `DAMAGED`. Statuses are `AVAILABLE`, `MAINTENANCE`, and `RETIRED`.
+Display backend `400` messages when a lifecycle or stock integrity rule blocks
+an update.
+
 ## Error handling
 
 Use the existing common error contract:
@@ -224,11 +332,11 @@ interface ApiError {
 
 | Status | Frontend behavior                                       |
 | ------ | ------------------------------------------------------- |
-| `400`  | Show validation or package/inventory business rule      |
+| `400`  | Show validation or package/equipment business rule      |
 | `401`  | Use the existing single-refresh-and-retry flow          |
 | `403`  | Hide unauthorized action and show access denied         |
 | `404`  | Show not found or return to the relevant list           |
-| `409`  | Show duplicate name, slug, email, or unit-code conflict |
+| `409`  | Show duplicate name, slug, email, unit, or asset code    |
 | `429`  | Prevent immediate retries                               |
 | `503`  | Show temporary backend/database unavailability          |
 
@@ -241,6 +349,8 @@ interface ApiError {
 5. Add package creation in `DRAFT` status.
 6. Add package editing and activation last, after business-rule errors are
    presented clearly.
+7. Add equipment categories and types, followed by the appropriate inventory
+   editor for each tracking mode.
 
 Do not build reservation submission or availability calendars yet. Those
 contracts belong to the next backend milestone.

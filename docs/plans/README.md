@@ -15,9 +15,7 @@ implemented yet. These documents may change as resort workflows become clearer.
 
 ## Current sequence
 
-1. [Milestone 7: Accommodation Inventory](./07-accommodation-inventory.md)
-2. [Milestone 8: Packages](./08-packages.md)
-3. [Milestone 9: Reservations and Unit Assignment](./09-reservations.md)
+1. [Milestone 10: Reservations and Unit Assignment](./10-reservations.md)
 
-The sequence is intentional: packages require accommodation types, and
-reservations require both packages and physical accommodation inventory.
+Reservations require packages and physical accommodation inventory. Equipment
+assignment remains separate until its reservation rules are explicitly scoped.
