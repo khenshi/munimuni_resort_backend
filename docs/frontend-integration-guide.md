@@ -237,12 +237,16 @@ Current management boundaries:
 | POST   | `/auth/login`                  | Sets refresh cookie              |
 | POST   | `/auth/refresh`                | Rotates refresh cookie           |
 | POST   | `/auth/logout`                 | Clears current refresh session   |
+| GET    | `/public/accommodation-types`  | Public accommodation catalog    |
+| GET    | `/public/packages`             | List active packages            |
+| GET    | `/public/packages/:slug`       | Active package details          |
 
 ### Protected staff routes
 
 | Method | Route                              | Purpose                          |
 | ------ | ---------------------------------- | -------------------------------- |
 | GET    | `/auth/me`                         | Reload authenticated user        |
+| PATCH  | `/auth/me`                         | Update own first or last name    |
 | POST   | `/auth/logout-all`                 | Revoke every device session      |
 | POST   | `/auth/change-password`            | Change current password          |
 | POST   | `/users`                           | Create staff account             |
@@ -252,7 +256,24 @@ Current management boundaries:
 | PATCH  | `/users/:id/status`                | Suspend or reactivate            |
 | POST   | `/users/:id/reset-password`        | Assign temporary password        |
 | GET    | `/roles`                           | List roles and permissions       |
+| GET    | `/permissions`                     | List permission catalog          |
+| PUT    | `/roles/:key/permissions`          | Replace role permissions         |
 | GET    | `/audit-logs`                      | Superadmin audit history         |
+| POST   | `/amenities`                       | Create accommodation amenity    |
+| GET    | `/amenities`                       | List accommodation amenities    |
+| PATCH  | `/amenities/:id`                   | Update accommodation amenity    |
+| POST   | `/accommodation-types`             | Create accommodation type       |
+| GET    | `/accommodation-types`             | List accommodation types        |
+| GET    | `/accommodation-types/:id`         | Accommodation type details      |
+| PATCH  | `/accommodation-types/:id`         | Update type and amenities       |
+| POST   | `/accommodation-units`             | Create physical unit            |
+| GET    | `/accommodation-units`             | List physical units             |
+| GET    | `/accommodation-units/:id`         | Physical unit details           |
+| PATCH  | `/accommodation-units/:id`         | Update physical unit            |
+| POST   | `/packages`                        | Create package                  |
+| GET    | `/packages`                        | Search and filter packages      |
+| GET    | `/packages/:id`                    | Staff package details           |
+| PATCH  | `/packages/:id`                    | Update package and composition  |
 
 All paths in these tables are relative to the `/api/v1` base URL.
 

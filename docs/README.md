@@ -13,6 +13,7 @@ and deferred work.
 5. [Audit Logging](./05-audit-logging.md)
 6. [Role and Permission Administration](./06-role-permission-administration.md)
 7. [Accommodation Inventory](./07-accommodation-inventory.md)
+8. [Packages](./08-packages.md)
 
 Future milestones should use the next numeric prefix and should be documented
 only after their scope has been agreed upon.
@@ -25,5 +26,4 @@ only after their scope has been agreed upon.
 
 Plans are living documents and may change before implementation:
 
-8. [Packages](./plans/08-packages.md)
 9. [Reservations and Unit Assignment](./plans/09-reservations.md)

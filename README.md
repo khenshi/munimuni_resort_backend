@@ -8,9 +8,10 @@ Frontend developers should begin with the
 
 NestJS backend for the MuniMuni Resort Management System. The current milestones
 provide the application foundation, health checks, staff identity persistence,
-secure staff authentication, and administrative staff-account management.
-Security-sensitive authentication and staff changes are also recorded in an
-append-only audit history.
+secure staff authentication, administrative staff-account management,
+accommodation inventory, and customer-facing package configuration.
+Security-sensitive and administrative changes are recorded in an append-only
+audit history.
 
 ## Requirements
 
@@ -123,6 +124,19 @@ that have an active physical unit. See the
 [Milestone 7 documentation](./docs/07-accommodation-inventory.md) for routes and
 activation rules.
 
+## Package routes
+
+Staff can create, list, view, and update packages through `/api/v1/packages`
+using the `packages:read`, `packages:create`, and `packages:update` permissions.
+
+| Method | Public route                    | Purpose                 |
+| ------ | ------------------------------- | ----------------------- |
+| GET    | `/api/v1/public/packages`       | List active packages    |
+| GET    | `/api/v1/public/packages/:slug` | View an active package  |
+
+See the [Milestone 8 documentation](./docs/08-packages.md) for pricing and
+composition rules.
+
 ## Commands
 
 ```bash
@@ -155,7 +169,7 @@ to change the temporary password when authentication endpoints become available.
 ## Identity persistence
 
 The current Prisma schema contains the approved identity, audit, and
-accommodation inventory models:
+accommodation inventory and package models:
 
 - `User` for staff login identity
 - `Role` and `Permission` for database-backed authorization
@@ -164,8 +178,10 @@ accommodation inventory models:
 - `AuditLog` for append-only security and administrative history
 - `AccommodationType`, `AccommodationUnit`, `Amenity`, and
   `AccommodationTypeAmenity` for physical accommodation inventory
+- `Package`, `PackageAccommodationRequirement`, and `PackageInclusion` for
+  customer-facing package configuration
 
-Customers, staff HR records, packages, and bookings are not implemented yet.
+Customers, staff HR records, reservations, and bookings are not implemented yet.
 
 ## Authentication configuration
 
