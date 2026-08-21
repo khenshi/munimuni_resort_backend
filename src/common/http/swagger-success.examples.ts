@@ -175,3 +175,37 @@ export const ACCOMMODATION_UNIT_LIST_EXAMPLE = {
   data: [ACCOMMODATION_UNIT_EXAMPLE],
   pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
 };
+
+export const PACKAGE_EXAMPLE = {
+  id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+  name: 'Family Overnight Package',
+  slug: 'family-overnight-package',
+  shortDescription: 'An overnight package for families',
+  description:
+    'Includes two deluxe rooms and resort entrance for eight guests.',
+  type: 'OVERNIGHT',
+  pricingMode: 'FIXED',
+  basePrice: '12500.00',
+  includedGuests: 8,
+  maxGuests: 8,
+  status: 'DRAFT',
+  requirements: [
+    {
+      accommodationType: {
+        id: ACCOMMODATION_TYPE_EXAMPLE.id,
+        name: ACCOMMODATION_TYPE_EXAMPLE.name,
+        maxGuests: ACCOMMODATION_TYPE_EXAMPLE.maxGuests,
+        status: ACCOMMODATION_TYPE_EXAMPLE.status,
+      },
+      quantity: 2,
+    },
+  ],
+  inclusions: ['Entrance for 8 guests', 'Swimming pool access'],
+  createdAt: '2026-08-21T08:00:00.000Z',
+  updatedAt: '2026-08-21T08:00:00.000Z',
+};
+
+export const PACKAGE_LIST_EXAMPLE = {
+  data: [PACKAGE_EXAMPLE],
+  pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+};

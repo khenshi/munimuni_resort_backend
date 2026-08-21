@@ -1,0 +1,140 @@
+import { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Test, TestingModule } from '@nestjs/testing';
+import request from 'supertest';
+import { App } from 'supertest/types';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/app.setup';
+import { TokenService } from '../src/auth/services/token.service';
+import {
+  PACKAGE_EXAMPLE,
+  PACKAGE_LIST_EXAMPLE,
+} from '../src/common/http/swagger-success.examples';
+import { PackagesService } from '../src/packages/packages.service';
+
+describe('Staff package routes (e2e)', () => {
+  let app: INestApplication<App>;
+  let tokens: TokenService;
+  let createdDto: unknown;
+  const packages = {
+    create: jest.fn((_actor: unknown, dto: unknown) => {
+      createdDto = dto;
+      return Promise.resolve({
+        ...PACKAGE_EXAMPLE,
+        name: 'Basic Day Tour',
+        slug: 'basic-day-tour',
+        type: 'DAY_TOUR',
+        pricingMode: 'PER_PERSON',
+        basePrice: '250.00',
+        includedGuests: null,
+        maxGuests: 100,
+        requirements: [],
+        inclusions: [],
+      });
+    }),
+    findAll: jest.fn(),
+    findOne: jest.fn(),
+    update: jest.fn(),
+  };
+
+  beforeAll(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(PackagesService)
+      .useValue(packages)
+      .compile();
+    app = moduleFixture.createNestApplication();
+    configureApp(app, app.get(ConfigService));
+    tokens = app.get(TokenService);
+    await app.init();
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    createdDto = undefined;
+    packages.findAll.mockResolvedValue(PACKAGE_LIST_EXAMPLE);
+    packages.findOne.mockResolvedValue(PACKAGE_EXAMPLE);
+    packages.update.mockResolvedValue(PACKAGE_EXAMPLE);
+  });
+
+  it('requires authentication and package permissions', async () => {
+    await request(app.getHttpServer()).get('/api/v1/packages').expect(401);
+
+    const token = await accessToken(tokens, []);
+    await request(app.getHttpServer())
+      .get('/api/v1/packages')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+  });
+
+  it('lists packages with read permission', async () => {
+    const token = await accessToken(tokens, ['packages:read']);
+    await request(app.getHttpServer())
+      .get('/api/v1/packages?type=OVERNIGHT&page=1&limit=20')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200)
+      .expect(PACKAGE_LIST_EXAMPLE);
+  });
+
+  it('creates a normalized entrance-only day tour', async () => {
+    const token = await accessToken(tokens, ['packages:create']);
+    await request(app.getHttpServer())
+      .post('/api/v1/packages')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Basic Day Tour',
+        slug: 'BASIC-DAY-TOUR',
+        type: 'DAY_TOUR',
+        pricingMode: 'PER_PERSON',
+        basePrice: '250',
+        maxGuests: 100,
+      })
+      .expect(201);
+
+    expect(createdDto).toEqual({
+      name: 'Basic Day Tour',
+      slug: 'basic-day-tour',
+      type: 'DAY_TOUR',
+      pricingMode: 'PER_PERSON',
+      basePrice: '250',
+      maxGuests: 100,
+      status: 'DRAFT',
+      requirements: [],
+      inclusions: [],
+    });
+  });
+
+  it('rejects invalid overnight composition before the service', async () => {
+    const token = await accessToken(tokens, ['packages:create']);
+    await request(app.getHttpServer())
+      .post('/api/v1/packages')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Invalid Overnight',
+        slug: 'invalid-overnight',
+        type: 'OVERNIGHT',
+        pricingMode: 'PER_PERSON',
+        basePrice: '5000.00',
+        maxGuests: 4,
+      })
+      .expect(400);
+    expect(packages.create).not.toHaveBeenCalled();
+  });
+
+  afterAll(async () => app.close());
+});
+
+function accessToken(
+  tokens: TokenService,
+  permissions: string[],
+): Promise<string> {
+  return tokens.signAccessToken({
+    sub: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+    sid: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+    type: 'access',
+    role: 'ADMIN',
+    permissions,
+    mustChangePassword: false,
+  });
+}

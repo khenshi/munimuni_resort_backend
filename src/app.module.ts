@@ -12,6 +12,7 @@ import { PermissionsGuard } from './auth/guards/permissions.guard';
 import { Environment, validateEnvironment } from './config/environment.schema';
 import { HealthModule } from './health/health.module';
 import { PermissionsModule } from './permissions/permissions.module';
+import { PackagesModule } from './packages/packages.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RolesModule } from './roles/roles.module';
 import { UsersModule } from './users/users.module';
@@ -67,6 +68,7 @@ import { UsersModule } from './users/users.module';
     AuthModule,
     HealthModule,
     PermissionsModule,
+    PackagesModule,
     UsersModule,
     RolesModule,
   ],

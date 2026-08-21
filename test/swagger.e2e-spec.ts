@@ -5,6 +5,7 @@ import { AppModule } from '../src/app.module';
 import {
   ACCOMMODATION_TYPE_EXAMPLE,
   AUTH_RESPONSE_EXAMPLE,
+  PACKAGE_EXAMPLE,
 } from '../src/common/http/swagger-success.examples';
 
 type SwaggerResponse = {
@@ -57,6 +58,10 @@ describe('Swagger success examples (e2e)', () => {
     const accommodationType =
       paths['/api/v1/accommodation-types/{id}']?.get?.responses?.['200']
         ?.content?.['application/json'];
+    const packageDetails =
+      paths['/api/v1/packages/{id}']?.get?.responses?.['200']?.content?.[
+        'application/json'
+      ];
     const logout = paths['/api/v1/auth/logout']?.post?.responses?.['204'];
 
     expect(login?.schema).toBeDefined();
@@ -69,6 +74,8 @@ describe('Swagger success examples (e2e)', () => {
     expect(accommodationType?.examples?.success?.value).toEqual(
       ACCOMMODATION_TYPE_EXAMPLE,
     );
+    expect(packageDetails?.schema).toBeDefined();
+    expect(packageDetails?.examples?.success?.value).toEqual(PACKAGE_EXAMPLE);
     expect(logout?.content).toBeUndefined();
   });
 

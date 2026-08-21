@@ -303,6 +303,22 @@ export class AccommodationsService {
         if (!before)
           throw new NotFoundException('Accommodation type not found');
         if (
+          dto.status === AccommodationTypeStatus.INACTIVE &&
+          before.status === AccommodationTypeStatus.ACTIVE
+        ) {
+          const activePackageCount = await transaction.package.count({
+            where: {
+              status: 'ACTIVE',
+              requirements: { some: { accommodationTypeId: id } },
+            },
+          });
+          if (activePackageCount > 0) {
+            throw new BadRequestException(
+              'Deactivate dependent packages before this accommodation type',
+            );
+          }
+        }
+        if (
           dto.status === AccommodationTypeStatus.ACTIVE &&
           before.units.length === 0
         ) {
@@ -464,6 +480,20 @@ export class AccommodationsService {
           if (otherActiveUnits === 0) {
             throw new BadRequestException(
               'An active accommodation type must retain at least one active unit',
+            );
+          }
+          const activePackageRequirement =
+            await transaction.packageAccommodationRequirement.aggregate({
+              where: {
+                accommodationTypeId: before.accommodationType.id,
+                package: { status: 'ACTIVE' },
+              },
+              _max: { quantity: true },
+            });
+          const requiredQuantity = activePackageRequirement._max.quantity ?? 0;
+          if (otherActiveUnits < requiredQuantity) {
+            throw new BadRequestException(
+              'Active packages require more usable units of this accommodation type',
             );
           }
         }

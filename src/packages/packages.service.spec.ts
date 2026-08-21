@@ -1,0 +1,157 @@
+import { BadRequestException } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service';
+import { Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { PackagesService } from './packages.service';
+
+const actor = {
+  sub: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+  sid: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+  type: 'access' as const,
+  role: 'ADMIN',
+  permissions: ['packages:create'],
+  mustChangePassword: false,
+};
+const context = { ipAddress: '127.0.0.1', userAgent: 'test' };
+const accommodationTypeId = 'ce56cc18-9272-490c-900a-c459db55fef5';
+
+describe('PackagesService', () => {
+  const database = {
+    package: {
+      create: jest.fn(),
+    },
+    accommodationType: {
+      findMany: jest.fn(),
+    },
+    $transaction: jest.fn(),
+  };
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const service = new PackagesService(
+    database as unknown as PrismaService,
+    audit as unknown as AuditService,
+  );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    database.$transaction.mockImplementation(
+      async (operation: unknown): Promise<unknown> => {
+        if (typeof operation === 'function') {
+          return (operation as (transaction: typeof database) => unknown)(
+            database,
+          );
+        }
+        return Promise.all(operation as Promise<unknown>[]);
+      },
+    );
+  });
+
+  it('creates an entrance-only day tour without accommodations or inclusions', async () => {
+    database.package.create.mockResolvedValue({
+      id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+      name: 'Basic Day Tour',
+      slug: 'basic-day-tour',
+      shortDescription: null,
+      description: null,
+      type: 'DAY_TOUR',
+      pricingMode: 'PER_PERSON',
+      basePrice: new Prisma.Decimal('250.00'),
+      includedGuests: null,
+      maxGuests: 100,
+      status: 'DRAFT',
+      requirements: [],
+      inclusions: [],
+      createdAt: new Date('2026-08-21T08:00:00.000Z'),
+      updatedAt: new Date('2026-08-21T08:00:00.000Z'),
+    });
+
+    const result = await service.create(
+      actor,
+      {
+        name: 'Basic Day Tour',
+        slug: 'basic-day-tour',
+        type: 'DAY_TOUR',
+        pricingMode: 'PER_PERSON',
+        basePrice: '250.00',
+        maxGuests: 100,
+        status: 'DRAFT',
+        requirements: [],
+        inclusions: [],
+      },
+      context,
+    );
+
+    expect(result.basePrice).toBe('250.00');
+    expect(database.accommodationType.findMany).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'PACKAGE_CREATED',
+        targetType: 'PACKAGE',
+      }),
+      database,
+    );
+  });
+
+  it('rejects activation when an accommodation type is unavailable', async () => {
+    database.accommodationType.findMany.mockResolvedValue([
+      {
+        id: accommodationTypeId,
+        name: 'Deluxe Room',
+        maxGuests: 4,
+        status: 'INACTIVE',
+        _count: { units: 2 },
+      },
+    ]);
+
+    await expect(
+      service.create(
+        actor,
+        {
+          name: 'Family Overnight',
+          slug: 'family-overnight',
+          type: 'OVERNIGHT',
+          pricingMode: 'FIXED',
+          basePrice: '12000.00',
+          includedGuests: 8,
+          maxGuests: 8,
+          status: 'ACTIVE',
+          requirements: [{ accommodationTypeId, quantity: 2 }],
+          inclusions: [],
+        },
+        context,
+      ),
+    ).rejects.toThrow('Active package requirement is unavailable: Deluxe Room');
+    expect(database.package.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a guest limit above the accommodation capacity', async () => {
+    database.accommodationType.findMany.mockResolvedValue([
+      {
+        id: accommodationTypeId,
+        name: 'Deluxe Room',
+        maxGuests: 4,
+        status: 'ACTIVE',
+        _count: { units: 1 },
+      },
+    ]);
+
+    await expect(
+      service.create(
+        actor,
+        {
+          name: 'Invalid Overnight',
+          slug: 'invalid-overnight',
+          type: 'OVERNIGHT',
+          pricingMode: 'FIXED',
+          basePrice: '6000.00',
+          includedGuests: 4,
+          maxGuests: 5,
+          status: 'DRAFT',
+          requirements: [{ accommodationTypeId, quantity: 1 }],
+          inclusions: [],
+        },
+        context,
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(database.package.create).not.toHaveBeenCalled();
+  });
+});
