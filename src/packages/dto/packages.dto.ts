@@ -193,3 +193,52 @@ export class PackageListResponseDto extends createZodDto(
     }),
   }),
 ) {}
+
+const publicPackageResponse = packageResponse
+  .omit({ status: true, createdAt: true, updatedAt: true })
+  .extend({
+    requirements: z.array(
+      z.object({
+        accommodationType: accommodationSummary.omit({ status: true }),
+        quantity: z.number().int().positive(),
+      }),
+    ),
+  });
+
+export class PublicPackageSlugParamsDto extends createZodDto(
+  z.object({
+    slug: z
+      .string()
+      .trim()
+      .min(1)
+      .max(160)
+      .transform((value) => value.toLowerCase())
+      .pipe(
+        z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use a URL-safe slug'),
+      ),
+  }),
+) {}
+
+export class ListPublicPackagesQueryDto extends createZodDto(
+  z.object({
+    type: packageType.optional(),
+    page: z.coerce.number().int().positive().default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  }),
+) {}
+
+export class PublicPackageResponseDto extends createZodDto(
+  publicPackageResponse,
+) {}
+
+export class PublicPackageListResponseDto extends createZodDto(
+  z.object({
+    data: z.array(publicPackageResponse),
+    pagination: z.object({
+      page: z.number().int().positive(),
+      limit: z.number().int().positive(),
+      total: z.number().int().nonnegative(),
+      totalPages: z.number().int().nonnegative(),
+    }),
+  }),
+) {}

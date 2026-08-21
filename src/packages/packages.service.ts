@@ -18,8 +18,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   CreatePackageDto,
   ListPackagesQueryDto,
+  ListPublicPackagesQueryDto,
   PackageListResponseDto,
   PackageResponseDto,
+  PublicPackageListResponseDto,
+  PublicPackageResponseDto,
   UpdatePackageDto,
 } from './dto/packages.dto';
 
@@ -170,6 +173,40 @@ export class PackagesService {
     });
     if (!record) throw new NotFoundException('Package not found');
     return this.toResponse(record);
+  }
+
+  async findPublic(
+    query: ListPublicPackagesQueryDto,
+  ): Promise<PublicPackageListResponseDto> {
+    const where = this.publicWhere(query.type);
+    const [records, total] = await this.prisma.$transaction([
+      this.prisma.package.findMany({
+        where,
+        select: packageSelect,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      this.prisma.package.count({ where }),
+    ]);
+    return {
+      data: records.map((record) => this.toPublicResponse(record)),
+      pagination: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages: Math.ceil(total / query.limit),
+      },
+    };
+  }
+
+  async findPublicBySlug(slug: string): Promise<PublicPackageResponseDto> {
+    const record = await this.prisma.package.findFirst({
+      where: { ...this.publicWhere(), slug },
+      select: packageSelect,
+    });
+    if (!record) throw new NotFoundException('Package not found');
+    return this.toPublicResponse(record);
   }
 
   async update(
@@ -372,10 +409,54 @@ export class PackagesService {
       includedGuests: record.includedGuests,
       maxGuests: record.maxGuests,
       status: record.status,
-      requirements: record.requirements,
+      requirements: record.requirements.map(
+        ({ accommodationType, quantity }) => ({
+          accommodationType,
+          quantity,
+        }),
+      ),
       inclusions: record.inclusions.map(({ text }) => text),
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
+    };
+  }
+
+  private toPublicResponse(record: PackageRecord): PublicPackageResponseDto {
+    const response = this.toResponse(record);
+    return {
+      id: response.id,
+      name: response.name,
+      slug: response.slug,
+      shortDescription: response.shortDescription,
+      description: response.description,
+      type: response.type,
+      pricingMode: response.pricingMode,
+      basePrice: response.basePrice,
+      includedGuests: response.includedGuests,
+      maxGuests: response.maxGuests,
+      requirements: response.requirements.map(
+        ({ accommodationType, quantity }) => ({
+          accommodationType: {
+            id: accommodationType.id,
+            name: accommodationType.name,
+            maxGuests: accommodationType.maxGuests,
+          },
+          quantity,
+        }),
+      ),
+      inclusions: response.inclusions,
+    };
+  }
+
+  private publicWhere(type?: PackageType): Prisma.PackageWhereInput {
+    return {
+      type,
+      status: PackageStatus.ACTIVE,
+      requirements: {
+        every: {
+          accommodationType: { status: AccommodationTypeStatus.ACTIVE },
+        },
+      },
     };
   }
 

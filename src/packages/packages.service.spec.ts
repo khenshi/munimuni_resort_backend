@@ -19,6 +19,9 @@ describe('PackagesService', () => {
   const database = {
     package: {
       create: jest.fn(),
+      findMany: jest.fn(),
+      count: jest.fn(),
+      findFirst: jest.fn(),
     },
     accommodationType: {
       findMany: jest.fn(),
@@ -153,5 +156,28 @@ describe('PackagesService', () => {
       ),
     ).rejects.toThrow(BadRequestException);
     expect(database.package.create).not.toHaveBeenCalled();
+  });
+
+  it('filters the public catalog to active packages with active types', async () => {
+    database.package.findMany.mockResolvedValue([]);
+    database.package.count.mockResolvedValue(0);
+
+    await expect(
+      service.findPublic({ type: 'OVERNIGHT', page: 1, limit: 20 }),
+    ).resolves.toEqual({
+      data: [],
+      pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
+    });
+    expect(database.package.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          type: 'OVERNIGHT',
+          status: 'ACTIVE',
+          requirements: {
+            every: { accommodationType: { status: 'ACTIVE' } },
+          },
+        },
+      }),
+    );
   });
 });

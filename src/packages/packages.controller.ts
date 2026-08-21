@@ -14,6 +14,7 @@ import type { Request } from 'express';
 import { ZodResponse } from 'nestjs-zod';
 import {
   CurrentUser,
+  Public,
   RequirePermissions,
 } from '../auth/decorators/auth.decorators';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
@@ -27,13 +28,19 @@ import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
 import {
   PACKAGE_EXAMPLE,
   PACKAGE_LIST_EXAMPLE,
+  PUBLIC_PACKAGE_EXAMPLE,
+  PUBLIC_PACKAGE_LIST_EXAMPLE,
 } from '../common/http/swagger-success.examples';
 import {
   CreatePackageDto,
   ListPackagesQueryDto,
+  ListPublicPackagesQueryDto,
   PackageIdParamsDto,
   PackageListResponseDto,
   PackageResponseDto,
+  PublicPackageListResponseDto,
+  PublicPackageResponseDto,
+  PublicPackageSlugParamsDto,
   UpdatePackageDto,
 } from './dto/packages.dto';
 import { PackagesService } from './packages.service';
@@ -106,5 +113,36 @@ export class PackagesController {
       ipAddress: request.ip,
       userAgent: typeof userAgent === 'string' ? userAgent : undefined,
     };
+  }
+}
+
+@ApiTags('Public Packages')
+@Controller('public/packages')
+export class PublicPackagesController {
+  constructor(private readonly packages: PackagesService) {}
+
+  @Public()
+  @Get()
+  @ApiOperation({ summary: 'List active packages available to customers' })
+  @ApiValidationError()
+  @ApiSuccessExample(PublicPackageListResponseDto, PUBLIC_PACKAGE_LIST_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: PublicPackageListResponseDto })
+  findAll(
+    @Query() query: ListPublicPackagesQueryDto,
+  ): Promise<PublicPackageListResponseDto> {
+    return this.packages.findPublic(query);
+  }
+
+  @Public()
+  @Get(':slug')
+  @ApiOperation({ summary: 'View an active package by slug' })
+  @ApiValidationError()
+  @ApiNotFoundError('Package not found')
+  @ApiSuccessExample(PublicPackageResponseDto, PUBLIC_PACKAGE_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: PublicPackageResponseDto })
+  findOne(
+    @Param() params: PublicPackageSlugParamsDto,
+  ): Promise<PublicPackageResponseDto> {
+    return this.packages.findPublicBySlug(params.slug);
   }
 }

@@ -209,3 +209,32 @@ export const PACKAGE_LIST_EXAMPLE = {
   data: [PACKAGE_EXAMPLE],
   pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
 };
+
+export const PUBLIC_PACKAGE_EXAMPLE = {
+  id: PACKAGE_EXAMPLE.id,
+  name: PACKAGE_EXAMPLE.name,
+  slug: PACKAGE_EXAMPLE.slug,
+  shortDescription: PACKAGE_EXAMPLE.shortDescription,
+  description: PACKAGE_EXAMPLE.description,
+  type: PACKAGE_EXAMPLE.type,
+  pricingMode: PACKAGE_EXAMPLE.pricingMode,
+  basePrice: PACKAGE_EXAMPLE.basePrice,
+  includedGuests: PACKAGE_EXAMPLE.includedGuests,
+  maxGuests: PACKAGE_EXAMPLE.maxGuests,
+  requirements: PACKAGE_EXAMPLE.requirements.map(
+    ({ accommodationType, quantity }) => ({
+      accommodationType: {
+        id: accommodationType.id,
+        name: accommodationType.name,
+        maxGuests: accommodationType.maxGuests,
+      },
+      quantity,
+    }),
+  ),
+  inclusions: PACKAGE_EXAMPLE.inclusions,
+};
+
+export const PUBLIC_PACKAGE_LIST_EXAMPLE = {
+  data: [PUBLIC_PACKAGE_EXAMPLE],
+  pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+};

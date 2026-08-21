@@ -1,4 +1,5 @@
 # Frontend Integration Guide
+# Frontend Integration Guide
 
 This guide is the handoff contract for connecting a frontend application to the
 current MuniMuni backend. It describes only features that already exist.
@@ -50,8 +51,6 @@ GET /api/v1/docs-json
 
 Swagger is available only when `SWAGGER_ENABLED=true`. Treat Swagger as the
 route and payload reference, while this document explains the client workflow.
-Successful JSON operations include realistic named response examples. Operations
-that return `204 No Content` intentionally do not show a response body.
 
 ## Local CORS configuration
 
@@ -213,8 +212,6 @@ Use `user.permissions` to decide which menus and actions to show:
 | `users:suspend`        | Suspend or reactivate staff          |
 | `users:reset-password` | Assign a temporary password          |
 | `roles:read`           | Load assignable roles                |
-| `roles:update`         | Replace supported role permissions   |
-| `permissions:read`     | View the permission catalog          |
 | `audit:read`           | View audit history                    |
 
 Permission checks in the frontend improve navigation and user experience; they
@@ -240,14 +237,12 @@ Current management boundaries:
 | POST   | `/auth/login`                  | Sets refresh cookie              |
 | POST   | `/auth/refresh`                | Rotates refresh cookie           |
 | POST   | `/auth/logout`                 | Clears current refresh session   |
-| GET    | `/public/accommodation-types`  | Public accommodation catalog    |
 
 ### Protected staff routes
 
 | Method | Route                              | Purpose                          |
 | ------ | ---------------------------------- | -------------------------------- |
 | GET    | `/auth/me`                         | Reload authenticated user        |
-| PATCH  | `/auth/me`                         | Update own first or last name    |
 | POST   | `/auth/logout-all`                 | Revoke every device session      |
 | POST   | `/auth/change-password`            | Change current password          |
 | POST   | `/users`                           | Create staff account             |
@@ -257,20 +252,7 @@ Current management boundaries:
 | PATCH  | `/users/:id/status`                | Suspend or reactivate            |
 | POST   | `/users/:id/reset-password`        | Assign temporary password        |
 | GET    | `/roles`                           | List roles and permissions       |
-| GET    | `/permissions`                     | List code-defined permissions    |
-| PUT    | `/roles/:key/permissions`           | Replace role permissions         |
 | GET    | `/audit-logs`                      | Superadmin audit history         |
-| POST   | `/amenities`                       | Create accommodation amenity    |
-| GET    | `/amenities`                       | List accommodation amenities    |
-| PATCH  | `/amenities/:id`                   | Update accommodation amenity    |
-| POST   | `/accommodation-types`             | Create accommodation type       |
-| GET    | `/accommodation-types`             | List accommodation types        |
-| GET    | `/accommodation-types/:id`         | Accommodation type details      |
-| PATCH  | `/accommodation-types/:id`         | Update type and amenities       |
-| POST   | `/accommodation-units`             | Create physical unit            |
-| GET    | `/accommodation-units`             | List physical units             |
-| GET    | `/accommodation-units/:id`         | Physical unit details           |
-| PATCH  | `/accommodation-units/:id`         | Update physical unit            |
 
 All paths in these tables are relative to the `/api/v1` base URL.
 

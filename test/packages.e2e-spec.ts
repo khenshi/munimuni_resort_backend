@@ -9,6 +9,8 @@ import { TokenService } from '../src/auth/services/token.service';
 import {
   PACKAGE_EXAMPLE,
   PACKAGE_LIST_EXAMPLE,
+  PUBLIC_PACKAGE_EXAMPLE,
+  PUBLIC_PACKAGE_LIST_EXAMPLE,
 } from '../src/common/http/swagger-success.examples';
 import { PackagesService } from '../src/packages/packages.service';
 
@@ -35,6 +37,8 @@ describe('Staff package routes (e2e)', () => {
     findAll: jest.fn(),
     findOne: jest.fn(),
     update: jest.fn(),
+    findPublic: jest.fn(),
+    findPublicBySlug: jest.fn(),
   };
 
   beforeAll(async () => {
@@ -56,6 +60,8 @@ describe('Staff package routes (e2e)', () => {
     packages.findAll.mockResolvedValue(PACKAGE_LIST_EXAMPLE);
     packages.findOne.mockResolvedValue(PACKAGE_EXAMPLE);
     packages.update.mockResolvedValue(PACKAGE_EXAMPLE);
+    packages.findPublic.mockResolvedValue(PUBLIC_PACKAGE_LIST_EXAMPLE);
+    packages.findPublicBySlug.mockResolvedValue(PUBLIC_PACKAGE_EXAMPLE);
   });
 
   it('requires authentication and package permissions', async () => {
@@ -120,6 +126,30 @@ describe('Staff package routes (e2e)', () => {
       })
       .expect(400);
     expect(packages.create).not.toHaveBeenCalled();
+  });
+
+  it('exposes active packages without authentication', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/public/packages?type=OVERNIGHT&page=1&limit=20')
+      .expect(200)
+      .expect(PUBLIC_PACKAGE_LIST_EXAMPLE);
+
+    expect(packages.findPublic).toHaveBeenCalledWith({
+      type: 'OVERNIGHT',
+      page: 1,
+      limit: 20,
+    });
+  });
+
+  it('normalizes the slug for public package details', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/public/packages/FAMILY-OVERNIGHT-PACKAGE')
+      .expect(200)
+      .expect(PUBLIC_PACKAGE_EXAMPLE);
+
+    expect(packages.findPublicBySlug).toHaveBeenCalledWith(
+      'family-overnight-package',
+    );
   });
 
   afterAll(async () => app.close());
