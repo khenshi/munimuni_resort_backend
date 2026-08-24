@@ -165,6 +165,15 @@ DEPLOYMENT_URL=https://munimuni-backend.onrender.com \
   npm run verify:deployment
 ```
 
+Alternatively, set `DEPLOYMENT_URL` in the local `.env` file and run:
+
+```bash
+npm run verify:deployment
+```
+
+The verifier loads `.env` automatically. A value supplied directly in the
+terminal or CI environment takes precedence over the file.
+
 For a non-default API prefix, also set `API_PREFIX`. The command fails if the
 process or database is unavailable, responses are malformed, or a request
 exceeds 15 seconds.

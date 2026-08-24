@@ -1,3 +1,5 @@
+import 'dotenv/config';
+
 const deploymentUrl = process.env.DEPLOYMENT_URL;
 
 if (!deploymentUrl) {
