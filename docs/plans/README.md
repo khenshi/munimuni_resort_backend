@@ -15,7 +15,12 @@ implemented yet. These documents may change as resort workflows become clearer.
 
 ## Current sequence
 
-1. [Milestone 10: Reservations and Unit Assignment](./10-reservations.md)
+1. [Milestone 11: Media and Profile Images](./11-media-and-profile-images.md)
 
-Reservations require packages and physical accommodation inventory. Equipment
-assignment remains separate until its reservation rules are explicitly scoped.
+Milestone 10 is complete; its historical plan remains for its decision record.
+Media images are next because package, accommodation, and equipment profiles
+already exist and now need frontend-ready presentation assets.
+
+## Completed plan records
+
+- [Milestone 10: Reservations and Unit Assignment](./10-reservations.md)
