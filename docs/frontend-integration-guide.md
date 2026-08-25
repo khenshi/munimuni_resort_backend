@@ -15,8 +15,9 @@ The newly available frontend domains are:
 - Equipment categories, equipment types, individual assets, and quantity stock
   for authorized staff
 
-Reservation submission, unit assignment, payments, and package images are not
-implemented yet. Public date-based availability is now available.
+Unit assignment, staff reservation management, payments, and package images are
+not implemented yet. Public availability, reservation creation, and secure
+lookup are now available.
 
 All paths below are relative to the configured base URL, which normally ends in
 `/api/v1`. Swagger remains the exact schema reference at `/api/v1/docs` when
@@ -397,5 +398,48 @@ available units for each accommodation type.
 This endpoint is a current snapshot, not an availability hold. The backend will
 check availability again while creating a reservation.
 
-Do not build reservation submission yet. That contract belongs to the next
-backend part.
+### Create a reservation
+
+```http
+POST /public/reservations
+```
+
+```json
+{
+  "packageId": "a909eb13-c9a5-40b3-9d59-e6ef42c1ef38",
+  "startDate": "2026-09-05",
+  "guestCount": 4,
+  "firstName": "Maria",
+  "lastName": "Santos",
+  "email": "maria@example.com",
+  "phone": "+63 917 123 4567",
+  "specialRequests": null
+}
+```
+
+For overnight reservations, also send the exclusive checkout `endDate`.
+Day-tour requests must omit it. A successful request returns `201`, a
+`PENDING` reservation, its price breakdown, and a booking reference such as
+`MUNI-A1B2C3D4E5F60708`.
+
+The backend checks availability again under a database lock. If availability
+changed after the customer viewed the availability screen, handle `409` by
+asking them to select different dates or reduce the party size.
+
+### Look up a reservation
+
+```http
+POST /public/reservations/lookup
+```
+
+```json
+{
+  "bookingReference": "MUNI-A1B2C3D4E5F60708",
+  "email": "maria@example.com"
+}
+```
+
+Both values must match. The route deliberately uses `POST` so the email address
+does not appear in URLs and ordinary access logs. Treat `404` as a generic
+not-found result without revealing which value was incorrect. Creation and
+lookup are rate-limited to 10 requests per minute per client.

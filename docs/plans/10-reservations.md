@@ -3,7 +3,8 @@
 ## Status
 
 In progress. Package rules and reservation persistence are deployed. Public
-date-based availability is implemented; reservation creation is next.
+availability, concurrency-safe creation, price snapshots, and reference-plus-
+email lookup are implemented. Staff management is next.
 
 ## Goal
 

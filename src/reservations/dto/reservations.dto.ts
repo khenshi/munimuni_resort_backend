@@ -14,9 +14,12 @@ const pricingMode = z.enum(['PER_PERSON', 'FIXED']);
 const bookingReference = z
   .string()
   .trim()
-  .min(8)
-  .max(24)
-  .transform((value) => value.toUpperCase());
+  .transform((value) => value.toUpperCase())
+  .pipe(
+    z
+      .string()
+      .regex(/^MUNI-[A-F0-9]{16}$/, 'Use a valid MuniMuni booking reference'),
+  );
 const email = z
   .email()
   .max(320)

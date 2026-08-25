@@ -1,16 +1,34 @@
 import { BadRequestException } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service';
+import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReservationsService } from './reservations.service';
 
 describe('ReservationsService availability', () => {
   const database = {
     package: { findFirst: jest.fn() },
-    reservation: { aggregate: jest.fn() },
+    reservation: {
+      aggregate: jest.fn(),
+      create: jest.fn(),
+      findFirst: jest.fn(),
+    },
     reservationAccommodationRequirement: { groupBy: jest.fn() },
+    $queryRaw: jest.fn(),
+    $transaction: jest.fn(),
   };
-  const service = new ReservationsService(database as unknown as PrismaService);
+  const audit = { record: jest.fn() };
+  const service = new ReservationsService(
+    database as unknown as PrismaService,
+    audit as unknown as AuditService,
+  );
 
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    database.$transaction.mockImplementation(
+      (operation: (transaction: typeof database) => unknown) =>
+        Promise.resolve(operation(database)),
+    );
+  });
 
   it('counts every blocking day-tour guest against the shared limit', async () => {
     database.package.findFirst.mockResolvedValue({
@@ -119,5 +137,112 @@ describe('ReservationsService availability', () => {
         guestCount: 2,
       }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('creates a weekend Basic Day Tour with a locked price snapshot', async () => {
+    let createdData: Record<string, unknown> | undefined;
+    database.package.findFirst.mockResolvedValue({
+      id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+      name: 'Basic Day Tour',
+      slug: 'basic-day-tour',
+      type: 'DAY_TOUR',
+      pricingMode: 'PER_PERSON',
+      basePrice: null,
+      weekdayPricePerGuest: new Prisma.Decimal('250.00'),
+      weekendPricePerGuest: new Prisma.Decimal('300.00'),
+      includedGuests: null,
+      maxGuests: null,
+      inclusions: [],
+      requirements: [],
+    });
+    database.reservation.aggregate.mockResolvedValue({
+      _sum: { guestCount: 20 },
+    });
+    database.reservation.create.mockImplementation(
+      ({ data }: { data: Record<string, unknown> }) => {
+        createdData = data;
+        return {
+          id: 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80',
+          bookingReference: data.bookingReference,
+          status: 'PENDING',
+          packageId: data.packageId,
+          packageName: data.packageName,
+          packageType: data.packageType,
+          pricingMode: data.pricingMode,
+          startDate: data.startDate,
+          endDate: data.endDate,
+          guestCount: data.guestCount,
+          contactFirstName: data.contactFirstName,
+          contactLastName: data.contactLastName,
+          contactEmail: data.contactEmail,
+          contactPhone: data.contactPhone,
+          specialRequests: null,
+          packageBasePrice: null,
+          entrancePricePerGuest: data.entrancePricePerGuest,
+          includedGuests: null,
+          chargedEntranceGuestCount: data.chargedEntranceGuestCount,
+          packageSubtotal: data.packageSubtotal,
+          entranceSubtotal: data.entranceSubtotal,
+          totalAmount: data.totalAmount,
+          inclusions: [],
+          accommodationRequirements: [],
+          createdAt: new Date('2026-08-25T08:00:00.000Z'),
+        };
+      },
+    );
+
+    const result = await service.createPublic(
+      {
+        packageId: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+        startDate: '2026-09-05',
+        guestCount: 4,
+        firstName: 'Maria',
+        lastName: 'Santos',
+        email: 'maria@example.com',
+        phone: '+63 917 123 4567',
+      },
+      { ipAddress: '127.0.0.1', userAgent: 'test' },
+    );
+
+    expect(database.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(createdData).toMatchObject({
+      chargedEntranceGuestCount: 4,
+      entrancePricePerGuest: new Prisma.Decimal('300.00'),
+      entranceSubtotal: new Prisma.Decimal('1200.00'),
+      totalAmount: new Prisma.Decimal('1200.00'),
+    });
+    expect(result.bookingReference).toMatch(/^MUNI-[A-F0-9]{16}$/);
+    expect(result.pricing).toEqual({
+      chargedEntranceGuestCount: 4,
+      packageSubtotal: '0.00',
+      entranceSubtotal: '1200.00',
+      totalAmount: '1200.00',
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'RESERVATION_CREATED',
+        targetId: 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80',
+      }),
+      database,
+    );
+  });
+
+  it('looks up a reservation using both reference and normalized email', async () => {
+    database.reservation.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.lookupPublic({
+        bookingReference: 'MUNI-ABCD1234EF567890',
+        email: 'maria@example.com',
+      }),
+    ).rejects.toThrow('Reservation not found');
+    expect(database.reservation.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          bookingReference: 'MUNI-ABCD1234EF567890',
+          contactEmail: 'maria@example.com',
+        },
+      }),
+    );
   });
 });

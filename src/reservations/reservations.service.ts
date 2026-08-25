@@ -1,10 +1,16 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
+import type { SessionContext } from '../auth/auth.types';
+import { AuditService } from '../audit/audit.service';
+import { Prisma } from '../generated/prisma/client';
 import {
   AccommodationUnitStatus,
+  PackagePricingMode,
   PackageStatus,
   PackageType,
   ReservationStatus,
@@ -12,7 +18,10 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CheckPackageAvailabilityQueryDto,
+  CreatePublicReservationDto,
+  LookupPublicReservationDto,
   PackageAvailabilityResponseDto,
+  PublicReservationResponseDto,
 } from './dto/reservations.dto';
 
 const DAY_TOUR_DAILY_CAPACITY = 100;
@@ -20,10 +29,92 @@ const BLOCKING_STATUSES = [
   ReservationStatus.PENDING,
   ReservationStatus.CONFIRMED,
 ];
+const reservationPackageSelect = {
+  id: true,
+  name: true,
+  slug: true,
+  type: true,
+  pricingMode: true,
+  basePrice: true,
+  weekdayPricePerGuest: true,
+  weekendPricePerGuest: true,
+  includedGuests: true,
+  maxGuests: true,
+  inclusions: {
+    select: { text: true, position: true },
+    orderBy: { position: 'asc' as const },
+  },
+  requirements: {
+    select: {
+      quantity: true,
+      accommodationType: {
+        select: {
+          id: true,
+          name: true,
+          maxGuests: true,
+          _count: {
+            select: {
+              units: { where: { status: AccommodationUnitStatus.ACTIVE } },
+            },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.PackageSelect;
+const reservationSelect = {
+  id: true,
+  bookingReference: true,
+  status: true,
+  packageId: true,
+  packageName: true,
+  packageType: true,
+  pricingMode: true,
+  startDate: true,
+  endDate: true,
+  guestCount: true,
+  contactFirstName: true,
+  contactLastName: true,
+  contactEmail: true,
+  contactPhone: true,
+  specialRequests: true,
+  packageBasePrice: true,
+  entrancePricePerGuest: true,
+  includedGuests: true,
+  chargedEntranceGuestCount: true,
+  packageSubtotal: true,
+  entranceSubtotal: true,
+  totalAmount: true,
+  inclusions: {
+    select: { text: true },
+    orderBy: { position: 'asc' as const },
+  },
+  accommodationRequirements: {
+    select: {
+      accommodationTypeId: true,
+      accommodationTypeName: true,
+      maxGuestsPerUnit: true,
+      quantity: true,
+    },
+    orderBy: { accommodationTypeName: 'asc' as const },
+  },
+  createdAt: true,
+} satisfies Prisma.ReservationSelect;
+
+type ReservationPackage = Prisma.PackageGetPayload<{
+  select: typeof reservationPackageSelect;
+}>;
+type ReservationRecord = Prisma.ReservationGetPayload<{
+  select: typeof reservationSelect;
+}>;
+type ReservationDatabase = Prisma.TransactionClient;
 
 @Injectable()
 export class ReservationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   async checkPackageAvailability(
     slug: string,
@@ -31,62 +122,205 @@ export class ReservationsService {
   ): Promise<PackageAvailabilityResponseDto> {
     const packageRecord = await this.prisma.package.findFirst({
       where: { slug, status: PackageStatus.ACTIVE },
-      select: {
-        id: true,
-        slug: true,
-        type: true,
-        maxGuests: true,
-        requirements: {
-          select: {
-            quantity: true,
-            accommodationType: {
-              select: {
-                id: true,
-                name: true,
-                _count: {
-                  select: {
-                    units: {
-                      where: { status: AccommodationUnitStatus.ACTIVE },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
+      select: reservationPackageSelect,
     });
     if (!packageRecord) throw new NotFoundException('Package not found');
 
-    const startDate = this.toDatabaseDate(query.startDate);
-    if (packageRecord.type === PackageType.DAY_TOUR) {
-      if (query.endDate) {
-        throw new BadRequestException('Day tours use one service date');
-      }
-      return this.checkDayTourAvailability(
-        packageRecord,
-        startDate,
-        query.guestCount,
-      );
-    }
-
-    if (!query.endDate) {
-      throw new BadRequestException('Overnight packages require an end date');
-    }
-    return this.checkOvernightAvailability(
+    const { startDate, endDate } = this.resolveDates(packageRecord, query);
+    return this.calculateAvailability(
+      this.prisma,
       packageRecord,
       startDate,
-      this.toDatabaseDate(query.endDate),
+      endDate,
       query.guestCount,
     );
   }
 
-  private async checkDayTourAvailability(
-    packageRecord: { id: string; slug: string; type: PackageType },
+  async createPublic(
+    dto: CreatePublicReservationDto,
+    context: SessionContext,
+  ): Promise<PublicReservationResponseDto> {
+    return this.prisma.$transaction(
+      async (transaction) => {
+        const packageRecord = await transaction.package.findFirst({
+          where: { id: dto.packageId, status: PackageStatus.ACTIVE },
+          select: reservationPackageSelect,
+        });
+        if (!packageRecord) throw new NotFoundException('Package not found');
+
+        const { startDate, endDate } = this.resolveDates(packageRecord, dto);
+        await this.lockAvailability(transaction, packageRecord, startDate);
+        const availability = await this.calculateAvailability(
+          transaction,
+          packageRecord,
+          startDate,
+          endDate,
+          dto.guestCount,
+        );
+        if (!availability.available) {
+          throw new ConflictException({
+            statusCode: 409,
+            error: 'Conflict',
+            message: 'The selected package is no longer available',
+            unavailableReasons: availability.unavailableReasons,
+          });
+        }
+
+        const pricing = await this.calculatePricing(
+          transaction,
+          packageRecord,
+          startDate,
+          dto.guestCount,
+        );
+        const record = await transaction.reservation.create({
+          data: {
+            bookingReference: this.generateBookingReference(),
+            packageId: packageRecord.id,
+            packageName: packageRecord.name,
+            packageType: packageRecord.type,
+            pricingMode: packageRecord.pricingMode,
+            startDate,
+            endDate,
+            guestCount: dto.guestCount,
+            contactFirstName: dto.firstName,
+            contactLastName: dto.lastName,
+            contactEmail: dto.email,
+            contactPhone: dto.phone,
+            specialRequests: dto.specialRequests,
+            packageBasePrice: pricing.packageBasePrice,
+            entrancePricePerGuest: pricing.entrancePricePerGuest,
+            includedGuests: packageRecord.includedGuests,
+            chargedEntranceGuestCount: pricing.chargedEntranceGuestCount,
+            packageSubtotal: pricing.packageSubtotal,
+            entranceSubtotal: pricing.entranceSubtotal,
+            totalAmount: pricing.totalAmount,
+            inclusions: {
+              create: packageRecord.inclusions.map(({ text, position }) => ({
+                text,
+                position,
+              })),
+            },
+            accommodationRequirements: {
+              create: packageRecord.requirements.map(
+                ({ accommodationType, quantity }) => ({
+                  accommodationTypeId: accommodationType.id,
+                  accommodationTypeName: accommodationType.name,
+                  maxGuestsPerUnit: accommodationType.maxGuests,
+                  quantity,
+                }),
+              ),
+            },
+          },
+          select: reservationSelect,
+        });
+        await this.audit.record(
+          {
+            action: 'RESERVATION_CREATED',
+            targetType: 'RESERVATION',
+            targetId: record.id,
+            details: {
+              packageId: record.packageId,
+              packageType: record.packageType,
+              startDate: this.toDateString(record.startDate),
+              endDate: this.toDateString(record.endDate),
+              guestCount: record.guestCount,
+              totalAmount: record.totalAmount.toFixed(2),
+            },
+            context,
+          },
+          transaction,
+        );
+        return this.toPublicResponse(record);
+      },
+      { timeout: 10_000 },
+    );
+  }
+
+  async lookupPublic(
+    dto: LookupPublicReservationDto,
+  ): Promise<PublicReservationResponseDto> {
+    const record = await this.prisma.reservation.findFirst({
+      where: {
+        bookingReference: dto.bookingReference,
+        contactEmail: dto.email,
+      },
+      select: reservationSelect,
+    });
+    if (!record) throw new NotFoundException('Reservation not found');
+    return this.toPublicResponse(record);
+  }
+
+  private resolveDates(
+    packageRecord: Pick<ReservationPackage, 'type'>,
+    input: { startDate: string; endDate?: string },
+  ): { startDate: Date; endDate: Date } {
+    const startDate = this.toDatabaseDate(input.startDate);
+    if (packageRecord.type === PackageType.DAY_TOUR) {
+      if (input.endDate) {
+        throw new BadRequestException('Day tours use one service date');
+      }
+      return { startDate, endDate: this.addDays(startDate, 1) };
+    }
+    if (!input.endDate) {
+      throw new BadRequestException('Overnight packages require an end date');
+    }
+    return { startDate, endDate: this.toDatabaseDate(input.endDate) };
+  }
+
+  private async lockAvailability(
+    transaction: ReservationDatabase,
+    packageRecord: ReservationPackage,
     startDate: Date,
+  ): Promise<void> {
+    const keys =
+      packageRecord.type === PackageType.DAY_TOUR
+        ? [`day-tour:${this.toDateString(startDate)}`]
+        : packageRecord.requirements
+            .map(
+              ({ accommodationType }) =>
+                `accommodation-type:${accommodationType.id}`,
+            )
+            .sort();
+    for (const key of keys) {
+      await transaction.$queryRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`,
+      );
+    }
+  }
+
+  private async calculateAvailability(
+    database: ReservationDatabase,
+    packageRecord: ReservationPackage,
+    startDate: Date,
+    endDate: Date,
     guestCount: number,
   ): Promise<PackageAvailabilityResponseDto> {
-    const totals = await this.prisma.reservation.aggregate({
+    if (packageRecord.type === PackageType.DAY_TOUR) {
+      return this.checkDayTourAvailability(
+        database,
+        packageRecord,
+        startDate,
+        endDate,
+        guestCount,
+      );
+    }
+    return this.checkOvernightAvailability(
+      database,
+      packageRecord,
+      startDate,
+      endDate,
+      guestCount,
+    );
+  }
+
+  private async checkDayTourAvailability(
+    database: ReservationDatabase,
+    packageRecord: ReservationPackage,
+    startDate: Date,
+    endDate: Date,
+    guestCount: number,
+  ): Promise<PackageAvailabilityResponseDto> {
+    const totals = await database.reservation.aggregate({
       where: {
         packageType: PackageType.DAY_TOUR,
         startDate,
@@ -99,9 +333,13 @@ export class ReservationsService {
     const available = guestCount <= remaining;
 
     return {
-      package: packageRecord,
+      package: {
+        id: packageRecord.id,
+        slug: packageRecord.slug,
+        type: packageRecord.type,
+      },
       startDate: this.toDateString(startDate),
-      endDate: this.toDateString(this.addDays(startDate, 1)),
+      endDate: this.toDateString(endDate),
       requestedGuests: guestCount,
       available,
       unavailableReasons: available ? [] : ['DAY_TOUR_CAPACITY_EXCEEDED'],
@@ -115,26 +353,14 @@ export class ReservationsService {
   }
 
   private async checkOvernightAvailability(
-    packageRecord: {
-      id: string;
-      slug: string;
-      type: PackageType;
-      maxGuests: number | null;
-      requirements: Array<{
-        quantity: number;
-        accommodationType: {
-          id: string;
-          name: string;
-          _count: { units: number };
-        };
-      }>;
-    },
+    database: ReservationDatabase,
+    packageRecord: ReservationPackage,
     startDate: Date,
     endDate: Date,
     guestCount: number,
   ): Promise<PackageAvailabilityResponseDto> {
     const requirementTotals =
-      await this.prisma.reservationAccommodationRequirement.groupBy({
+      await database.reservationAccommodationRequirement.groupBy({
         by: ['accommodationTypeId'],
         where: {
           accommodationTypeId: {
@@ -150,7 +376,6 @@ export class ReservationsService {
         },
         _sum: { quantity: true },
       });
-
     const accommodationCapacity = packageRecord.requirements.map(
       ({ accommodationType, quantity }) => {
         const reservedUnits =
@@ -202,6 +427,135 @@ export class ReservationsService {
       dayTourCapacity: null,
       accommodationCapacity,
     };
+  }
+
+  private async calculatePricing(
+    database: ReservationDatabase,
+    packageRecord: ReservationPackage,
+    startDate: Date,
+    guestCount: number,
+  ): Promise<{
+    packageBasePrice: Prisma.Decimal | null;
+    entrancePricePerGuest: Prisma.Decimal | null;
+    chargedEntranceGuestCount: number;
+    packageSubtotal: Prisma.Decimal;
+    entranceSubtotal: Prisma.Decimal;
+    totalAmount: Prisma.Decimal;
+  }> {
+    const zero = new Prisma.Decimal(0);
+    if (packageRecord.type === PackageType.OVERNIGHT) {
+      if (!packageRecord.basePrice) {
+        throw new ConflictException('Package pricing is incomplete');
+      }
+      return {
+        packageBasePrice: packageRecord.basePrice,
+        entrancePricePerGuest: null,
+        chargedEntranceGuestCount: 0,
+        packageSubtotal: packageRecord.basePrice,
+        entranceSubtotal: zero,
+        totalAmount: packageRecord.basePrice,
+      };
+    }
+
+    const entrancePrice =
+      packageRecord.pricingMode === PackagePricingMode.PER_PERSON
+        ? this.priceForDate(packageRecord, startDate)
+        : await this.findBasicEntrancePrice(database, startDate);
+    const chargedEntranceGuestCount =
+      packageRecord.pricingMode === PackagePricingMode.PER_PERSON
+        ? guestCount
+        : Math.max(guestCount - (packageRecord.includedGuests ?? 0), 0);
+    const packageSubtotal = packageRecord.basePrice ?? zero;
+    const entranceSubtotal = entrancePrice.mul(chargedEntranceGuestCount);
+
+    return {
+      packageBasePrice: packageRecord.basePrice,
+      entrancePricePerGuest: entrancePrice,
+      chargedEntranceGuestCount,
+      packageSubtotal,
+      entranceSubtotal,
+      totalAmount: packageSubtotal.add(entranceSubtotal),
+    };
+  }
+
+  private async findBasicEntrancePrice(
+    database: ReservationDatabase,
+    startDate: Date,
+  ): Promise<Prisma.Decimal> {
+    const basicPackages = await database.package.findMany({
+      where: {
+        type: PackageType.DAY_TOUR,
+        pricingMode: PackagePricingMode.PER_PERSON,
+        status: PackageStatus.ACTIVE,
+      },
+      select: { weekdayPricePerGuest: true, weekendPricePerGuest: true },
+      take: 2,
+    });
+    if (basicPackages.length !== 1) {
+      throw new ConflictException(
+        'Exactly one active Basic Day Tour is required for extra-guest pricing',
+      );
+    }
+    return this.priceForDate(basicPackages[0], startDate);
+  }
+
+  private priceForDate(
+    prices: {
+      weekdayPricePerGuest: Prisma.Decimal | null;
+      weekendPricePerGuest: Prisma.Decimal | null;
+    },
+    date: Date,
+  ): Prisma.Decimal {
+    const day = date.getUTCDay();
+    const price =
+      day === 0 || day === 6
+        ? prices.weekendPricePerGuest
+        : prices.weekdayPricePerGuest;
+    if (!price) throw new ConflictException('Package pricing is incomplete');
+    return price;
+  }
+
+  private toPublicResponse(
+    record: ReservationRecord,
+  ): PublicReservationResponseDto {
+    return {
+      bookingReference: record.bookingReference,
+      status: record.status,
+      package: {
+        id: record.packageId,
+        name: record.packageName,
+        type: record.packageType,
+        pricingMode: record.pricingMode,
+        basePrice: record.packageBasePrice?.toFixed(2) ?? null,
+        entrancePricePerGuest: record.entrancePricePerGuest?.toFixed(2) ?? null,
+        includedGuests: record.includedGuests,
+        inclusions: record.inclusions.map(({ text }) => text),
+        accommodationRequirements: record.accommodationRequirements,
+      },
+      stay: {
+        startDate: this.toDateString(record.startDate),
+        endDate: this.toDateString(record.endDate),
+        guestCount: record.guestCount,
+      },
+      contact: {
+        firstName: record.contactFirstName,
+        lastName: record.contactLastName,
+        email: record.contactEmail,
+        phone: record.contactPhone,
+      },
+      specialRequests: record.specialRequests,
+      pricing: {
+        chargedEntranceGuestCount: record.chargedEntranceGuestCount,
+        packageSubtotal: record.packageSubtotal.toFixed(2),
+        entranceSubtotal: record.entranceSubtotal.toFixed(2),
+        totalAmount: record.totalAmount.toFixed(2),
+      },
+      createdAt: record.createdAt.toISOString(),
+    };
+  }
+
+  private generateBookingReference(): string {
+    return `MUNI-${randomBytes(8).toString('hex').toUpperCase()}`;
   }
 
   private toDatabaseDate(value: string): Date {

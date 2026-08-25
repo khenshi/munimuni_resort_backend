@@ -25,6 +25,7 @@ export const AUDIT_ACTIONS = [
   'EQUIPMENT_ASSET_CREATED',
   'EQUIPMENT_ASSET_UPDATED',
   'EQUIPMENT_STOCK_UPDATED',
+  'RESERVATION_CREATED',
 ] as const;
 
 export const AUDIT_TARGET_TYPES = [
@@ -38,6 +39,7 @@ export const AUDIT_TARGET_TYPES = [
   'AUTH_SESSION',
   'ROLE',
   'USER',
+  'RESERVATION',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

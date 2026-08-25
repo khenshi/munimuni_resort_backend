@@ -1,18 +1,39 @@
-import { Controller, Get, HttpStatus, Param, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpStatus,
+  HttpCode,
+  Param,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { ZodResponse } from 'nestjs-zod';
 import { Public } from '../auth/decorators/auth.decorators';
+import type { SessionContext } from '../auth/auth.types';
 import {
   ApiNotFoundError,
+  ApiRateLimitError,
+  ApiConflictError,
   ApiValidationError,
 } from '../common/http/swagger-error.decorators';
 import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
+import type { Request } from 'express';
 import {
   CheckPackageAvailabilityQueryDto,
+  CreatePublicReservationDto,
+  LookupPublicReservationDto,
   PackageAvailabilityParamsDto,
   PackageAvailabilityResponseDto,
+  PublicReservationResponseDto,
 } from './dto/reservations.dto';
-import { PACKAGE_AVAILABILITY_EXAMPLE } from './reservations.examples';
+import {
+  PACKAGE_AVAILABILITY_EXAMPLE,
+  PUBLIC_RESERVATION_EXAMPLE,
+} from './reservations.examples';
 import { ReservationsService } from './reservations.service';
 
 @ApiTags('Public Reservations')
@@ -35,5 +56,59 @@ export class PublicReservationAvailabilityController {
     @Query() query: CheckPackageAvailabilityQueryDto,
   ): Promise<PackageAvailabilityResponseDto> {
     return this.reservations.checkPackageAvailability(params.slug, query);
+  }
+}
+
+@ApiTags('Public Reservations')
+@Controller('public/reservations')
+export class PublicReservationsController {
+  constructor(private readonly reservations: ReservationsService) {}
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post()
+  @ApiOperation({ summary: 'Create a reservation without a customer account' })
+  @ApiValidationError()
+  @ApiNotFoundError('Package not found')
+  @ApiConflictError('The package is unavailable or pricing is incomplete')
+  @ApiRateLimitError()
+  @ApiSuccessExample(
+    PublicReservationResponseDto,
+    PUBLIC_RESERVATION_EXAMPLE,
+    HttpStatus.CREATED,
+  )
+  @ZodResponse({
+    status: HttpStatus.CREATED,
+    type: PublicReservationResponseDto,
+  })
+  create(
+    @Body() dto: CreatePublicReservationDto,
+    @Req() request: Request,
+  ): Promise<PublicReservationResponseDto> {
+    return this.reservations.createPublic(dto, this.context(request));
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('lookup')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Look up a reservation by reference and email' })
+  @ApiValidationError()
+  @ApiNotFoundError('Reservation not found')
+  @ApiRateLimitError()
+  @ApiSuccessExample(PublicReservationResponseDto, PUBLIC_RESERVATION_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: PublicReservationResponseDto })
+  lookup(
+    @Body() dto: LookupPublicReservationDto,
+  ): Promise<PublicReservationResponseDto> {
+    return this.reservations.lookupPublic(dto);
+  }
+
+  private context(request: Request): SessionContext {
+    const userAgent = request.headers['user-agent'];
+    return {
+      ipAddress: request.ip,
+      userAgent: typeof userAgent === 'string' ? userAgent : undefined,
+    };
   }
 }

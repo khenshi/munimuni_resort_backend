@@ -41,12 +41,12 @@ describe('Reservation DTOs', () => {
 
   it('normalizes lookup credentials', () => {
     const result = LookupPublicReservationDto.schema.parse({
-      bookingReference: ' muni-abcd1234 ',
+      bookingReference: ' muni-abcd1234ef567890 ',
       email: 'MARIA@EXAMPLE.COM',
     });
 
     expect(result).toEqual({
-      bookingReference: 'MUNI-ABCD1234',
+      bookingReference: 'MUNI-ABCD1234EF567890',
       email: 'maria@example.com',
     });
   });
