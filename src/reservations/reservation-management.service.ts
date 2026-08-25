@@ -1,15 +1,21 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
-import { ReservationStatus } from '../generated/prisma/enums';
+import {
+  AccommodationUnitStatus,
+  PackageType,
+  ReservationStatus,
+} from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ListReservationsQueryDto,
+  ReplaceReservationAssignmentsDto,
   StaffReservationListResponseDto,
   StaffReservationResponseDto,
   UpdateReservationNotesDto,
@@ -46,10 +52,20 @@ const staffReservationSelect = {
   },
   accommodationRequirements: {
     select: {
+      id: true,
       accommodationTypeId: true,
       accommodationTypeName: true,
       maxGuestsPerUnit: true,
       quantity: true,
+      unitAssignments: {
+        select: {
+          id: true,
+          accommodationUnit: {
+            select: { id: true, code: true, name: true },
+          },
+        },
+        orderBy: { accommodationUnit: { code: 'asc' as const } },
+      },
     },
     orderBy: { accommodationTypeName: 'asc' as const },
   },
@@ -176,6 +192,18 @@ export class ReservationManagementService {
         data: { status: dto.status },
         select: staffReservationSelect,
       });
+      if (
+        dto.status === ReservationStatus.REJECTED ||
+        dto.status === ReservationStatus.CANCELLED
+      ) {
+        await transaction.reservationUnitAssignment.updateMany({
+          where: {
+            reservationRequirement: { reservationId: id },
+            blocksAvailability: true,
+          },
+          data: { blocksAvailability: false },
+        });
+      }
       await this.audit.record(
         {
           actorUserId: actor.sub,
@@ -228,12 +256,177 @@ export class ReservationManagementService {
     });
   }
 
+  async replaceAssignments(
+    actor: AccessTokenPayload,
+    id: string,
+    dto: ReplaceReservationAssignmentsDto,
+    context: SessionContext,
+  ): Promise<StaffReservationResponseDto> {
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        await this.lockReservation(transaction, id);
+        const before = await transaction.reservation.findUnique({
+          where: { id },
+          select: staffReservationSelect,
+        });
+        if (!before) throw new NotFoundException('Reservation not found');
+        if (
+          before.status !== ReservationStatus.PENDING &&
+          before.status !== ReservationStatus.CONFIRMED
+        ) {
+          throw new BadRequestException(
+            'Units can only be assigned to pending or confirmed reservations',
+          );
+        }
+        if (
+          before.packageType === PackageType.DAY_TOUR &&
+          dto.assignments.length > 0
+        ) {
+          throw new BadRequestException(
+            'Day-tour reservations do not use accommodation units',
+          );
+        }
+
+        const requestedUnits = dto.assignments.flatMap(
+          ({ accommodationTypeId, unitIds }) => {
+            const requirement = before.accommodationRequirements.find(
+              (item) => item.accommodationTypeId === accommodationTypeId,
+            );
+            if (!requirement) {
+              throw new BadRequestException(
+                'Every assignment must match a reservation requirement',
+              );
+            }
+            if (unitIds.length > requirement.quantity) {
+              throw new BadRequestException(
+                `Assigned units exceed the requirement for ${requirement.accommodationTypeName}`,
+              );
+            }
+            return unitIds.map((unitId) => ({ requirement, unitId }));
+          },
+        );
+        const unitIds = requestedUnits.map(({ unitId }) => unitId);
+        const units = await transaction.accommodationUnit.findMany({
+          where: { id: { in: unitIds } },
+          select: {
+            id: true,
+            accommodationTypeId: true,
+            code: true,
+            status: true,
+          },
+        });
+        if (units.length !== unitIds.length) {
+          throw new BadRequestException('Every accommodation unit must exist');
+        }
+        for (const requested of requestedUnits) {
+          const unit = units.find(
+            ({ id: unitId }) => unitId === requested.unitId,
+          );
+          if (!unit || unit.status !== AccommodationUnitStatus.ACTIVE) {
+            throw new BadRequestException(
+              'Every assigned accommodation unit must be active',
+            );
+          }
+          if (
+            unit.accommodationTypeId !==
+            requested.requirement.accommodationTypeId
+          ) {
+            throw new BadRequestException(
+              `Unit ${unit.code} does not match its accommodation requirement`,
+            );
+          }
+        }
+
+        for (const unitId of [...unitIds].sort()) {
+          await this.lockUnit(transaction, unitId);
+        }
+        const overlap = await transaction.reservationUnitAssignment.findFirst({
+          where: {
+            accommodationUnitId: { in: unitIds },
+            blocksAvailability: true,
+            startDate: { lt: before.endDate },
+            endDate: { gt: before.startDate },
+            reservationRequirement: { reservationId: { not: id } },
+          },
+          select: { accommodationUnit: { select: { code: true } } },
+        });
+        if (overlap) {
+          throw new ConflictException(
+            `Unit ${overlap.accommodationUnit.code} is already assigned for overlapping dates`,
+          );
+        }
+
+        const previousUnitIds = before.accommodationRequirements.flatMap(
+          ({ unitAssignments }) =>
+            unitAssignments.map(
+              ({ accommodationUnit }) => accommodationUnit.id,
+            ),
+        );
+        await transaction.reservationUnitAssignment.deleteMany({
+          where: { reservationRequirement: { reservationId: id } },
+        });
+        if (requestedUnits.length > 0) {
+          await transaction.reservationUnitAssignment.createMany({
+            data: requestedUnits.map(({ requirement, unitId }) => ({
+              reservationRequirementId: requirement.id,
+              accommodationUnitId: unitId,
+              startDate: before.startDate,
+              endDate: before.endDate,
+              blocksAvailability: true,
+            })),
+          });
+        }
+        const after = await transaction.reservation.findUnique({
+          where: { id },
+          select: staffReservationSelect,
+        });
+        if (!after) throw new NotFoundException('Reservation not found');
+        await this.audit.record(
+          {
+            actorUserId: actor.sub,
+            action: 'RESERVATION_UNITS_ASSIGNED',
+            targetType: 'RESERVATION',
+            targetId: id,
+            details: {
+              beforeUnitIds: previousUnitIds,
+              afterUnitIds: unitIds,
+            },
+            context,
+          },
+          transaction,
+        );
+        return this.toResponse(after);
+      });
+    } catch (error: unknown) {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'P2004'
+      ) {
+        throw new ConflictException(
+          'An accommodation unit is already assigned for overlapping dates',
+        );
+      }
+      throw error;
+    }
+  }
+
   private async lockReservation(
     transaction: Prisma.TransactionClient,
     id: string,
   ): Promise<void> {
     await transaction.$queryRaw(
       Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation:${id}`}, 0))`,
+    );
+  }
+
+  private async lockUnit(
+    transaction: Prisma.TransactionClient,
+    unitId: string,
+  ): Promise<void> {
+    await transaction.$queryRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-unit:${unitId}`}, 0))`,
     );
   }
 
@@ -268,6 +461,16 @@ export class ReservationManagementService {
       },
       specialRequests: record.specialRequests,
       internalNotes: record.internalNotes,
+      unitAssignments: record.accommodationRequirements.flatMap((requirement) =>
+        requirement.unitAssignments.map(({ id, accommodationUnit }) => ({
+          id,
+          accommodationType: {
+            id: requirement.accommodationTypeId,
+            name: requirement.accommodationTypeName,
+          },
+          unit: accommodationUnit,
+        })),
+      ),
       pricing: {
         chargedEntranceGuestCount: record.chargedEntranceGuestCount,
         packageSubtotal: record.packageSubtotal.toFixed(2),

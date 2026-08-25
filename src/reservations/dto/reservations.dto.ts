@@ -188,9 +188,50 @@ export class UpdateReservationNotesDto extends createZodDto(
   z.object({ internalNotes: z.string().trim().max(2000).nullable() }),
 ) {}
 
+export class ReplaceReservationAssignmentsDto extends createZodDto(
+  z
+    .object({
+      assignments: z
+        .array(
+          z.object({
+            accommodationTypeId: id,
+            unitIds: z.array(id).max(100),
+          }),
+        )
+        .max(100),
+    })
+    .superRefine(({ assignments }, context) => {
+      const typeIds = assignments.map(
+        ({ accommodationTypeId }) => accommodationTypeId,
+      );
+      if (new Set(typeIds).size !== typeIds.length) {
+        context.addIssue({
+          code: 'custom',
+          path: ['assignments'],
+          message: 'Each accommodation type may appear only once',
+        });
+      }
+      const unitIds = assignments.flatMap(({ unitIds }) => unitIds);
+      if (new Set(unitIds).size !== unitIds.length) {
+        context.addIssue({
+          code: 'custom',
+          path: ['assignments'],
+          message: 'Each physical unit may be assigned only once',
+        });
+      }
+    }),
+) {}
+
 const staffReservationResponse = publicReservationResponse.extend({
   id,
   internalNotes: z.string().nullable(),
+  unitAssignments: z.array(
+    z.object({
+      id,
+      accommodationType: z.object({ id, name: z.string() }),
+      unit: z.object({ id, code: z.string(), name: z.string() }),
+    }),
+  ),
   updatedAt: z.iso.datetime(),
 });
 

@@ -56,6 +56,7 @@ export const STAFF_RESERVATION_EXAMPLE = {
   id: 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80',
   ...PUBLIC_RESERVATION_EXAMPLE,
   internalNotes: 'Guest will arrive around 9 AM.',
+  unitAssignments: [],
   updatedAt: '2026-08-25T08:15:00.000Z',
 };
 

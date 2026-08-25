@@ -79,6 +79,10 @@ export const permissions = [
     key: 'reservations:update',
     description: 'Update reservation statuses and internal notes',
   },
+  {
+    key: 'reservations:assign',
+    description: 'Assign physical accommodation units to reservations',
+  },
 ] as const;
 
 export const roles = [
@@ -110,6 +114,7 @@ export const roles = [
       'equipment:update',
       'reservations:read',
       'reservations:update',
+      'reservations:assign',
     ],
   },
   {
@@ -128,6 +133,7 @@ export const roles = [
       'equipment:update',
       'reservations:read',
       'reservations:update',
+      'reservations:assign',
     ],
   },
   {
@@ -140,6 +146,7 @@ export const roles = [
       'equipment:read',
       'reservations:read',
       'reservations:update',
+      'reservations:assign',
     ],
   },
 ] as const;

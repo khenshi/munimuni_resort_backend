@@ -55,6 +55,13 @@ describe('ReservationManagementService', () => {
       findUnique: jest.fn(),
       update: jest.fn(),
     },
+    accommodationUnit: { findMany: jest.fn() },
+    reservationUnitAssignment: {
+      findFirst: jest.fn(),
+      deleteMany: jest.fn(),
+      createMany: jest.fn(),
+      updateMany: jest.fn(),
+    },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
   };
@@ -166,5 +173,95 @@ describe('ReservationManagementService', () => {
       }),
       database,
     );
+  });
+
+  it('replaces physical units that match an overnight requirement', async () => {
+    const requirementId = '2a760a4f-cff0-4e12-8f3f-20398889ded4';
+    const accommodationTypeId = 'ce56cc18-9272-490c-900a-c459db55fef5';
+    const unitId = '7df3616b-17ce-453b-8754-405011f62f5e';
+    const before = {
+      ...reservationRecord('CONFIRMED'),
+      packageType: 'OVERNIGHT',
+      pricingMode: 'FIXED',
+      accommodationRequirements: [
+        {
+          id: requirementId,
+          accommodationTypeId,
+          accommodationTypeName: 'Deluxe Room',
+          maxGuestsPerUnit: 4,
+          quantity: 2,
+          unitAssignments: [],
+        },
+      ],
+    };
+    const after = {
+      ...before,
+      accommodationRequirements: [
+        {
+          ...before.accommodationRequirements[0],
+          unitAssignments: [
+            {
+              id: 'c3babeb3-d581-471a-8700-34769df0f4ee',
+              accommodationUnit: {
+                id: unitId,
+                code: 'ROOM-01',
+                name: 'Deluxe Room 1',
+              },
+            },
+          ],
+        },
+      ],
+    };
+    database.reservation.findUnique
+      .mockResolvedValueOnce(before)
+      .mockResolvedValueOnce(after);
+    database.accommodationUnit.findMany.mockResolvedValue([
+      {
+        id: unitId,
+        accommodationTypeId,
+        code: 'ROOM-01',
+        status: 'ACTIVE',
+      },
+    ]);
+    database.reservationUnitAssignment.findFirst.mockResolvedValue(null);
+    database.reservationUnitAssignment.deleteMany.mockResolvedValue({
+      count: 0,
+    });
+    database.reservationUnitAssignment.createMany.mockResolvedValue({
+      count: 1,
+    });
+
+    const result = await service.replaceAssignments(
+      actor,
+      before.id,
+      { assignments: [{ accommodationTypeId, unitIds: [unitId] }] },
+      context,
+    );
+
+    expect(result.unitAssignments).toEqual([
+      {
+        id: 'c3babeb3-d581-471a-8700-34769df0f4ee',
+        accommodationType: {
+          id: accommodationTypeId,
+          name: 'Deluxe Room',
+        },
+        unit: {
+          id: unitId,
+          code: 'ROOM-01',
+          name: 'Deluxe Room 1',
+        },
+      },
+    ]);
+    expect(database.reservationUnitAssignment.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          reservationRequirementId: requirementId,
+          accommodationUnitId: unitId,
+          startDate: before.startDate,
+          endDate: before.endDate,
+          blocksAvailability: true,
+        },
+      ],
+    });
   });
 });

@@ -1,6 +1,7 @@
 import {
   CreatePublicReservationDto,
   LookupPublicReservationDto,
+  ReplaceReservationAssignmentsDto,
 } from './reservations.dto';
 
 describe('Reservation DTOs', () => {
@@ -49,5 +50,24 @@ describe('Reservation DTOs', () => {
       bookingReference: 'MUNI-ABCD1234EF567890',
       email: 'maria@example.com',
     });
+  });
+
+  it('rejects assigning the same physical unit more than once', () => {
+    const unitId = '7df3616b-17ce-453b-8754-405011f62f5e';
+
+    expect(() =>
+      ReplaceReservationAssignmentsDto.schema.parse({
+        assignments: [
+          {
+            accommodationTypeId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+            unitIds: [unitId],
+          },
+          {
+            accommodationTypeId: 'eef037f1-6a45-456d-9df3-7c097f7304ad',
+            unitIds: [unitId],
+          },
+        ],
+      }),
+    ).toThrow('Each physical unit may be assigned only once');
   });
 });

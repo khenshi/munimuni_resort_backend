@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Param,
   Patch,
+  Put,
   Query,
   Req,
 } from '@nestjs/common';
@@ -17,6 +18,7 @@ import {
 } from '../auth/decorators/auth.decorators';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import {
+  ApiConflictError,
   ApiNotFoundError,
   ApiProtectedErrors,
   ApiValidationError,
@@ -24,6 +26,7 @@ import {
 import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
 import {
   ListReservationsQueryDto,
+  ReplaceReservationAssignmentsDto,
   ReservationIdParamsDto,
   StaffReservationListResponseDto,
   StaffReservationResponseDto,
@@ -109,6 +112,28 @@ export class ReservationManagementController {
     @Req() request: Request,
   ): Promise<StaffReservationResponseDto> {
     return this.reservations.updateNotes(
+      actor,
+      params.id,
+      dto,
+      this.context(request),
+    );
+  }
+
+  @Put(':id/assignments')
+  @RequirePermissions('reservations:assign')
+  @ApiOperation({ summary: 'Replace assigned physical accommodation units' })
+  @ApiValidationError()
+  @ApiNotFoundError('Reservation not found')
+  @ApiConflictError('An accommodation unit has an overlapping assignment')
+  @ApiSuccessExample(StaffReservationResponseDto, STAFF_RESERVATION_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: StaffReservationResponseDto })
+  replaceAssignments(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: ReservationIdParamsDto,
+    @Body() dto: ReplaceReservationAssignmentsDto,
+    @Req() request: Request,
+  ): Promise<StaffReservationResponseDto> {
+    return this.reservations.replaceAssignments(
       actor,
       params.id,
       dto,

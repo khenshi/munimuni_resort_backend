@@ -48,6 +48,7 @@ All paths below are relative to the configured base URL, which normally ends in
 | `equipment:update`      | Edit profiles, assets, statuses, and stock   |
 | `reservations:read`     | View reservation lists and details           |
 | `reservations:update`   | Change statuses and staff-only notes         |
+| `reservations:assign`   | Assign physical units to overnight bookings  |
 
 Do not hardcode permissions by role. Superadmins can change role-permission
 assignments through the backend.
@@ -448,12 +449,13 @@ lookup are rate-limited to 10 requests per minute per client.
 
 ## Staff reservation integration
 
-| Method  | Route                      | Permission            | Purpose             |
-| ------- | -------------------------- | --------------------- | ------------------- |
-| `GET`   | `/reservations`            | `reservations:read`   | Search and list     |
-| `GET`   | `/reservations/:id`        | `reservations:read`   | View full details   |
-| `PATCH` | `/reservations/:id/status` | `reservations:update` | Change status       |
-| `PATCH` | `/reservations/:id/notes`  | `reservations:update` | Replace staff notes |
+| Method  | Route                           | Permission            | Purpose                |
+| ------- | ------------------------------- | --------------------- | ---------------------- |
+| `GET`   | `/reservations`                 | `reservations:read`   | Search and list        |
+| `GET`   | `/reservations/:id`             | `reservations:read`   | View full details      |
+| `PATCH` | `/reservations/:id/status`      | `reservations:update` | Change status          |
+| `PATCH` | `/reservations/:id/notes`       | `reservations:update` | Replace staff notes    |
+| `PUT`   | `/reservations/:id/assignments` | `reservations:assign` | Replace assigned units |
 
 The list accepts `search`, `status`, `type`, `from`, `to`, `page`, and `limit`.
 Search covers the booking reference, package, contact name, email, and phone.
@@ -480,3 +482,30 @@ Default role definitions give reservation read/update access to Admin, Manager,
 and Front Desk. Existing customized role assignments are preserved by seeding,
 so a Superadmin may need to grant the new permissions from the role-permission
 screen.
+
+### Physical unit assignment
+
+The assignment route accepts the complete desired assignment set. Sending the
+same set again is safe, and an empty array clears all assignments.
+
+```json
+{
+  "assignments": [
+    {
+      "accommodationTypeId": "ce56cc18-9272-490c-900a-c459db55fef5",
+      "unitIds": ["7df3616b-17ce-453b-8754-405011f62f5e"]
+    }
+  ]
+}
+```
+
+Partial assignment is allowed, so staff can assign remaining units later. The
+backend rejects inactive units, units of the wrong accommodation type, counts
+above the package requirement, and date overlaps. Day-tour reservations cannot
+receive physical-unit assignments. Only `PENDING` and `CONFIRMED` reservations
+can be assigned.
+
+Staff reservation responses expose a flattened `unitAssignments` array with
+the assignment ID, accommodation type, and physical unit details. A database
+exclusion constraint remains the final protection against overlapping use of
+the same unit.

@@ -5,7 +5,8 @@
 In progress. Package rules and reservation persistence are deployed. Public
 availability, concurrency-safe creation, price snapshots, and reference-plus-
 email lookup are implemented. Staff listing, controlled status transitions, and
-internal notes are implemented. Physical unit assignment is next.
+internal notes are implemented. Physical unit assignment is implemented and
+awaiting migration deployment.
 
 ## Goal
 
@@ -145,6 +146,9 @@ may be used only for display-only historical details when appropriate.
 - Inactive or maintenance units cannot receive new assignments.
 - Cancellation releases consumed availability.
 - Reservation creation and availability protection must be concurrency-safe.
+- Unit assignments copy the reservation dates and use a PostgreSQL exclusion
+  constraint as the final overlap guarantee.
+- Assignment updates replace the complete desired set and may be partial.
 
 ## Security and privacy
 
