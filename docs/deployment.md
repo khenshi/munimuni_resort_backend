@@ -77,9 +77,15 @@ Use `.env.production.example` as the checklist, not as a file to upload.
 - `DIRECT_URL`: Neon direct connection URL used by Prisma migration commands
 - `JWT_ACCESS_SECRET`: unique random value of at least 32 characters
 - `JWT_REFRESH_SECRET`: a different unique random value
+- `CLOUDINARY_CLOUD_NAME`: production Cloudinary cloud name
+- `CLOUDINARY_API_KEY`: production Cloudinary API key
+- `CLOUDINARY_API_SECRET`: production Cloudinary API secret; server-only
 
 Render can generate the JWT secrets from the Blueprint. Do not replace both
-with the same value.
+with the same value. Configure all three Cloudinary values directly in Render
+and never expose the API secret to either frontend. Development and production
+use separate credentials and environment-prefixed folders so their assets
+cannot overwrite one another.
 
 ### Frontend origin and refresh cookie
 

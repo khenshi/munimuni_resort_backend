@@ -18,6 +18,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { RolesModule } from './roles/roles.module';
 import { ReservationsModule } from './reservations/reservations.module';
 import { UsersModule } from './users/users.module';
+import { MediaModule } from './media/media.module';
 
 @Module({
   imports: [
@@ -65,6 +66,7 @@ import { UsersModule } from './users/users.module';
       }),
     }),
     PrismaModule,
+    MediaModule,
     AccommodationsModule,
     EquipmentModule,
     AuditModule,

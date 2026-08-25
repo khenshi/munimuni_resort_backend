@@ -10,6 +10,9 @@ const environment = validateEnvironment({
   JWT_REFRESH_SECRET: 'test-refresh-secret-with-at-least-32-characters',
   JWT_ACCESS_TTL_SECONDS: '900',
   JWT_REFRESH_TTL_SECONDS: '604800',
+  CLOUDINARY_CLOUD_NAME: 'test-cloud',
+  CLOUDINARY_API_KEY: 'test-api-key',
+  CLOUDINARY_API_SECRET: 'test-api-secret',
 });
 
 describe('TokenService', () => {
