@@ -1,0 +1,170 @@
+import { BadRequestException } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service';
+import { Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { ReservationManagementService } from './reservation-management.service';
+
+const actor = {
+  sub: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+  sid: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+  type: 'access' as const,
+  role: 'MANAGER',
+  permissions: ['reservations:read', 'reservations:update'],
+  mustChangePassword: false,
+};
+const context = { ipAddress: '127.0.0.1', userAgent: 'test' };
+
+const reservationRecord = (
+  status: string,
+  internalNotes: string | null = null,
+) => ({
+  id: 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80',
+  bookingReference: 'MUNI-A1B2C3D4E5F60708',
+  status,
+  packageId: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+  packageName: 'Basic Day Tour',
+  packageType: 'DAY_TOUR',
+  pricingMode: 'PER_PERSON',
+  startDate: new Date('2026-09-05T00:00:00.000Z'),
+  endDate: new Date('2026-09-06T00:00:00.000Z'),
+  guestCount: 4,
+  contactFirstName: 'Maria',
+  contactLastName: 'Santos',
+  contactEmail: 'maria@example.com',
+  contactPhone: '+63 917 123 4567',
+  specialRequests: null,
+  internalNotes,
+  packageBasePrice: null,
+  entrancePricePerGuest: new Prisma.Decimal('300.00'),
+  includedGuests: null,
+  chargedEntranceGuestCount: 4,
+  packageSubtotal: new Prisma.Decimal('0.00'),
+  entranceSubtotal: new Prisma.Decimal('1200.00'),
+  totalAmount: new Prisma.Decimal('1200.00'),
+  inclusions: [],
+  accommodationRequirements: [],
+  createdAt: new Date('2026-08-25T08:00:00.000Z'),
+  updatedAt: new Date('2026-08-25T08:15:00.000Z'),
+});
+
+describe('ReservationManagementService', () => {
+  const database = {
+    reservation: {
+      findMany: jest.fn(),
+      count: jest.fn(),
+      findUnique: jest.fn(),
+      update: jest.fn(),
+    },
+    $queryRaw: jest.fn(),
+    $transaction: jest.fn(),
+  };
+  const audit = { record: jest.fn() };
+  const service = new ReservationManagementService(
+    database as unknown as PrismaService,
+    audit as unknown as AuditService,
+  );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    database.$transaction.mockImplementation((operation: unknown) => {
+      if (typeof operation === 'function') {
+        return Promise.resolve(
+          (operation as (transaction: typeof database) => unknown)(database),
+        );
+      }
+      return Promise.all(operation as Promise<unknown>[]);
+    });
+  });
+
+  it('lists reservations with filters and pagination', async () => {
+    database.reservation.findMany.mockResolvedValue([
+      reservationRecord('PENDING'),
+    ]);
+    database.reservation.count.mockResolvedValue(1);
+
+    const result = await service.findAll({
+      status: 'PENDING',
+      type: 'DAY_TOUR',
+      from: '2026-09-01',
+      to: '2026-09-30',
+      page: 1,
+      limit: 20,
+    });
+
+    expect(result.pagination).toEqual({
+      page: 1,
+      limit: 20,
+      total: 1,
+      totalPages: 1,
+    });
+    expect(result.data[0]).toEqual(
+      expect.objectContaining({ id: reservationRecord('PENDING').id }),
+    );
+  });
+
+  it('confirms a pending reservation and audits the transition', async () => {
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord('PENDING'),
+    );
+    database.reservation.update.mockResolvedValue(
+      reservationRecord('CONFIRMED'),
+    );
+
+    const result = await service.updateStatus(
+      actor,
+      reservationRecord('PENDING').id,
+      { status: 'CONFIRMED' },
+      context,
+    );
+
+    expect(result.status).toBe('CONFIRMED');
+    expect(database.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'RESERVATION_STATUS_UPDATED',
+        details: { before: 'PENDING', after: 'CONFIRMED' },
+      }),
+      database,
+    );
+  });
+
+  it('does not reopen a rejected reservation', async () => {
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord('REJECTED'),
+    );
+
+    await expect(
+      service.updateStatus(
+        actor,
+        reservationRecord('REJECTED').id,
+        { status: 'CONFIRMED' },
+        context,
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(database.reservation.update).not.toHaveBeenCalled();
+  });
+
+  it('audits a notes update without copying note contents', async () => {
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord('PENDING'),
+    );
+    database.reservation.update.mockResolvedValue(
+      reservationRecord('PENDING', 'Call before arrival.'),
+    );
+
+    await service.updateNotes(
+      actor,
+      reservationRecord('PENDING').id,
+      { internalNotes: 'Call before arrival.' },
+      context,
+    );
+
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'RESERVATION_NOTES_UPDATED',
+        details: { changed: true, cleared: false },
+      }),
+      database,
+    );
+  });
+});

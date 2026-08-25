@@ -1,0 +1,126 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpStatus,
+  Param,
+  Patch,
+  Query,
+  Req,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { ZodResponse } from 'nestjs-zod';
+import {
+  CurrentUser,
+  RequirePermissions,
+} from '../auth/decorators/auth.decorators';
+import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
+import {
+  ApiNotFoundError,
+  ApiProtectedErrors,
+  ApiValidationError,
+} from '../common/http/swagger-error.decorators';
+import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
+import {
+  ListReservationsQueryDto,
+  ReservationIdParamsDto,
+  StaffReservationListResponseDto,
+  StaffReservationResponseDto,
+  UpdateReservationNotesDto,
+  UpdateReservationStatusDto,
+} from './dto/reservations.dto';
+import { ReservationManagementService } from './reservation-management.service';
+import {
+  STAFF_RESERVATION_EXAMPLE,
+  STAFF_RESERVATION_LIST_EXAMPLE,
+} from './reservations.examples';
+
+@ApiTags('Reservations')
+@ApiBearerAuth()
+@ApiProtectedErrors()
+@Controller('reservations')
+export class ReservationManagementController {
+  constructor(private readonly reservations: ReservationManagementService) {}
+
+  @Get()
+  @RequirePermissions('reservations:read')
+  @ApiOperation({ summary: 'List and filter reservations for staff' })
+  @ApiValidationError()
+  @ApiSuccessExample(
+    StaffReservationListResponseDto,
+    STAFF_RESERVATION_LIST_EXAMPLE,
+  )
+  @ZodResponse({
+    status: HttpStatus.OK,
+    type: StaffReservationListResponseDto,
+  })
+  findAll(
+    @Query() query: ListReservationsQueryDto,
+  ): Promise<StaffReservationListResponseDto> {
+    return this.reservations.findAll(query);
+  }
+
+  @Get(':id')
+  @RequirePermissions('reservations:read')
+  @ApiOperation({ summary: 'View reservation details for staff' })
+  @ApiValidationError()
+  @ApiNotFoundError('Reservation not found')
+  @ApiSuccessExample(StaffReservationResponseDto, STAFF_RESERVATION_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: StaffReservationResponseDto })
+  findOne(
+    @Param() params: ReservationIdParamsDto,
+  ): Promise<StaffReservationResponseDto> {
+    return this.reservations.findOne(params.id);
+  }
+
+  @Patch(':id/status')
+  @RequirePermissions('reservations:update')
+  @ApiOperation({ summary: 'Apply an allowed reservation status transition' })
+  @ApiValidationError()
+  @ApiNotFoundError('Reservation not found')
+  @ApiSuccessExample(StaffReservationResponseDto, STAFF_RESERVATION_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: StaffReservationResponseDto })
+  updateStatus(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: ReservationIdParamsDto,
+    @Body() dto: UpdateReservationStatusDto,
+    @Req() request: Request,
+  ): Promise<StaffReservationResponseDto> {
+    return this.reservations.updateStatus(
+      actor,
+      params.id,
+      dto,
+      this.context(request),
+    );
+  }
+
+  @Patch(':id/notes')
+  @RequirePermissions('reservations:update')
+  @ApiOperation({ summary: 'Replace staff-only reservation notes' })
+  @ApiValidationError()
+  @ApiNotFoundError('Reservation not found')
+  @ApiSuccessExample(StaffReservationResponseDto, STAFF_RESERVATION_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: StaffReservationResponseDto })
+  updateNotes(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: ReservationIdParamsDto,
+    @Body() dto: UpdateReservationNotesDto,
+    @Req() request: Request,
+  ): Promise<StaffReservationResponseDto> {
+    return this.reservations.updateNotes(
+      actor,
+      params.id,
+      dto,
+      this.context(request),
+    );
+  }
+
+  private context(request: Request): SessionContext {
+    const userAgent = request.headers['user-agent'];
+    return {
+      ipAddress: request.ip,
+      userAgent: typeof userAgent === 'string' ? userAgent : undefined,
+    };
+  }
+}

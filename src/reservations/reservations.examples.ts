@@ -51,3 +51,15 @@ export const PUBLIC_RESERVATION_EXAMPLE = {
   },
   createdAt: '2026-08-25T08:00:00.000Z',
 };
+
+export const STAFF_RESERVATION_EXAMPLE = {
+  id: 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80',
+  ...PUBLIC_RESERVATION_EXAMPLE,
+  internalNotes: 'Guest will arrive around 9 AM.',
+  updatedAt: '2026-08-25T08:15:00.000Z',
+};
+
+export const STAFF_RESERVATION_LIST_EXAMPLE = {
+  data: [STAFF_RESERVATION_EXAMPLE],
+  pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+};

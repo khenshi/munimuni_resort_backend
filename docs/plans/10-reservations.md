@@ -4,7 +4,8 @@
 
 In progress. Package rules and reservation persistence are deployed. Public
 availability, concurrency-safe creation, price snapshots, and reference-plus-
-email lookup are implemented. Staff management is next.
+email lookup are implemented. Staff listing, controlled status transitions, and
+internal notes are implemented. Physical unit assignment is next.
 
 ## Goal
 

@@ -46,6 +46,8 @@ All paths below are relative to the configured base URL, which normally ends in
 | `equipment:read`        | View equipment profiles and inventory        |
 | `equipment:create`      | Create categories, types, and assets         |
 | `equipment:update`      | Edit profiles, assets, statuses, and stock   |
+| `reservations:read`     | View reservation lists and details           |
+| `reservations:update`   | Change statuses and staff-only notes         |
 
 Do not hardcode permissions by role. Superadmins can change role-permission
 assignments through the backend.
@@ -443,3 +445,38 @@ Both values must match. The route deliberately uses `POST` so the email address
 does not appear in URLs and ordinary access logs. Treat `404` as a generic
 not-found result without revealing which value was incorrect. Creation and
 lookup are rate-limited to 10 requests per minute per client.
+
+## Staff reservation integration
+
+| Method  | Route                      | Permission            | Purpose             |
+| ------- | -------------------------- | --------------------- | ------------------- |
+| `GET`   | `/reservations`            | `reservations:read`   | Search and list     |
+| `GET`   | `/reservations/:id`        | `reservations:read`   | View full details   |
+| `PATCH` | `/reservations/:id/status` | `reservations:update` | Change status       |
+| `PATCH` | `/reservations/:id/notes`  | `reservations:update` | Replace staff notes |
+
+The list accepts `search`, `status`, `type`, `from`, `to`, `page`, and `limit`.
+Search covers the booking reference, package, contact name, email, and phone.
+The date range filters reservation start dates and is inclusive.
+
+Allowed status transitions are:
+
+```text
+PENDING   -> CONFIRMED | REJECTED | CANCELLED
+CONFIRMED -> CANCELLED
+REJECTED  -> terminal
+CANCELLED -> terminal
+```
+
+Sending the current status again is safe and returns the unchanged reservation.
+Use `internalNotes` only on staff screens; it is intentionally excluded from
+public creation and lookup responses. Clear notes by sending:
+
+```json
+{ "internalNotes": null }
+```
+
+Default role definitions give reservation read/update access to Admin, Manager,
+and Front Desk. Existing customized role assignments are preserved by seeding,
+so a Superadmin may need to grant the new permissions from the role-permission
+screen.

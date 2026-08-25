@@ -160,3 +160,52 @@ export class PackageAvailabilityResponseDto extends createZodDto(
     ),
   }),
 ) {}
+
+export class ReservationIdParamsDto extends createZodDto(z.object({ id })) {}
+
+export class ListReservationsQueryDto extends createZodDto(
+  z
+    .object({
+      search: z.string().trim().min(1).max(150).optional(),
+      status: reservationStatus.optional(),
+      type: packageType.optional(),
+      from: date.optional(),
+      to: date.optional(),
+      page: z.coerce.number().int().positive().default(1),
+      limit: z.coerce.number().int().min(1).max(100).default(20),
+    })
+    .refine(({ from, to }) => !from || !to || from <= to, {
+      path: ['to'],
+      message: '`to` must be after or equal to `from`',
+    }),
+) {}
+
+export class UpdateReservationStatusDto extends createZodDto(
+  z.object({ status: reservationStatus }),
+) {}
+
+export class UpdateReservationNotesDto extends createZodDto(
+  z.object({ internalNotes: z.string().trim().max(2000).nullable() }),
+) {}
+
+const staffReservationResponse = publicReservationResponse.extend({
+  id,
+  internalNotes: z.string().nullable(),
+  updatedAt: z.iso.datetime(),
+});
+
+export class StaffReservationResponseDto extends createZodDto(
+  staffReservationResponse,
+) {}
+
+export class StaffReservationListResponseDto extends createZodDto(
+  z.object({
+    data: z.array(staffReservationResponse),
+    pagination: z.object({
+      page: z.number().int().positive(),
+      limit: z.number().int().positive(),
+      total: z.number().int().nonnegative(),
+      totalPages: z.number().int().nonnegative(),
+    }),
+  }),
+) {}
