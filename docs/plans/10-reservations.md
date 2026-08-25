@@ -2,7 +2,8 @@
 
 ## Status
 
-Planned — depends on Milestones 7 and 8.
+In progress. Package-rule adjustment is complete; reservation persistence and
+public API contracts are prepared for migration.
 
 ## Goal
 
@@ -109,6 +110,24 @@ Reservation
 The exact snapshot representation will be selected during planning. Structured
 columns should be used for fields needed in availability and reporting; JSON
 may be used only for display-only historical details when appropriate.
+
+## Persistence decisions
+
+- `startDate` is inclusive and `endDate` is exclusive. A day tour occupies one
+  date, so its stored end date will be the following day. This makes every
+  overlap query use the same rule.
+- The booking contact is stored directly on `Reservation`; a separate customer
+  or guest-account table is unnecessary for one contact per booking.
+- Package name, type, pricing mode, applied prices, included-guest count,
+  inclusions, and accommodation requirements are snapshotted at creation.
+- Inclusion and accommodation snapshots use child tables because they are
+  ordered/queryable data. Display-only JSON is not needed.
+- Monetary snapshots use `Decimal(12,2)` and API responses expose them as
+  strings.
+- `internalNotes` is stored separately and is intentionally absent from the
+  public response contract.
+- Physical unit assignments are deliberately not included in this persistence
+  part; they will receive their own constraints in the assignment part.
 
 ## Important rules
 
