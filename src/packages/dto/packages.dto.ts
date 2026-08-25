@@ -32,9 +32,11 @@ const packageFields = z.object({
   description: nullableText(3000),
   type: packageType,
   pricingMode,
-  basePrice: money,
+  basePrice: money.nullable().optional(),
+  weekdayPricePerGuest: money.nullable().optional(),
+  weekendPricePerGuest: money.nullable().optional(),
   includedGuests: z.number().int().min(1).max(1000).nullable().optional(),
-  maxGuests: z.number().int().min(1).max(1000),
+  maxGuests: z.number().int().min(1).max(1000).nullable().optional(),
   status: packageStatus,
   requirements: z.array(requirementInput).max(100),
   inclusions: z.array(z.string().trim().min(1).max(300)).max(100),
@@ -55,6 +57,8 @@ const validatePackageRules = (
     });
   }
   if (
+    data.maxGuests !== null &&
+    data.maxGuests !== undefined &&
     data.includedGuests !== null &&
     data.includedGuests !== undefined &&
     data.includedGuests > data.maxGuests
@@ -66,29 +70,82 @@ const validatePackageRules = (
     });
   }
   if (data.type === 'DAY_TOUR') {
-    if (data.pricingMode !== 'PER_PERSON') {
+    if (data.maxGuests !== null && data.maxGuests !== undefined) {
       context.addIssue({
         code: 'custom',
-        path: ['pricingMode'],
-        message: 'Day-tour packages use per-person pricing',
-      });
-    }
-    if (data.includedGuests !== null && data.includedGuests !== undefined) {
-      context.addIssue({
-        code: 'custom',
-        path: ['includedGuests'],
-        message: 'Per-person day tours do not use included guests',
+        path: ['maxGuests'],
+        message: 'Day-tour packages use the shared daily capacity',
       });
     }
     if (data.requirements.length > 0) {
       context.addIssue({
         code: 'custom',
         path: ['requirements'],
-        message: 'Basic day tours cannot contain accommodation requirements',
+        message: 'Day-tour packages cannot contain accommodation requirements',
       });
+    }
+    if (data.pricingMode === 'PER_PERSON') {
+      if (data.basePrice !== null && data.basePrice !== undefined) {
+        context.addIssue({
+          code: 'custom',
+          path: ['basePrice'],
+          message: 'Basic day tours use weekday and weekend guest prices',
+        });
+      }
+      if (!data.weekdayPricePerGuest) {
+        context.addIssue({
+          code: 'custom',
+          path: ['weekdayPricePerGuest'],
+          message: 'Basic day tours require a weekday guest price',
+        });
+      }
+      if (!data.weekendPricePerGuest) {
+        context.addIssue({
+          code: 'custom',
+          path: ['weekendPricePerGuest'],
+          message: 'Basic day tours require a weekend guest price',
+        });
+      }
+      if (data.includedGuests !== null && data.includedGuests !== undefined) {
+        context.addIssue({
+          code: 'custom',
+          path: ['includedGuests'],
+          message: 'Per-person day tours do not use included guests',
+        });
+      }
+    } else {
+      if (!data.basePrice) {
+        context.addIssue({
+          code: 'custom',
+          path: ['basePrice'],
+          message: 'Fixed day-tour packages require a base price',
+        });
+      }
+      if (data.includedGuests === null || data.includedGuests === undefined) {
+        context.addIssue({
+          code: 'custom',
+          path: ['includedGuests'],
+          message: 'Fixed day-tour packages require a good-for guest count',
+        });
+      }
+      if (data.weekdayPricePerGuest || data.weekendPricePerGuest) {
+        context.addIssue({
+          code: 'custom',
+          path: ['weekdayPricePerGuest'],
+          message:
+            'Fixed packages use the Basic Day Tour price for extra guests',
+        });
+      }
     }
   }
   if (data.type === 'OVERNIGHT') {
+    if (!data.basePrice) {
+      context.addIssue({
+        code: 'custom',
+        path: ['basePrice'],
+        message: 'Overnight packages require a base price',
+      });
+    }
     if (data.pricingMode !== 'FIXED') {
       context.addIssue({
         code: 'custom',
@@ -96,11 +153,25 @@ const validatePackageRules = (
         message: 'Overnight packages use fixed pricing',
       });
     }
-    if (data.includedGuests === null || data.includedGuests === undefined) {
+    if (data.includedGuests !== null && data.includedGuests !== undefined) {
       context.addIssue({
         code: 'custom',
         path: ['includedGuests'],
-        message: 'Overnight packages require an included guest count',
+        message: 'Overnight guests do not pay an entrance fee',
+      });
+    }
+    if (data.maxGuests === null || data.maxGuests === undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['maxGuests'],
+        message: 'Overnight packages require a maximum guest count',
+      });
+    }
+    if (data.weekdayPricePerGuest || data.weekendPricePerGuest) {
+      context.addIssue({
+        code: 'custom',
+        path: ['weekdayPricePerGuest'],
+        message: 'Overnight packages do not charge entrance prices',
       });
     }
     if (data.requirements.length === 0) {
@@ -155,9 +226,11 @@ const packageResponse = z.object({
   description: z.string().nullable(),
   type: packageType,
   pricingMode,
-  basePrice: z.string(),
+  basePrice: z.string().nullable(),
+  weekdayPricePerGuest: z.string().nullable(),
+  weekendPricePerGuest: z.string().nullable(),
   includedGuests: z.number().int().positive().nullable(),
-  maxGuests: z.number().int().positive(),
+  maxGuests: z.number().int().positive().nullable(),
   status: packageStatus,
   requirements: z.array(
     z.object({

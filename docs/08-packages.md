@@ -10,16 +10,31 @@ units or implementing reservations prematurely.
 ### Basic day tour
 
 - Uses `DAY_TOUR` and `PER_PERSON`.
-- `basePrice` is the entrance price for one guest.
+- Uses `weekdayPricePerGuest` from Monday through Friday.
+- Uses `weekendPricePerGuest` on Saturday and Sunday.
+- Does not use `basePrice`; its price is calculated per guest.
 - Has no accommodation requirements.
 - Does not use `includedGuests`.
+- Does not use `maxGuests`; reservations share the resort-wide day-tour limit.
 - May have an empty inclusion list.
+
+### Bundled day-tour package
+
+- Uses `DAY_TOUR` and `FIXED`.
+- `basePrice` covers the number stored in `includedGuests` (the package's
+  "good for" count).
+- Extra guests pay the applicable Basic Day Tour weekday or weekend entrance
+  price when a reservation is priced.
+- Has no separate `maxGuests`; all its guests count toward the shared daily
+  day-tour capacity.
+- Has no accommodation requirements.
 
 ### Overnight package
 
 - Uses `OVERNIGHT` and `FIXED`.
 - `basePrice` is the fixed package price.
-- Requires `includedGuests`, representing the guests whose entrance is included.
+- Does not use `includedGuests`; entrance is free for every overnight guest.
+- Requires `maxGuests` as the package's overnight capacity.
 - Requires one or more accommodation-type quantities.
 - Never references specific physical units.
 
@@ -33,8 +48,9 @@ requires every accommodation type to be active and to have at least the required
 quantity of active physical units. Accommodation inventory cannot be made
 unavailable while an active package depends on it.
 
-The maximum guest count cannot exceed the combined accommodation capacity. The
-same accommodation type cannot appear twice in one package.
+An overnight package's maximum guest count cannot exceed the combined
+accommodation capacity. The same accommodation type cannot appear twice in one
+package.
 
 ## Inclusions
 
@@ -55,10 +71,10 @@ Staff listing supports search, type and status filters, and pagination.
 
 ## Public routes
 
-| Method | Route                           | Purpose                 |
-| ------ | ------------------------------- | ----------------------- |
-| GET    | `/api/v1/public/packages`       | List active packages    |
-| GET    | `/api/v1/public/packages/:slug` | View an active package  |
+| Method | Route                           | Purpose                |
+| ------ | ------------------------------- | ---------------------- |
+| GET    | `/api/v1/public/packages`       | List active packages   |
+| GET    | `/api/v1/public/packages/:slug` | View an active package |
 
 Public responses omit internal lifecycle timestamps/status and physical unit
 identifiers. Listing supports type filtering and pagination.
@@ -83,6 +99,6 @@ superadmin role receives all defined permissions.
 - Reservation creation and package snapshots
 - Date-based availability and physical unit assignment
 - Adult and child guest categories
-- Extra-guest rates
+- Holiday and special-date pricing
 - Seasonal pricing, promotions, and media
 - Add-ons, payments, and deposits

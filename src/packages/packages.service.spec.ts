@@ -57,9 +57,11 @@ describe('PackagesService', () => {
       description: null,
       type: 'DAY_TOUR',
       pricingMode: 'PER_PERSON',
-      basePrice: new Prisma.Decimal('250.00'),
+      basePrice: null,
+      weekdayPricePerGuest: new Prisma.Decimal('250.00'),
+      weekendPricePerGuest: new Prisma.Decimal('300.00'),
       includedGuests: null,
-      maxGuests: 100,
+      maxGuests: null,
       status: 'DRAFT',
       requirements: [],
       inclusions: [],
@@ -74,8 +76,8 @@ describe('PackagesService', () => {
         slug: 'basic-day-tour',
         type: 'DAY_TOUR',
         pricingMode: 'PER_PERSON',
-        basePrice: '250.00',
-        maxGuests: 100,
+        weekdayPricePerGuest: '250.00',
+        weekendPricePerGuest: '300.00',
         status: 'DRAFT',
         requirements: [],
         inclusions: [],
@@ -83,7 +85,9 @@ describe('PackagesService', () => {
       context,
     );
 
-    expect(result.basePrice).toBe('250.00');
+    expect(result.basePrice).toBeNull();
+    expect(result.weekdayPricePerGuest).toBe('250.00');
+    expect(result.weekendPricePerGuest).toBe('300.00');
     expect(database.accommodationType.findMany).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -92,6 +96,53 @@ describe('PackagesService', () => {
       }),
       database,
     );
+  });
+
+  it('creates a fixed day-tour package with a good-for guest count', async () => {
+    database.package.create.mockResolvedValue({
+      id: '1dd95db8-50b9-439d-b42a-78d29ba7412b',
+      name: 'Family Day Tour',
+      slug: 'family-day-tour',
+      shortDescription: null,
+      description: null,
+      type: 'DAY_TOUR',
+      pricingMode: 'FIXED',
+      basePrice: new Prisma.Decimal('2500.00'),
+      weekdayPricePerGuest: null,
+      weekendPricePerGuest: null,
+      includedGuests: 10,
+      maxGuests: null,
+      status: 'DRAFT',
+      requirements: [],
+      inclusions: [],
+      createdAt: new Date('2026-08-25T08:00:00.000Z'),
+      updatedAt: new Date('2026-08-25T08:00:00.000Z'),
+    });
+
+    const result = await service.create(
+      actor,
+      {
+        name: 'Family Day Tour',
+        slug: 'family-day-tour',
+        type: 'DAY_TOUR',
+        pricingMode: 'FIXED',
+        basePrice: '2500.00',
+        includedGuests: 10,
+        status: 'DRAFT',
+        requirements: [],
+        inclusions: [],
+      },
+      context,
+    );
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        basePrice: '2500.00',
+        includedGuests: 10,
+        maxGuests: null,
+      }),
+    );
+    expect(database.accommodationType.findMany).not.toHaveBeenCalled();
   });
 
   it('rejects activation when an accommodation type is unavailable', async () => {
@@ -114,7 +165,6 @@ describe('PackagesService', () => {
           type: 'OVERNIGHT',
           pricingMode: 'FIXED',
           basePrice: '12000.00',
-          includedGuests: 8,
           maxGuests: 8,
           status: 'ACTIVE',
           requirements: [{ accommodationTypeId, quantity: 2 }],
@@ -146,7 +196,6 @@ describe('PackagesService', () => {
           type: 'OVERNIGHT',
           pricingMode: 'FIXED',
           basePrice: '6000.00',
-          includedGuests: 4,
           maxGuests: 5,
           status: 'DRAFT',
           requirements: [{ accommodationTypeId, quantity: 1 }],

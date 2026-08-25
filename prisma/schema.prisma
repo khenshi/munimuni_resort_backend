@@ -221,21 +221,23 @@ model AccommodationTypeAmenity {
 }
 
 model Package {
-  id               String                            @id @default(uuid()) @db.Uuid
-  name             String                            @unique @db.VarChar(150)
-  slug             String                            @unique @db.VarChar(160)
-  shortDescription String?                           @map("short_description") @db.VarChar(300)
-  description      String?                           @db.VarChar(3000)
-  type             PackageType
-  pricingMode      PackagePricingMode                @map("pricing_mode")
-  basePrice        Decimal                           @map("base_price") @db.Decimal(12, 2)
-  includedGuests   Int?                              @map("included_guests")
-  maxGuests        Int                               @map("max_guests")
-  status           PackageStatus                     @default(DRAFT)
-  requirements     PackageAccommodationRequirement[]
-  inclusions       PackageInclusion[]
-  createdAt        DateTime                          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime                          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                   String                            @id @default(uuid()) @db.Uuid
+  name                 String                            @unique @db.VarChar(150)
+  slug                 String                            @unique @db.VarChar(160)
+  shortDescription     String?                           @map("short_description") @db.VarChar(300)
+  description          String?                           @db.VarChar(3000)
+  type                 PackageType
+  pricingMode          PackagePricingMode                @map("pricing_mode")
+  basePrice            Decimal?                          @map("base_price") @db.Decimal(12, 2)
+  weekdayPricePerGuest Decimal?                          @map("weekday_price_per_guest") @db.Decimal(12, 2)
+  weekendPricePerGuest Decimal?                          @map("weekend_price_per_guest") @db.Decimal(12, 2)
+  includedGuests       Int?                              @map("included_guests")
+  maxGuests            Int?                              @map("max_guests")
+  status               PackageStatus                     @default(DRAFT)
+  requirements         PackageAccommodationRequirement[]
+  inclusions           PackageInclusion[]
+  createdAt            DateTime                          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([status])
   @@index([type, status])

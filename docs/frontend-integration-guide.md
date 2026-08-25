@@ -43,8 +43,8 @@ All paths below are relative to the configured base URL, which normally ends in
 | `packages:create`       | Create packages                              |
 | `packages:update`       | Edit package details, composition, lifecycle |
 | `equipment:read`        | View equipment profiles and inventory        |
-| `equipment:create`      | Create categories, types, and assets          |
-| `equipment:update`      | Edit profiles, assets, statuses, and stock    |
+| `equipment:create`      | Create categories, types, and assets         |
+| `equipment:update`      | Edit profiles, assets, statuses, and stock   |
 
 Do not hardcode permissions by role. Superadmins can change role-permission
 assignments through the backend.
@@ -79,9 +79,11 @@ interface PublicPackage {
   description: string | null;
   type: 'DAY_TOUR' | 'OVERNIGHT';
   pricingMode: 'PER_PERSON' | 'FIXED';
-  basePrice: string;
+  basePrice: string | null;
+  weekdayPricePerGuest: string | null;
+  weekendPricePerGuest: string | null;
   includedGuests: number | null;
-  maxGuests: number;
+  maxGuests: number | null;
   requirements: Array<{
     accommodationType: {
       id: string;
@@ -96,16 +98,17 @@ interface PublicPackage {
 
 Display price according to `pricingMode`:
 
-- `PER_PERSON`: show a label such as `₱250.00 per person`.
+- `PER_PERSON`: show both weekday and weekend per-person prices.
 - `FIXED`: show a label such as `₱12,500.00 per package`.
 
-Treat `basePrice` as a decimal string. Do not convert it to a floating-point
-number for financial calculations. A display-only formatter may convert it
+Treat all price fields as decimal strings. Do not use JavaScript floating-point
+numbers for financial calculations. A display-only formatter may convert them
 carefully or use a decimal/currency library.
 
-For a day tour, `requirements` is empty and `includedGuests` is `null`. For an
-overnight package, `includedGuests` is the number of guests whose entrance is
-covered by the fixed package price.
+For a Basic Day Tour, `basePrice`, `includedGuests`, and `maxGuests` are null.
+For a fixed day-tour package, `includedGuests` is its "good for" count and
+`maxGuests` is null. For an overnight package, `includedGuests` is null because
+entrance is free for every guest; `maxGuests` is its accommodation capacity.
 
 Public package responses intentionally exclude package status, timestamps, and
 physical unit identifiers. They describe the offer but do not promise
@@ -164,15 +167,35 @@ parameters. Package statuses are `DRAFT`, `ACTIVE`, and `INACTIVE`.
   "slug": "basic-day-tour",
   "type": "DAY_TOUR",
   "pricingMode": "PER_PERSON",
-  "basePrice": "250.00",
-  "maxGuests": 100,
+  "weekdayPricePerGuest": "250.00",
+  "weekendPricePerGuest": "300.00",
   "status": "DRAFT",
   "requirements": [],
   "inclusions": []
 }
 ```
 
-Do not send `includedGuests` for a basic day tour.
+Do not send `basePrice`, `includedGuests`, or `maxGuests` for a Basic Day Tour.
+
+### Bundled day-tour request
+
+```json
+{
+  "name": "Family Day Tour Package",
+  "slug": "family-day-tour-package",
+  "type": "DAY_TOUR",
+  "pricingMode": "FIXED",
+  "basePrice": "2500.00",
+  "includedGuests": 10,
+  "status": "DRAFT",
+  "requirements": [],
+  "inclusions": ["Swimming pool access", "Use of one grill"]
+}
+```
+
+`includedGuests` is the package's "good for" count. Do not send weekday or
+weekend prices: reservation pricing will use the active Basic Day Tour price
+for guests beyond that count.
 
 ### Overnight-package request
 
@@ -183,7 +206,6 @@ Do not send `includedGuests` for a basic day tour.
   "type": "OVERNIGHT",
   "pricingMode": "FIXED",
   "basePrice": "12500.00",
-  "includedGuests": 8,
   "maxGuests": 8,
   "status": "DRAFT",
   "requirements": [
@@ -192,7 +214,7 @@ Do not send `includedGuests` for a basic day tour.
       "quantity": 2
     }
   ],
-  "inclusions": ["Entrance for 8 guests", "Swimming pool access"]
+  "inclusions": ["Swimming pool access"]
 }
 ```
 
@@ -207,28 +229,28 @@ The backend rejects activation when:
 
 - An accommodation type is inactive
 - There are fewer active units than the required quantity
-- The package maximum guests exceed combined accommodation capacity
+- The overnight package maximum guests exceed combined accommodation capacity
 - An overnight package has no requirements or included guest count
 
 ## Staff equipment screens
 
 ### Routes
 
-| Method | Route                             | Purpose                         |
-| ------ | --------------------------------- | ------------------------------- |
-| POST   | `/equipment-categories`           | Create a category               |
-| GET    | `/equipment-categories`           | List and filter categories      |
-| GET    | `/equipment-categories/:id`       | Category details                |
-| PATCH  | `/equipment-categories/:id`       | Edit or deactivate a category   |
-| POST   | `/equipment-types`                | Create an equipment profile     |
-| GET    | `/equipment-types`                | List and filter profiles        |
-| GET    | `/equipment-types/:id`            | Profile and calculated stock    |
-| PATCH  | `/equipment-types/:id`            | Edit a profile or lifecycle     |
-| PATCH  | `/equipment-types/:id/stock`      | Set quantity-tracked stock      |
-| POST   | `/equipment-assets`               | Create an individual asset      |
-| GET    | `/equipment-assets`               | List and filter assets          |
-| GET    | `/equipment-assets/:id`           | Asset details                   |
-| PATCH  | `/equipment-assets/:id`           | Edit condition, status, or type |
+| Method | Route                        | Purpose                         |
+| ------ | ---------------------------- | ------------------------------- |
+| POST   | `/equipment-categories`      | Create a category               |
+| GET    | `/equipment-categories`      | List and filter categories      |
+| GET    | `/equipment-categories/:id`  | Category details                |
+| PATCH  | `/equipment-categories/:id`  | Edit or deactivate a category   |
+| POST   | `/equipment-types`           | Create an equipment profile     |
+| GET    | `/equipment-types`           | List and filter profiles        |
+| GET    | `/equipment-types/:id`       | Profile and calculated stock    |
+| PATCH  | `/equipment-types/:id`       | Edit a profile or lifecycle     |
+| PATCH  | `/equipment-types/:id/stock` | Set quantity-tracked stock      |
+| POST   | `/equipment-assets`          | Create an individual asset      |
+| GET    | `/equipment-assets`          | List and filter assets          |
+| GET    | `/equipment-assets/:id`      | Asset details                   |
+| PATCH  | `/equipment-assets/:id`      | Edit condition, status, or type |
 
 Recommended screen order:
 
@@ -330,15 +352,15 @@ interface ApiError {
 }
 ```
 
-| Status | Frontend behavior                                       |
-| ------ | ------------------------------------------------------- |
-| `400`  | Show validation or package/equipment business rule      |
-| `401`  | Use the existing single-refresh-and-retry flow          |
-| `403`  | Hide unauthorized action and show access denied         |
-| `404`  | Show not found or return to the relevant list           |
-| `409`  | Show duplicate name, slug, email, unit, or asset code    |
-| `429`  | Prevent immediate retries                               |
-| `503`  | Show temporary backend/database unavailability          |
+| Status | Frontend behavior                                     |
+| ------ | ----------------------------------------------------- |
+| `400`  | Show validation or package/equipment business rule    |
+| `401`  | Use the existing single-refresh-and-retry flow        |
+| `403`  | Hide unauthorized action and show access denied       |
+| `404`  | Show not found or return to the relevant list         |
+| `409`  | Show duplicate name, slug, email, unit, or asset code |
+| `429`  | Prevent immediate retries                             |
+| `503`  | Show temporary backend/database unavailability        |
 
 ## Recommended next frontend increment
 

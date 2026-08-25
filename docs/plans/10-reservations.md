@@ -46,6 +46,38 @@ Customers reserve package requirements, not unit numbers.
 - Staff permissions and audit events
 - Prisma migration, Zod DTOs, Swagger, unit tests, and end-to-end tests
 
+## Approved package and pricing rules
+
+- The resort has one shared day-tour capacity of 100 guests per service date.
+  Guests from Basic Day Tour and bundled day-tour reservations all consume this
+  capacity. Package guests are not excluded from the count.
+- Basic Day Tour uses per-person pricing with separate weekday and weekend
+  entrance prices. Monday through Friday use the weekday price; Saturday and
+  Sunday use the weekend price.
+- A bundled day-tour package has a fixed `basePrice` and an `includedGuests`
+  value representing "good for X guests." Guests beyond that count pay the
+  applicable Basic Day Tour entrance price.
+- Day-tour packages have no individual maximum guest count. Availability is
+  governed by the shared daily capacity.
+- Overnight packages have a fixed price and a required `maxGuests` constrained
+  by their accommodation requirements. Every valid overnight guest receives
+  free entrance and overnight guests do not consume the day-tour capacity.
+- Holidays initially follow their normal weekday/weekend classification.
+- Reservation records snapshot every price used, guest counts, extra-guest
+  charges, and totals so later package edits cannot change historical totals.
+
+## Incremental implementation
+
+1. Package rule adjustment: nullable package fields, weekday/weekend Basic Day
+   Tour prices, bundled day-tour rules, overnight entrance rules, migration,
+   tests, and documentation.
+2. Reservation persistence and API contracts.
+3. Concurrency-safe day-tour and accommodation availability.
+4. Public reservation creation and booking-reference lookup.
+5. Staff reservation review and status management.
+6. Physical accommodation-unit assignment.
+7. End-to-end tests, frontend documentation, and deployment migration.
+
 ## Availability model
 
 Availability is calculated at the accommodation-type level, whether or not
@@ -84,8 +116,8 @@ may be used only for display-only historical details when appropriate.
 - Booking lookup requires both the reference and matching email.
 - The reservation stores historical package name, price, inclusions, and
   requirements so future package edits do not rewrite history.
-- Availability includes confirmed blocking statuses and ignores cancelled or
-  rejected reservations.
+- Pending and confirmed reservations consume availability. Cancelled and
+  rejected reservations release it.
 - A unit assignment must match the required accommodation type.
 - The number of assigned units cannot exceed the reservation requirement.
 - One physical unit cannot be assigned to overlapping reservations.
@@ -141,3 +173,12 @@ may be used only for display-only historical details when appropriate.
 
 - Renumbered from Milestone 9 because Equipment Inventory was prioritized before
   reservations.
+
+### 2026-08-25
+
+- One 100-person daily capacity covers all day-tour reservations.
+- Basic entrance has weekday and weekend per-person prices.
+- Fixed day-tour packages are "good for X" and charge the applicable Basic Day
+  Tour entrance price for extra guests.
+- Overnight guests receive free entrance and use separate accommodation-based
+  capacity.

@@ -186,7 +186,9 @@ export const PACKAGE_EXAMPLE = {
   type: 'OVERNIGHT',
   pricingMode: 'FIXED',
   basePrice: '12500.00',
-  includedGuests: 8,
+  weekdayPricePerGuest: null,
+  weekendPricePerGuest: null,
+  includedGuests: null,
   maxGuests: 8,
   status: 'DRAFT',
   requirements: [
@@ -219,6 +221,8 @@ export const PUBLIC_PACKAGE_EXAMPLE = {
   type: PACKAGE_EXAMPLE.type,
   pricingMode: PACKAGE_EXAMPLE.pricingMode,
   basePrice: PACKAGE_EXAMPLE.basePrice,
+  weekdayPricePerGuest: PACKAGE_EXAMPLE.weekdayPricePerGuest,
+  weekendPricePerGuest: PACKAGE_EXAMPLE.weekendPricePerGuest,
   includedGuests: PACKAGE_EXAMPLE.includedGuests,
   maxGuests: PACKAGE_EXAMPLE.maxGuests,
   requirements: PACKAGE_EXAMPLE.requirements.map(

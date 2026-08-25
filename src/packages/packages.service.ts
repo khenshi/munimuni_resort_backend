@@ -35,6 +35,8 @@ const packageSelect = {
   type: true,
   pricingMode: true,
   basePrice: true,
+  weekdayPricePerGuest: true,
+  weekendPricePerGuest: true,
   includedGuests: true,
   maxGuests: true,
   status: true,
@@ -63,8 +65,11 @@ type RequirementInput = {
 type PackageConfiguration = {
   type: PackageType;
   pricingMode: PackagePricingMode;
+  basePrice: string | null;
+  weekdayPricePerGuest: string | null;
+  weekendPricePerGuest: string | null;
   includedGuests: number | null;
-  maxGuests: number;
+  maxGuests: number | null;
   status: PackageStatus;
   requirements: RequirementInput[];
 };
@@ -86,8 +91,11 @@ export class PackagesService {
         await this.assertConfiguration(transaction, {
           type: dto.type,
           pricingMode: dto.pricingMode,
+          basePrice: dto.basePrice ?? null,
+          weekdayPricePerGuest: dto.weekdayPricePerGuest ?? null,
+          weekendPricePerGuest: dto.weekendPricePerGuest ?? null,
           includedGuests: dto.includedGuests ?? null,
-          maxGuests: dto.maxGuests,
+          maxGuests: dto.maxGuests ?? null,
           status: dto.status,
           requirements: dto.requirements,
         });
@@ -100,6 +108,8 @@ export class PackagesService {
             type: dto.type,
             pricingMode: dto.pricingMode,
             basePrice: dto.basePrice,
+            weekdayPricePerGuest: dto.weekdayPricePerGuest,
+            weekendPricePerGuest: dto.weekendPricePerGuest,
             includedGuests: dto.includedGuests,
             maxGuests: dto.maxGuests,
             status: dto.status,
@@ -232,11 +242,24 @@ export class PackagesService {
         await this.assertConfiguration(transaction, {
           type: dto.type ?? before.type,
           pricingMode: dto.pricingMode ?? before.pricingMode,
+          basePrice:
+            dto.basePrice === undefined
+              ? (before.basePrice?.toFixed(2) ?? null)
+              : dto.basePrice,
+          weekdayPricePerGuest:
+            dto.weekdayPricePerGuest === undefined
+              ? (before.weekdayPricePerGuest?.toFixed(2) ?? null)
+              : dto.weekdayPricePerGuest,
+          weekendPricePerGuest:
+            dto.weekendPricePerGuest === undefined
+              ? (before.weekendPricePerGuest?.toFixed(2) ?? null)
+              : dto.weekendPricePerGuest,
           includedGuests:
             dto.includedGuests === undefined
               ? before.includedGuests
               : dto.includedGuests,
-          maxGuests: dto.maxGuests ?? before.maxGuests,
+          maxGuests:
+            dto.maxGuests === undefined ? before.maxGuests : dto.maxGuests,
           status: dto.status ?? before.status,
           requirements,
         });
@@ -251,6 +274,8 @@ export class PackagesService {
             type: dto.type,
             pricingMode: dto.pricingMode,
             basePrice: dto.basePrice,
+            weekdayPricePerGuest: dto.weekdayPricePerGuest,
+            weekendPricePerGuest: dto.weekendPricePerGuest,
             includedGuests: dto.includedGuests,
             maxGuests: dto.maxGuests,
             status: dto.status,
@@ -301,12 +326,19 @@ export class PackagesService {
     const {
       type,
       pricingMode,
+      basePrice,
+      weekdayPricePerGuest,
+      weekendPricePerGuest,
       includedGuests,
       maxGuests,
       status,
       requirements,
     } = configuration;
-    if (includedGuests !== null && includedGuests > maxGuests) {
+    if (
+      maxGuests !== null &&
+      includedGuests !== null &&
+      includedGuests > maxGuests
+    ) {
       throw new BadRequestException(
         'Included guests cannot exceed maximum guests',
       );
@@ -320,30 +352,71 @@ export class PackagesService {
       );
     }
     if (type === PackageType.DAY_TOUR) {
-      if (pricingMode !== PackagePricingMode.PER_PERSON) {
+      if (maxGuests !== null) {
         throw new BadRequestException(
-          'Day-tour packages use per-person pricing',
-        );
-      }
-      if (includedGuests !== null) {
-        throw new BadRequestException(
-          'Per-person day tours do not use included guests',
+          'Day-tour packages use the shared daily capacity',
         );
       }
       if (requirements.length > 0) {
         throw new BadRequestException(
-          'Basic day tours cannot contain accommodation requirements',
+          'Day-tour packages cannot contain accommodation requirements',
         );
+      }
+      if (pricingMode === PackagePricingMode.PER_PERSON) {
+        if (basePrice !== null) {
+          throw new BadRequestException(
+            'Basic day tours use weekday and weekend guest prices',
+          );
+        }
+        if (weekdayPricePerGuest === null || weekendPricePerGuest === null) {
+          throw new BadRequestException(
+            'Basic day tours require weekday and weekend guest prices',
+          );
+        }
+        if (includedGuests !== null) {
+          throw new BadRequestException(
+            'Per-person day tours do not use included guests',
+          );
+        }
+      } else {
+        if (basePrice === null) {
+          throw new BadRequestException(
+            'Fixed day-tour packages require a base price',
+          );
+        }
+        if (includedGuests === null) {
+          throw new BadRequestException(
+            'Fixed day-tour packages require a good-for guest count',
+          );
+        }
+        if (weekdayPricePerGuest !== null || weekendPricePerGuest !== null) {
+          throw new BadRequestException(
+            'Fixed packages use the Basic Day Tour price for extra guests',
+          );
+        }
       }
       return;
     }
 
+    if (basePrice === null) {
+      throw new BadRequestException('Overnight packages require a base price');
+    }
     if (pricingMode !== PackagePricingMode.FIXED) {
       throw new BadRequestException('Overnight packages use fixed pricing');
     }
-    if (includedGuests === null) {
+    if (includedGuests !== null) {
       throw new BadRequestException(
-        'Overnight packages require an included guest count',
+        'Overnight guests do not pay an entrance fee',
+      );
+    }
+    if (maxGuests === null) {
+      throw new BadRequestException(
+        'Overnight packages require a maximum guest count',
+      );
+    }
+    if (weekdayPricePerGuest !== null || weekendPricePerGuest !== null) {
+      throw new BadRequestException(
+        'Overnight packages do not charge entrance prices',
       );
     }
     if (requirements.length === 0) {
@@ -405,7 +478,9 @@ export class PackagesService {
       description: record.description,
       type: record.type,
       pricingMode: record.pricingMode,
-      basePrice: record.basePrice.toFixed(2),
+      basePrice: record.basePrice?.toFixed(2) ?? null,
+      weekdayPricePerGuest: record.weekdayPricePerGuest?.toFixed(2) ?? null,
+      weekendPricePerGuest: record.weekendPricePerGuest?.toFixed(2) ?? null,
       includedGuests: record.includedGuests,
       maxGuests: record.maxGuests,
       status: record.status,
@@ -432,6 +507,8 @@ export class PackagesService {
       type: response.type,
       pricingMode: response.pricingMode,
       basePrice: response.basePrice,
+      weekdayPricePerGuest: response.weekdayPricePerGuest,
+      weekendPricePerGuest: response.weekendPricePerGuest,
       includedGuests: response.includedGuests,
       maxGuests: response.maxGuests,
       requirements: response.requirements.map(
@@ -466,7 +543,9 @@ export class PackagesService {
       slug: record.slug,
       type: record.type,
       pricingMode: record.pricingMode,
-      basePrice: record.basePrice.toFixed(2),
+      basePrice: record.basePrice?.toFixed(2) ?? null,
+      weekdayPricePerGuest: record.weekdayPricePerGuest?.toFixed(2) ?? null,
+      weekendPricePerGuest: record.weekendPricePerGuest?.toFixed(2) ?? null,
       includedGuests: record.includedGuests,
       maxGuests: record.maxGuests,
       status: record.status,
