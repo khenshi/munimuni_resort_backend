@@ -27,9 +27,11 @@ describe('Staff package routes (e2e)', () => {
         slug: 'basic-day-tour',
         type: 'DAY_TOUR',
         pricingMode: 'PER_PERSON',
-        basePrice: '250.00',
+        basePrice: null,
+        weekdayPricePerGuest: '250.00',
+        weekendPricePerGuest: '300.00',
         includedGuests: null,
-        maxGuests: 100,
+        maxGuests: null,
         requirements: [],
         inclusions: [],
       });
@@ -93,8 +95,8 @@ describe('Staff package routes (e2e)', () => {
         slug: 'BASIC-DAY-TOUR',
         type: 'DAY_TOUR',
         pricingMode: 'PER_PERSON',
-        basePrice: '250',
-        maxGuests: 100,
+        weekdayPricePerGuest: '250.00',
+        weekendPricePerGuest: '300.00',
       })
       .expect(201);
 
@@ -103,8 +105,8 @@ describe('Staff package routes (e2e)', () => {
       slug: 'basic-day-tour',
       type: 'DAY_TOUR',
       pricingMode: 'PER_PERSON',
-      basePrice: '250',
-      maxGuests: 100,
+      weekdayPricePerGuest: '250.00',
+      weekendPricePerGuest: '300.00',
       status: 'DRAFT',
       requirements: [],
       inclusions: [],

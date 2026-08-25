@@ -15,6 +15,7 @@ and deferred work.
 7. [Accommodation Inventory](./07-accommodation-inventory.md)
 8. [Packages](./08-packages.md)
 9. [Equipment Inventory](./09-equipment-inventory.md)
+10. [Reservations and Unit Assignment](./10-reservations.md)
 
 Future milestones should use the next numeric prefix and should be documented
 only after their scope has been agreed upon.
@@ -25,8 +26,8 @@ only after their scope has been agreed upon.
 - [Deployment Guide](./deployment.md)
 - [Deployment Debugging Retrospective](./deployment-debugging.md)
 
-## Planned milestones
+## Historical plans
 
-Plans are living documents and may change before implementation:
+Plans are retained as decision history after their milestone is completed:
 
-10. [Reservations and Unit Assignment](./plans/10-reservations.md)
+- [Reservations and Unit Assignment Plan](./plans/10-reservations.md)

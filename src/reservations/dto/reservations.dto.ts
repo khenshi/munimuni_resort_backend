@@ -11,16 +11,16 @@ const reservationStatus = z.enum([
 ]);
 const packageType = z.enum(['DAY_TOUR', 'OVERNIGHT']);
 const pricingMode = z.enum(['PER_PERSON', 'FIXED']);
-const bookingReference = z
+const bookingReferenceValue = z
+  .string()
+  .regex(/^MUNI-[A-F0-9]{16}$/, 'Use a valid MuniMuni booking reference');
+const bookingReferenceInput = z
   .string()
   .trim()
   .transform((value) => value.toUpperCase())
-  .pipe(
-    z
-      .string()
-      .regex(/^MUNI-[A-F0-9]{16}$/, 'Use a valid MuniMuni booking reference'),
-  );
-const email = z
+  .pipe(bookingReferenceValue);
+const emailValue = z.email().max(320);
+const emailInput = z
   .email()
   .max(320)
   .transform((value) => value.trim().toLowerCase());
@@ -34,7 +34,7 @@ const availabilityReason = z.enum([
 ]);
 
 const publicReservationResponse = z.object({
-  bookingReference,
+  bookingReference: bookingReferenceValue,
   status: reservationStatus,
   package: z.object({
     id,
@@ -62,7 +62,7 @@ const publicReservationResponse = z.object({
   contact: z.object({
     firstName: z.string(),
     lastName: z.string(),
-    email,
+    email: emailValue,
     phone: z.string(),
   }),
   specialRequests: z.string().nullable(),
@@ -84,7 +84,7 @@ export class CreatePublicReservationDto extends createZodDto(
       guestCount: z.number().int().min(1).max(1000),
       firstName: z.string().trim().min(1).max(100),
       lastName: z.string().trim().min(1).max(100),
-      email,
+      email: emailInput,
       phone: z.string().trim().min(7).max(30),
       specialRequests: nullableText(2000),
     })
@@ -95,7 +95,7 @@ export class CreatePublicReservationDto extends createZodDto(
 ) {}
 
 export class LookupPublicReservationDto extends createZodDto(
-  z.object({ bookingReference, email }),
+  z.object({ bookingReference: bookingReferenceInput, email: emailInput }),
 ) {}
 
 export class PublicReservationResponseDto extends createZodDto(

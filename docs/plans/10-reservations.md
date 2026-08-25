@@ -2,11 +2,8 @@
 
 ## Status
 
-In progress. Package rules and reservation persistence are deployed. Public
-availability, concurrency-safe creation, price snapshots, and reference-plus-
-email lookup are implemented. Staff listing, controlled status transitions, and
-internal notes are implemented. Physical unit assignment is implemented and
-awaiting migration deployment.
+Completed on 2026-08-25. See the final milestone documentation at
+[`docs/10-reservations.md`](../10-reservations.md).
 
 ## Goal
 
@@ -170,7 +167,7 @@ may be used only for display-only historical details when appropriate.
 - Email and SMS notifications
 - Promotions and coupons
 
-## Open decisions
+## Deferred decisions
 
 - Exact reservation statuses and allowed transitions
 - Whether reservations are instantly confirmed or require staff approval

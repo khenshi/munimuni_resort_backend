@@ -43,7 +43,9 @@ data on the Render instance.
 4. Review `git diff` for secrets. Never commit `.env` or copy connection URLs
    into documentation, issues, screenshots, or chat messages.
 
-The current Neon database was migrated and seeded through Equipment Milestone 9. Do not seed it again as part of normal application deployment.
+The current Neon database has all eight migrations through Reservations
+Milestone 10. Reservation permissions were seeded explicitly. Do not seed on
+every application startup or ordinary deployment.
 
 ## Create the Render service
 
@@ -174,9 +176,9 @@ npm run verify:deployment
 The verifier loads `.env` automatically. A value supplied directly in the
 terminal or CI environment takes precedence over the file.
 
-For a non-default API prefix, also set `API_PREFIX`. The command fails if the
-process or database is unavailable, responses are malformed, or a request
-exceeds 15 seconds.
+For a non-default API prefix, also set `API_PREFIX`. The verifier allows a
+bounded cold-start window of four 20-second attempts per health route. It still
+fails if the process or database remains unavailable or a response is malformed.
 
 ## Manual smoke-test checklist
 
@@ -188,6 +190,12 @@ After automated health verification, test through Swagger or an API client:
 - A missing access token returns `401` on staff routes.
 - A user without the required permission receives `403`.
 - Public accommodation and package routes work without authentication.
+- Public reservation availability works without authentication.
+- Reservation creation and lookup are present in Swagger, but do not create a
+  production smoke-test booking unless cleanup is planned.
+- A staff token with `reservations:read` can list reservations.
+- Staff without `reservations:update` or `reservations:assign` receive `403` on
+  the corresponding routes.
 - Staff accommodation, package, and equipment lists return expected responses.
 - Application logs redact authorization and cookie headers.
 

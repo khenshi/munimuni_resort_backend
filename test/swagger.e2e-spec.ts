@@ -10,6 +10,11 @@ import {
   PACKAGE_EXAMPLE,
   PUBLIC_PACKAGE_EXAMPLE,
 } from '../src/common/http/swagger-success.examples';
+import {
+  PACKAGE_AVAILABILITY_EXAMPLE,
+  PUBLIC_RESERVATION_EXAMPLE,
+  STAFF_RESERVATION_EXAMPLE,
+} from '../src/reservations/reservations.examples';
 
 type SwaggerResponse = {
   content?: Record<
@@ -76,6 +81,18 @@ describe('Swagger success examples (e2e)', () => {
       paths['/api/v1/public/packages/{slug}']?.get?.responses?.['200']
         ?.content?.['application/json'];
     const logout = paths['/api/v1/auth/logout']?.post?.responses?.['204'];
+    const availability =
+      paths['/api/v1/public/packages/{slug}/availability']?.get?.responses?.[
+        '200'
+      ]?.content?.['application/json'];
+    const publicReservation =
+      paths['/api/v1/public/reservations']?.post?.responses?.['201']?.content?.[
+        'application/json'
+      ];
+    const staffReservation =
+      paths['/api/v1/reservations/{id}']?.get?.responses?.['200']?.content?.[
+        'application/json'
+      ];
 
     expect(login?.schema).toBeDefined();
     expect(login?.examples?.success?.value).toEqual(AUTH_RESPONSE_EXAMPLE);
@@ -102,6 +119,18 @@ describe('Swagger success examples (e2e)', () => {
       PUBLIC_PACKAGE_EXAMPLE,
     );
     expect(logout?.content).toBeUndefined();
+    expect(availability?.schema).toBeDefined();
+    expect(availability?.examples?.success?.value).toEqual(
+      PACKAGE_AVAILABILITY_EXAMPLE,
+    );
+    expect(publicReservation?.schema).toBeDefined();
+    expect(publicReservation?.examples?.success?.value).toEqual(
+      PUBLIC_RESERVATION_EXAMPLE,
+    );
+    expect(staffReservation?.schema).toBeDefined();
+    expect(staffReservation?.examples?.success?.value).toEqual(
+      STAFF_RESERVATION_EXAMPLE,
+    );
   });
 
   afterAll(async () => app.close());
