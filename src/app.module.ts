@@ -16,6 +16,7 @@ import { PermissionsModule } from './permissions/permissions.module';
 import { PackagesModule } from './packages/packages.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RolesModule } from './roles/roles.module';
+import { ReservationsModule } from './reservations/reservations.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -71,6 +72,7 @@ import { UsersModule } from './users/users.module';
     HealthModule,
     PermissionsModule,
     PackagesModule,
+    ReservationsModule,
     UsersModule,
     RolesModule,
   ],

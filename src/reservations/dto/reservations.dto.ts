@@ -24,6 +24,11 @@ const email = z
 const nullableText = (max: number) =>
   z.string().trim().max(max).nullable().optional();
 const money = z.string().regex(/^\d{1,10}\.\d{2}$/);
+const availabilityReason = z.enum([
+  'GUEST_LIMIT_EXCEEDED',
+  'DAY_TOUR_CAPACITY_EXCEEDED',
+  'ACCOMMODATION_UNAVAILABLE',
+]);
 
 const publicReservationResponse = z.object({
   bookingReference,
@@ -92,4 +97,63 @@ export class LookupPublicReservationDto extends createZodDto(
 
 export class PublicReservationResponseDto extends createZodDto(
   publicReservationResponse,
+) {}
+
+export class PackageAvailabilityParamsDto extends createZodDto(
+  z.object({
+    slug: z
+      .string()
+      .trim()
+      .min(1)
+      .max(160)
+      .transform((value) => value.toLowerCase())
+      .pipe(
+        z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use a URL-safe slug'),
+      ),
+  }),
+) {}
+
+export class CheckPackageAvailabilityQueryDto extends createZodDto(
+  z
+    .object({
+      startDate: date,
+      endDate: date.optional(),
+      guestCount: z.coerce.number().int().min(1).max(1000).default(1),
+    })
+    .refine(({ startDate, endDate }) => !endDate || endDate > startDate, {
+      path: ['endDate'],
+      message: 'End date must be after start date',
+    }),
+) {}
+
+export class PackageAvailabilityResponseDto extends createZodDto(
+  z.object({
+    package: z.object({
+      id,
+      slug: z.string(),
+      type: packageType,
+    }),
+    startDate: date,
+    endDate: date,
+    requestedGuests: z.number().int().positive(),
+    available: z.boolean(),
+    unavailableReasons: z.array(availabilityReason),
+    dayTourCapacity: z
+      .object({
+        limit: z.number().int().positive(),
+        reserved: z.number().int().nonnegative(),
+        remaining: z.number().int().nonnegative(),
+      })
+      .nullable(),
+    accommodationCapacity: z.array(
+      z.object({
+        accommodationTypeId: id,
+        accommodationTypeName: z.string(),
+        requiredUnits: z.number().int().positive(),
+        activeUnits: z.number().int().nonnegative(),
+        reservedUnits: z.number().int().nonnegative(),
+        availableUnits: z.number().int().nonnegative(),
+      }),
+    ),
+  }),
 ) {}

@@ -2,8 +2,8 @@
 
 ## Status
 
-In progress. Package-rule adjustment is complete; reservation persistence and
-public API contracts are prepared for migration.
+In progress. Package rules and reservation persistence are deployed. Public
+date-based availability is implemented; reservation creation is next.
 
 ## Goal
 

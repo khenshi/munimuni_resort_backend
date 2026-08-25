@@ -15,8 +15,8 @@ The newly available frontend domains are:
 - Equipment categories, equipment types, individual assets, and quantity stock
   for authorized staff
 
-Reservations, date-based availability, unit assignment, payments, package
-images, and extra-guest pricing are not implemented yet.
+Reservation submission, unit assignment, payments, and package images are not
+implemented yet. Public date-based availability is now available.
 
 All paths below are relative to the configured base URL, which normally ends in
 `/api/v1`. Swagger remains the exact schema reference at `/api/v1/docs` when
@@ -374,5 +374,28 @@ interface ApiError {
 7. Add equipment categories and types, followed by the appropriate inventory
    editor for each tracking mode.
 
-Do not build reservation submission or availability calendars yet. Those
-contracts belong to the next backend milestone.
+### Package availability
+
+```http
+GET /public/packages/:slug/availability?startDate=2026-09-05&guestCount=4
+GET /public/packages/:slug/availability?startDate=2026-09-05&endDate=2026-09-07&guestCount=8
+```
+
+Day tours accept one `startDate` and must omit `endDate`. Overnight packages
+require both dates; `endDate` is the checkout date and does not consume that
+night. `guestCount` defaults to `1`.
+
+Use `available` for the primary UI decision. `unavailableReasons` can contain
+`DAY_TOUR_CAPACITY_EXCEEDED`, `GUEST_LIMIT_EXCEEDED`, or
+`ACCOMMODATION_UNAVAILABLE`.
+
+For day tours, `dayTourCapacity` reports the shared limit of 100, including all
+pending and confirmed Basic and bundled day-tour reservations. For overnight
+packages, `accommodationCapacity` reports required, active, reserved, and
+available units for each accommodation type.
+
+This endpoint is a current snapshot, not an availability hold. The backend will
+check availability again while creating a reservation.
+
+Do not build reservation submission yet. That contract belongs to the next
+backend part.
