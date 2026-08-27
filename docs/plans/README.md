@@ -15,12 +15,10 @@ implemented yet. These documents may change as resort workflows become clearer.
 
 ## Current sequence
 
-1. [Milestone 11: Media and Profile Images](./11-media-and-profile-images.md)
-
-Milestone 10 is complete; its historical plan remains for its decision record.
-Media images are next because package, accommodation, and equipment profiles
-already exist and now need frontend-ready presentation assets.
+No milestone is currently planned. Add the next approved milestone here before
+implementation begins.
 
 ## Completed plan records
 
 - [Milestone 10: Reservations and Unit Assignment](./10-reservations.md)
+- [Milestone 11: Media and Profile Images](./11-media-and-profile-images.md)

@@ -2,8 +2,8 @@
 
 ## Status
 
-Planned. This document defines the implementation contract for the team. Update
-the decision log when an approved requirement changes.
+Completed on 2026-08-27. See the final milestone documentation at
+[`docs/11-media-and-profile-images.md`](../11-media-and-profile-images.md).
 
 ## Goal
 
