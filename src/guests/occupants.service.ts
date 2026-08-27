@@ -13,6 +13,8 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import {
   OccupantRegistrationResponseDto,
+  LookupPublicOccupantsDto,
+  ReplacePublicOccupantsDto,
   ReplaceReservationOccupantsDto,
 } from './dto/occupants.dto';
 
@@ -67,6 +69,44 @@ export class OccupantsService {
     dto: ReplaceReservationOccupantsDto,
     context: SessionContext,
   ): Promise<OccupantRegistrationResponseDto> {
+    return this.replace(reservationId, dto, context, actor.sub);
+  }
+
+  async findPublic(
+    dto: LookupPublicOccupantsDto,
+  ): Promise<OccupantRegistrationResponseDto> {
+    const record = await this.prisma.reservation.findFirst({
+      where: {
+        bookingReference: dto.bookingReference,
+        contactEmail: dto.email,
+      },
+      select: registrationSelect,
+    });
+    if (!record) throw new NotFoundException('Reservation not found');
+    return this.toResponse(record);
+  }
+
+  async replacePublic(
+    dto: ReplacePublicOccupantsDto,
+    context: SessionContext,
+  ): Promise<OccupantRegistrationResponseDto> {
+    const reservation = await this.prisma.reservation.findFirst({
+      where: {
+        bookingReference: dto.bookingReference,
+        contactEmail: dto.email,
+      },
+      select: { id: true },
+    });
+    if (!reservation) throw new NotFoundException('Reservation not found');
+    return this.replace(reservation.id, dto, context);
+  }
+
+  private async replace(
+    reservationId: string,
+    dto: ReplaceReservationOccupantsDto,
+    context: SessionContext,
+    actorUserId?: string,
+  ): Promise<OccupantRegistrationResponseDto> {
     return this.prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw(
         Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation-occupants:${reservationId}`}, 0))`,
@@ -105,7 +145,7 @@ export class OccupantsService {
       if (!after) throw new NotFoundException('Reservation not found');
       await this.audit.record(
         {
-          actorUserId: actor.sub,
+          actorUserId,
           action: 'reservation.occupants_replaced',
           targetType: 'RESERVATION',
           targetId: reservationId,

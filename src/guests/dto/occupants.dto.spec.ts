@@ -1,4 +1,7 @@
-import { ReplaceReservationOccupantsDto } from './occupants.dto';
+import {
+  LookupPublicOccupantsDto,
+  ReplaceReservationOccupantsDto,
+} from './occupants.dto';
 
 describe('Occupant DTOs', () => {
   it('normalizes optional contact details', () => {
@@ -36,5 +39,17 @@ describe('Occupant DTOs', () => {
         ],
       }),
     ).toThrow('Date of birth cannot be in the future');
+  });
+
+  it('normalizes public reservation proof', () => {
+    expect(
+      LookupPublicOccupantsDto.schema.parse({
+        bookingReference: ' muni-a1b2c3d4e5f60708 ',
+        email: 'MARIA@EXAMPLE.COM',
+      }),
+    ).toEqual({
+      bookingReference: 'MUNI-A1B2C3D4E5F60708',
+      email: 'maria@example.com',
+    });
   });
 });

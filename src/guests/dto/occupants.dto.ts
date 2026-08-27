@@ -17,6 +17,19 @@ const optionalDateOfBirth = date
   })
   .nullable()
   .optional();
+const bookingReferenceInput = z
+  .string()
+  .trim()
+  .transform((value) => value.toUpperCase())
+  .pipe(
+    z
+      .string()
+      .regex(/^MUNI-[A-F0-9]{16}$/, 'Use a valid MuniMuni booking reference'),
+  );
+const contactEmailInput = z
+  .email()
+  .max(320)
+  .transform((value) => value.trim().toLowerCase());
 
 export const occupantInputSchema = z.object({
   firstName: z.string().trim().min(1).max(100),
@@ -47,6 +60,21 @@ export const occupantRegistrationResponseSchema = z.object({
 
 export class ReplaceReservationOccupantsDto extends createZodDto(
   z.object({ occupants: z.array(occupantInputSchema).max(1000) }),
+) {}
+
+export class LookupPublicOccupantsDto extends createZodDto(
+  z.object({
+    bookingReference: bookingReferenceInput,
+    email: contactEmailInput,
+  }),
+) {}
+
+export class ReplacePublicOccupantsDto extends createZodDto(
+  z.object({
+    bookingReference: bookingReferenceInput,
+    email: contactEmailInput,
+    occupants: z.array(occupantInputSchema).max(1000),
+  }),
 ) {}
 
 export class OccupantRegistrationResponseDto extends createZodDto(

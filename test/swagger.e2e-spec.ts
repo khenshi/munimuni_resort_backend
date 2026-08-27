@@ -111,6 +111,10 @@ describe('Swagger response examples (e2e)', () => {
     const occupantRegistration =
       paths['/api/v1/reservations/{id}/occupants']?.get?.responses?.['200']
         ?.content?.['application/json'];
+    const publicOccupantRegistration =
+      paths['/api/v1/public/reservations/occupants/lookup']?.post?.responses?.[
+        '200'
+      ]?.content?.['application/json'];
 
     expect(login?.schema).toBeDefined();
     expect(login?.examples?.success?.value).toEqual(AUTH_RESPONSE_EXAMPLE);
@@ -159,6 +163,10 @@ describe('Swagger response examples (e2e)', () => {
     );
     expect(occupantRegistration?.schema).toBeDefined();
     expect(occupantRegistration?.examples?.success?.value).toEqual(
+      OCCUPANT_REGISTRATION_EXAMPLE,
+    );
+    expect(publicOccupantRegistration?.schema).toBeDefined();
+    expect(publicOccupantRegistration?.examples?.success?.value).toEqual(
       OCCUPANT_REGISTRATION_EXAMPLE,
     );
 

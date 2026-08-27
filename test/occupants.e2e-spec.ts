@@ -16,6 +16,8 @@ describe('Staff reservation occupant routes (e2e)', () => {
   const occupants = {
     findByReservationId: jest.fn(),
     replaceForStaff: jest.fn(),
+    findPublic: jest.fn(),
+    replacePublic: jest.fn(),
   };
   const reservationId = 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80';
 
@@ -54,6 +56,8 @@ describe('Staff reservation occupant routes (e2e)', () => {
       OCCUPANT_REGISTRATION_EXAMPLE,
     );
     occupants.replaceForStaff.mockResolvedValue(OCCUPANT_REGISTRATION_EXAMPLE);
+    occupants.findPublic.mockResolvedValue(OCCUPANT_REGISTRATION_EXAMPLE);
+    occupants.replacePublic.mockResolvedValue(OCCUPANT_REGISTRATION_EXAMPLE);
   });
 
   it('protects occupant details and replacement separately', async () => {
@@ -110,6 +114,46 @@ describe('Staff reservation occupant routes (e2e)', () => {
         phone: '+639171234567',
       }),
     );
+  });
+
+  it('allows public lookup with normalized reservation proof', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/public/reservations/occupants/lookup')
+      .send({
+        bookingReference: ' muni-a1b2c3d4e5f60708 ',
+        email: 'MARIA@EXAMPLE.COM',
+      })
+      .expect(200)
+      .expect(OCCUPANT_REGISTRATION_EXAMPLE);
+
+    expect(occupants.findPublic).toHaveBeenCalledWith({
+      bookingReference: 'MUNI-A1B2C3D4E5F60708',
+      email: 'maria@example.com',
+    });
+  });
+
+  it('allows a publicly proven guest list replacement', async () => {
+    await request(app.getHttpServer())
+      .put('/api/v1/public/reservations/occupants')
+      .send({
+        bookingReference: 'MUNI-A1B2C3D4E5F60708',
+        email: 'MARIA@EXAMPLE.COM',
+        occupants: [],
+      })
+      .expect(200)
+      .expect(OCCUPANT_REGISTRATION_EXAMPLE);
+
+    const publicReplaceCall = occupants.replacePublic.mock
+      .calls[0] as unknown as [
+      { bookingReference: string; email: string; occupants: unknown[] },
+      { ipAddress?: string },
+    ];
+    expect(publicReplaceCall[0]).toEqual({
+      bookingReference: 'MUNI-A1B2C3D4E5F60708',
+      email: 'maria@example.com',
+      occupants: [],
+    });
+    expect(publicReplaceCall[1].ipAddress).toEqual(expect.any(String));
   });
 
   afterAll(async () => app.close());

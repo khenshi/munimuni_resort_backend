@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { OccupantsService } from './occupants.service';
@@ -14,7 +14,7 @@ describe('OccupantsService', () => {
     occupants: [],
   };
   const database = {
-    reservation: { findUnique: jest.fn() },
+    reservation: { findUnique: jest.fn(), findFirst: jest.fn() },
     reservationOccupant: {
       deleteMany: jest.fn(),
       createMany: jest.fn(),
@@ -142,6 +142,61 @@ describe('OccupantsService', () => {
         {},
       ),
     ).resolves.toEqual(expect.objectContaining({ complete: false }));
+  });
+
+  it('retrieves occupants only when public reservation proof matches', async () => {
+    database.reservation.findFirst.mockResolvedValue(baseReservation);
+
+    await expect(
+      service.findPublic({
+        bookingReference: baseReservation.bookingReference,
+        email: 'maria@example.com',
+      }),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        bookingReference: baseReservation.bookingReference,
+      }),
+    );
+    expect(database.reservation.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          bookingReference: baseReservation.bookingReference,
+          contactEmail: 'maria@example.com',
+        },
+      }),
+    );
+
+    database.reservation.findFirst.mockResolvedValue(null);
+    await expect(
+      service.findPublic({
+        bookingReference: baseReservation.bookingReference,
+        email: 'wrong@example.com',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('replaces a publicly proven guest list with an anonymous audit actor', async () => {
+    database.reservation.findFirst.mockResolvedValue({ id: reservationId });
+    database.reservation.findUnique
+      .mockResolvedValueOnce(baseReservation)
+      .mockResolvedValueOnce({ ...baseReservation, occupants: [] });
+
+    await service.replacePublic(
+      {
+        bookingReference: baseReservation.bookingReference,
+        email: 'maria@example.com',
+        occupants: [],
+      },
+      { ipAddress: '127.0.0.1' },
+    );
+
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorUserId: undefined,
+        context: { ipAddress: '127.0.0.1' },
+      }),
+      database,
+    );
   });
 
   it.each([
