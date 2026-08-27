@@ -16,12 +16,13 @@ const context = { ipAddress: '127.0.0.1', userAgent: 'test' };
 const accommodationTypeId = 'ce56cc18-9272-490c-900a-c459db55fef5';
 
 describe('PackagesService', () => {
+  const findPackage = jest.fn<Promise<unknown>, [unknown]>();
   const database = {
     package: {
       create: jest.fn(),
       findMany: jest.fn(),
       count: jest.fn(),
-      findUnique: jest.fn(),
+      findUnique: findPackage,
       findFirst: jest.fn(),
     },
     accommodationType: {
@@ -233,7 +234,7 @@ describe('PackagesService', () => {
     );
   });
 
-  it('returns ordered provider-safe images to staff and public clients', async () => {
+  it('returns package and requirement images to staff and public clients', async () => {
     const record = {
       id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
       name: 'Basic Day Tour',
@@ -248,7 +249,30 @@ describe('PackagesService', () => {
       includedGuests: null,
       maxGuests: null,
       status: 'ACTIVE',
-      requirements: [],
+      requirements: [
+        {
+          accommodationType: {
+            id: accommodationTypeId,
+            name: 'Deluxe Room',
+            maxGuests: 4,
+            status: 'ACTIVE',
+            images: [
+              {
+                id: 'd7236e2e-9f0f-4536-97d2-7dcde7312d33',
+                secureUrl:
+                  'https://res.cloudinary.com/test/image/upload/deluxe-room.jpg',
+                width: 1600,
+                height: 1200,
+                format: 'jpg',
+                altText: 'Deluxe room facing the pool',
+                position: 0,
+                isCover: true,
+              },
+            ],
+          },
+          quantity: 2,
+        },
+      ],
       inclusions: [],
       images: [
         {
@@ -272,6 +296,12 @@ describe('PackagesService', () => {
     const staff = await service.findOne(record.id);
     const publicPackage = await service.findPublicBySlug(record.slug);
 
+    const staffQuery = findPackage.mock.calls[0]?.[0];
+    expect(staffQuery).toHaveProperty(
+      'select.requirements.select.accommodationType.select.images.orderBy',
+      [{ position: 'asc' }, { id: 'asc' }],
+    );
+
     expect(staff.images).toEqual([
       {
         id: '37d80af8-0542-45c8-a8c3-ea4bcba47725',
@@ -285,6 +315,24 @@ describe('PackagesService', () => {
       },
     ]);
     expect(publicPackage.images).toEqual(staff.images);
+    expect(staff.requirements[0]?.accommodationType.images).toEqual([
+      {
+        id: 'd7236e2e-9f0f-4536-97d2-7dcde7312d33',
+        url: 'https://res.cloudinary.com/test/image/upload/deluxe-room.jpg',
+        width: 1600,
+        height: 1200,
+        format: 'jpg',
+        altText: 'Deluxe room facing the pool',
+        position: 0,
+        isCover: true,
+      },
+    ]);
+    expect(publicPackage.requirements[0]?.accommodationType.images).toEqual(
+      staff.requirements[0]?.accommodationType.images,
+    );
+    expect(
+      staff.requirements[0]?.accommodationType.images[0],
+    ).not.toHaveProperty('providerAssetId');
     expect(staff.images[0]).not.toHaveProperty('providerAssetId');
     expect(staff.images[0]).not.toHaveProperty('publicId');
   });

@@ -17,9 +17,10 @@ const actor = {
 };
 
 describe('AccommodationsService', () => {
+  const findAccommodationTypes = jest.fn<Promise<unknown[]>, [unknown]>();
   const database = {
     accommodationType: {
-      findMany: jest.fn(),
+      findMany: findAccommodationTypes,
     },
     accommodationUnit: {
       findUnique: jest.fn(),
@@ -107,5 +108,57 @@ describe('AccommodationsService', () => {
         },
       }),
     );
+  });
+
+  it('returns ordered provider-safe images in accommodation responses', async () => {
+    database.accommodationType.findMany.mockResolvedValue([
+      {
+        id: 'ce56cc18-9272-490c-900a-c459db55fef5',
+        name: 'Deluxe Room',
+        description: 'Pool-facing room',
+        maxGuests: 4,
+        status: AccommodationTypeStatus.ACTIVE,
+        amenities: [],
+        images: [
+          {
+            id: 'd7236e2e-9f0f-4536-97d2-7dcde7312d33',
+            secureUrl:
+              'https://res.cloudinary.com/test/image/upload/deluxe-room.jpg',
+            width: 1600,
+            height: 1200,
+            format: 'jpg',
+            altText: 'Deluxe room facing the pool',
+            position: 0,
+            isCover: true,
+          },
+        ],
+        _count: { units: 2 },
+        units: [{ id: '88c9c5ef-d0ec-45dd-94eb-ac36d8eb0b43' }],
+        createdAt: new Date('2026-08-20T08:00:00.000Z'),
+        updatedAt: new Date('2026-08-27T08:00:00.000Z'),
+      },
+    ]);
+
+    const response = await service.listPublicTypes();
+
+    expect(response.data[0]?.images).toEqual([
+      {
+        id: 'd7236e2e-9f0f-4536-97d2-7dcde7312d33',
+        url: 'https://res.cloudinary.com/test/image/upload/deluxe-room.jpg',
+        width: 1600,
+        height: 1200,
+        format: 'jpg',
+        altText: 'Deluxe room facing the pool',
+        position: 0,
+        isCover: true,
+      },
+    ]);
+    expect(response.data[0]?.images[0]).not.toHaveProperty('publicId');
+    expect(response.data[0]?.images[0]).not.toHaveProperty('providerAssetId');
+    const query = findAccommodationTypes.mock.calls[0]?.[0];
+    expect(query).toHaveProperty('select.images.orderBy', [
+      { position: 'asc' },
+      { id: 'asc' },
+    ]);
   });
 });

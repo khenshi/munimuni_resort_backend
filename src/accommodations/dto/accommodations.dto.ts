@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { mediaImageResponseSchema } from '../../media/media.dto';
 
 const id = z.uuid();
 const optionalDescription = (max: number) =>
@@ -33,6 +34,7 @@ const accommodationTypeSummarySchema = z.object({
 const accommodationTypeSchema = accommodationTypeSummarySchema.extend({
   description: z.string().nullable(),
   amenities: z.array(amenitySchema),
+  images: z.array(mediaImageResponseSchema),
   unitCount: z.number().int().nonnegative(),
   activeUnitCount: z.number().int().nonnegative(),
   createdAt: z.iso.datetime(),

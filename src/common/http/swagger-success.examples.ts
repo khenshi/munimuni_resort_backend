@@ -128,19 +128,6 @@ export const AMENITY_EXAMPLE = {
   updatedAt: '2026-08-20T08:00:00.000Z',
 };
 
-export const ACCOMMODATION_TYPE_EXAMPLE = {
-  id: 'ce56cc18-9272-490c-900a-c459db55fef5',
-  name: 'Deluxe Room',
-  description: 'Room for couples and small families',
-  maxGuests: 4,
-  status: 'ACTIVE',
-  amenities: [AMENITY_EXAMPLE],
-  unitCount: 3,
-  activeUnitCount: 2,
-  createdAt: '2026-08-20T08:00:00.000Z',
-  updatedAt: '2026-08-20T08:00:00.000Z',
-};
-
 export const ACCOMMODATION_TYPE_IMAGE_EXAMPLE = {
   id: 'd7236e2e-9f0f-4536-97d2-7dcde7312d33',
   url: 'https://res.cloudinary.com/munimuni/image/upload/deluxe-room.jpg',
@@ -150,6 +137,20 @@ export const ACCOMMODATION_TYPE_IMAGE_EXAMPLE = {
   altText: 'Deluxe room facing the swimming pool',
   position: 0,
   isCover: true,
+};
+
+export const ACCOMMODATION_TYPE_EXAMPLE = {
+  id: 'ce56cc18-9272-490c-900a-c459db55fef5',
+  name: 'Deluxe Room',
+  description: 'Room for couples and small families',
+  maxGuests: 4,
+  status: 'ACTIVE',
+  amenities: [AMENITY_EXAMPLE],
+  images: [ACCOMMODATION_TYPE_IMAGE_EXAMPLE],
+  unitCount: 3,
+  activeUnitCount: 2,
+  createdAt: '2026-08-20T08:00:00.000Z',
+  updatedAt: '2026-08-20T08:00:00.000Z',
 };
 
 export const ACCOMMODATION_UNIT_EXAMPLE = {
@@ -220,6 +221,7 @@ export const PACKAGE_EXAMPLE = {
         name: ACCOMMODATION_TYPE_EXAMPLE.name,
         maxGuests: ACCOMMODATION_TYPE_EXAMPLE.maxGuests,
         status: ACCOMMODATION_TYPE_EXAMPLE.status,
+        images: ACCOMMODATION_TYPE_EXAMPLE.images,
       },
       quantity: 2,
     },
@@ -254,6 +256,7 @@ export const PUBLIC_PACKAGE_EXAMPLE = {
         id: accommodationType.id,
         name: accommodationType.name,
         maxGuests: accommodationType.maxGuests,
+        images: accommodationType.images,
       },
       quantity,
     }),

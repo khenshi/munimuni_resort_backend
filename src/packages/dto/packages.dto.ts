@@ -218,6 +218,7 @@ const accommodationSummary = z.object({
   name: z.string(),
   maxGuests: z.number().int().positive(),
   status: z.enum(['ACTIVE', 'INACTIVE']),
+  images: z.array(mediaImageResponseSchema),
 });
 const packageResponse = z.object({
   id: z.uuid(),

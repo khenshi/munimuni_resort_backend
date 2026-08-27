@@ -11,6 +11,7 @@ import {
   AccommodationTypeStatus,
   AccommodationUnitStatus,
 } from '../generated/prisma/enums';
+import { MediaImageResponseDto } from '../media/media.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AccommodationTypeListResponseDto,
@@ -40,6 +41,17 @@ const amenitySelect = {
   updatedAt: true,
 } satisfies Prisma.AmenitySelect;
 
+const mediaImageSelect = {
+  id: true,
+  secureUrl: true,
+  width: true,
+  height: true,
+  format: true,
+  altText: true,
+  position: true,
+  isCover: true,
+} satisfies Prisma.AccommodationTypeImageSelect;
+
 const typeSelect = {
   id: true,
   name: true,
@@ -49,6 +61,10 @@ const typeSelect = {
   amenities: {
     select: { amenity: { select: amenitySelect } },
     orderBy: { amenity: { name: 'asc' as const } },
+  },
+  images: {
+    select: mediaImageSelect,
+    orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }],
   },
   _count: {
     select: {
@@ -83,6 +99,9 @@ type AccommodationUnitRecord = Prisma.AccommodationUnitGetPayload<{
   select: typeof unitSelect;
 }>;
 type AmenityRecord = Prisma.AmenityGetPayload<{ select: typeof amenitySelect }>;
+type MediaImageRecord = Prisma.AccommodationTypeImageGetPayload<{
+  select: typeof mediaImageSelect;
+}>;
 
 @Injectable()
 export class AccommodationsService {
@@ -575,10 +594,24 @@ export class AccommodationsService {
       amenities: record.amenities.map(({ amenity }) =>
         this.toAmenityResponse(amenity),
       ),
+      images: record.images.map((image) => this.toImageResponse(image)),
       unitCount: record._count.units,
       activeUnitCount: record.units.length,
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
+    };
+  }
+
+  private toImageResponse(image: MediaImageRecord): MediaImageResponseDto {
+    return {
+      id: image.id,
+      url: image.secureUrl,
+      width: image.width,
+      height: image.height,
+      format: image.format,
+      altText: image.altText,
+      position: image.position,
+      isCover: image.isCover,
     };
   }
 

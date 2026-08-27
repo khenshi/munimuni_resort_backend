@@ -14,6 +14,7 @@ import {
   PackageStatus,
   PackageType,
 } from '../generated/prisma/enums';
+import { MediaImageResponseDto } from '../media/media.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreatePackageDto,
@@ -25,6 +26,17 @@ import {
   PublicPackageResponseDto,
   UpdatePackageDto,
 } from './dto/packages.dto';
+
+const mediaImageSelect = {
+  id: true,
+  secureUrl: true,
+  width: true,
+  height: true,
+  format: true,
+  altText: true,
+  position: true,
+  isCover: true,
+} satisfies Prisma.PackageImageSelect;
 
 const packageSelect = {
   id: true,
@@ -44,7 +56,16 @@ const packageSelect = {
     select: {
       quantity: true,
       accommodationType: {
-        select: { id: true, name: true, maxGuests: true, status: true },
+        select: {
+          id: true,
+          name: true,
+          maxGuests: true,
+          status: true,
+          images: {
+            select: mediaImageSelect,
+            orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }],
+          },
+        },
       },
     },
     orderBy: { accommodationType: { name: 'asc' as const } },
@@ -54,16 +75,7 @@ const packageSelect = {
     orderBy: { position: 'asc' as const },
   },
   images: {
-    select: {
-      id: true,
-      secureUrl: true,
-      width: true,
-      height: true,
-      format: true,
-      altText: true,
-      position: true,
-      isCover: true,
-    },
+    select: mediaImageSelect,
     orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }],
   },
   createdAt: true,
@@ -71,6 +83,9 @@ const packageSelect = {
 } satisfies Prisma.PackageSelect;
 
 type PackageRecord = Prisma.PackageGetPayload<{ select: typeof packageSelect }>;
+type MediaImageRecord = Prisma.PackageImageGetPayload<{
+  select: typeof mediaImageSelect;
+}>;
 type RequirementInput = {
   accommodationTypeId: string;
   quantity: number;
@@ -499,21 +514,20 @@ export class PackagesService {
       status: record.status,
       requirements: record.requirements.map(
         ({ accommodationType, quantity }) => ({
-          accommodationType,
+          accommodationType: {
+            id: accommodationType.id,
+            name: accommodationType.name,
+            maxGuests: accommodationType.maxGuests,
+            status: accommodationType.status,
+            images: accommodationType.images.map((image) =>
+              this.toImageResponse(image),
+            ),
+          },
           quantity,
         }),
       ),
       inclusions: record.inclusions.map(({ text }) => text),
-      images: record.images.map((image) => ({
-        id: image.id,
-        url: image.secureUrl,
-        width: image.width,
-        height: image.height,
-        format: image.format,
-        altText: image.altText,
-        position: image.position,
-        isCover: image.isCover,
-      })),
+      images: record.images.map((image) => this.toImageResponse(image)),
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
     };
@@ -540,12 +554,26 @@ export class PackagesService {
             id: accommodationType.id,
             name: accommodationType.name,
             maxGuests: accommodationType.maxGuests,
+            images: accommodationType.images,
           },
           quantity,
         }),
       ),
       inclusions: response.inclusions,
       images: response.images,
+    };
+  }
+
+  private toImageResponse(image: MediaImageRecord): MediaImageResponseDto {
+    return {
+      id: image.id,
+      url: image.secureUrl,
+      width: image.width,
+      height: image.height,
+      format: image.format,
+      altText: image.altText,
+      position: image.position,
+      isCover: image.isCover,
     };
   }
 
