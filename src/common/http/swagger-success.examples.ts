@@ -285,6 +285,17 @@ export const EQUIPMENT_CATEGORY_LIST_EXAMPLE = {
   pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
 };
 
+export const EQUIPMENT_TYPE_IMAGE_EXAMPLE = {
+  id: '9f64d38c-1f42-4c52-b5d0-485ce642bf80',
+  url: 'https://res.cloudinary.com/munimuni/image/upload/single-kayak.jpg',
+  width: 1600,
+  height: 1200,
+  format: 'jpg',
+  altText: 'Single kayak beside the resort lagoon',
+  position: 0,
+  isCover: true,
+};
+
 export const EQUIPMENT_TYPE_EXAMPLE = {
   id: '6e5a64b5-7e6e-48bc-b13c-4b29a0245d52',
   category: {
