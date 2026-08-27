@@ -13,6 +13,32 @@ function imageFile(buffer: Buffer, mimetype: string): Express.Multer.File {
   } as Express.Multer.File;
 }
 
+function validJpeg(): Buffer {
+  return Buffer.from([
+    0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01,
+    0x01, 0x11, 0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f,
+    0x00, 0x00, 0xff, 0xd9,
+  ]);
+}
+
+function validPng(): Buffer {
+  return Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  );
+}
+
+function validWebp(): Buffer {
+  const buffer = Buffer.alloc(26);
+  buffer.write('RIFF', 0, 'ascii');
+  buffer.writeUInt32LE(buffer.length - 8, 4);
+  buffer.write('WEBP', 8, 'ascii');
+  buffer.write('VP8L', 12, 'ascii');
+  buffer.writeUInt32LE(5, 16);
+  buffer.set([0x2f, 0x00, 0x00, 0x00, 0x00], 20);
+  return buffer;
+}
+
 describe('ImageFileValidator', () => {
   const validator = new ImageFileValidator();
 
@@ -20,17 +46,17 @@ describe('ImageFileValidator', () => {
     {
       name: 'JPEG',
       mimeType: 'image/jpeg' as const,
-      buffer: Buffer.from([0xff, 0xd8, 0xff, 0xdb]),
+      buffer: validJpeg(),
     },
     {
       name: 'PNG',
       mimeType: 'image/png' as const,
-      buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      buffer: validPng(),
     },
     {
       name: 'WebP',
       mimeType: 'image/webp' as const,
-      buffer: Buffer.from('RIFF0000WEBP', 'ascii'),
+      buffer: validWebp(),
     },
   ])('accepts $name content', ({ buffer, mimeType }) => {
     expect(validator.validate(imageFile(buffer, mimeType))).toEqual({
@@ -41,7 +67,7 @@ describe('ImageFileValidator', () => {
   });
 
   it('normalizes the image/jpg alias to image/jpeg', () => {
-    const buffer = Buffer.from([0xff, 0xd8, 0xff, 0xdb]);
+    const buffer = validJpeg();
 
     expect(validator.validate(imageFile(buffer, 'image/jpg')).mimeType).toBe(
       'image/jpeg',
@@ -70,8 +96,31 @@ describe('ImageFileValidator', () => {
     ).toThrow('Image file must contain valid JPEG, PNG, or WebP content');
   });
 
+  it.each([
+    ['JPEG', Buffer.from([0xff, 0xd8, 0xff]), 'image/jpeg'],
+    [
+      'PNG',
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      'image/png',
+    ],
+    ['WebP', Buffer.from('RIFF0000WEBP', 'ascii'), 'image/webp'],
+  ])('rejects truncated %s content', (_name, buffer, mimeType) => {
+    expect(() => validator.validate(imageFile(buffer, mimeType))).toThrow(
+      'Image file must contain valid JPEG, PNG, or WebP content',
+    );
+  });
+
+  it('rejects a PNG with a corrupted chunk CRC', () => {
+    const buffer = validPng();
+    buffer[29] ^= 0x01;
+
+    expect(() => validator.validate(imageFile(buffer, 'image/png'))).toThrow(
+      'Image file must contain valid JPEG, PNG, or WebP content',
+    );
+  });
+
   it('rejects a declared MIME type that does not match the content', () => {
-    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const png = validPng();
 
     expect(() => validator.validate(imageFile(png, 'image/jpeg'))).toThrow(
       'Image MIME type does not match its file content',

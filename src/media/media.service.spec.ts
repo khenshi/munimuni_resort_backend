@@ -14,9 +14,10 @@ describe('MediaService', () => {
     mimeType: 'image/jpeg',
     sizeBytes: 3,
   };
-  const validate: jest.MockedFunction<ImageFileValidator['validate']> = jest.fn(
-    () => validatedFile,
-  );
+  const validate = jest.fn<
+    ReturnType<ImageFileValidator['validate']>,
+    Parameters<ImageFileValidator['validate']>
+  >(() => validatedFile);
   const fileValidator = { validate } as unknown as ImageFileValidator;
   const uploadImage: jest.MockedFunction<MediaProvider['uploadImage']> =
     jest.fn();

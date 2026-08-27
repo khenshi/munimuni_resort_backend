@@ -19,7 +19,7 @@ const uploadResponse = {
   width: 1600,
   height: 1200,
   bytes: 123_456,
-} as UploadApiResponse;
+} as unknown as UploadApiResponse;
 
 describe('CloudinaryProvider', () => {
   const uploadStream = jest.fn();
