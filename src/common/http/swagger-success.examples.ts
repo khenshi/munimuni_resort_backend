@@ -48,6 +48,41 @@ export const USER_LIST_EXAMPLE = {
   },
 };
 
+export const GUEST_PROFILE_EXAMPLE = {
+  id: '8fec9ab6-14e6-4b1a-8192-bd797693369e',
+  firstName: 'Maria',
+  lastName: 'Santos',
+  email: 'maria@example.com',
+  phone: '+639171234567',
+  address: 'San Pablo City, Laguna',
+  reservationCount: 2,
+  lastReservationAt: '2026-08-27T08:00:00.000Z',
+  createdAt: '2026-08-25T08:00:00.000Z',
+  updatedAt: '2026-08-27T08:00:00.000Z',
+};
+
+export const GUEST_PROFILE_LIST_EXAMPLE = {
+  data: [GUEST_PROFILE_EXAMPLE],
+  pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+};
+
+export const GUEST_PROFILE_DETAIL_EXAMPLE = {
+  ...GUEST_PROFILE_EXAMPLE,
+  reservations: [
+    {
+      id: 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80',
+      bookingReference: 'MUNI-ABCD1234EF567890',
+      packageName: 'Family Overnight Package',
+      startDate: '2026-09-05',
+      endDate: '2026-09-07',
+      guestCount: 4,
+      status: 'CONFIRMED',
+      totalAmount: '5000.00',
+      createdAt: '2026-08-27T08:00:00.000Z',
+    },
+  ],
+};
+
 export const ROLE_EXAMPLE = {
   key: 'MANAGER',
   name: 'Manager',

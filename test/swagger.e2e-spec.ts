@@ -11,6 +11,7 @@ import {
   EQUIPMENT_TYPE_EXAMPLE,
   EQUIPMENT_TYPE_IMAGE_EXAMPLE,
   EQUIPMENT_TYPE_IMAGE_LIST_EXAMPLE,
+  GUEST_PROFILE_DETAIL_EXAMPLE,
   PACKAGE_IMAGE_EXAMPLE,
   PACKAGE_IMAGE_LIST_EXAMPLE,
   PACKAGE_EXAMPLE,
@@ -102,6 +103,10 @@ describe('Swagger response examples (e2e)', () => {
       paths['/api/v1/reservations/{id}']?.get?.responses?.['200']?.content?.[
         'application/json'
       ];
+    const guestProfile =
+      paths['/api/v1/guests/{id}']?.get?.responses?.['200']?.content?.[
+        'application/json'
+      ];
 
     expect(login?.schema).toBeDefined();
     expect(login?.examples?.success?.value).toEqual(AUTH_RESPONSE_EXAMPLE);
@@ -143,6 +148,10 @@ describe('Swagger response examples (e2e)', () => {
     expect(staffReservation?.schema).toBeDefined();
     expect(staffReservation?.examples?.success?.value).toEqual(
       STAFF_RESERVATION_EXAMPLE,
+    );
+    expect(guestProfile?.schema).toBeDefined();
+    expect(guestProfile?.examples?.success?.value).toEqual(
+      GUEST_PROFILE_DETAIL_EXAMPLE,
     );
 
     const imageRoutes = [

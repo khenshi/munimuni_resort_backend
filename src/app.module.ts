@@ -11,6 +11,7 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from './auth/guards/permissions.guard';
 import { Environment, validateEnvironment } from './config/environment.schema';
 import { HealthModule } from './health/health.module';
+import { GuestsModule } from './guests/guests.module';
 import { EquipmentModule } from './equipment/equipment.module';
 import { PermissionsModule } from './permissions/permissions.module';
 import { PackagesModule } from './packages/packages.module';
@@ -70,6 +71,7 @@ import { UsersModule } from './users/users.module';
     AuditModule,
     AuthModule,
     HealthModule,
+    GuestsModule,
     PermissionsModule,
     PackagesModule,
     ReservationsModule,
