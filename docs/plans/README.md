@@ -15,8 +15,10 @@ implemented yet. These documents may change as resort workflows become clearer.
 
 ## Current sequence
 
-No milestone is currently planned. Add the next approved milestone here before
-implementation begins.
+1. [Milestone 12: Guest Profiles and Occupant Registration](./12-guest-profiles-and-occupants.md)
+
+This milestone establishes reusable booking-contact history and progressively
+collects actual attendee information before check-in and payments.
 
 ## Completed plan records
 
