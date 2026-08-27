@@ -178,6 +178,7 @@ model AccommodationType {
   status                  AccommodationTypeStatus               @default(INACTIVE)
   units                   AccommodationUnit[]
   amenities               AccommodationTypeAmenity[]
+  images                  AccommodationTypeImage[]
   packageRequirements     PackageAccommodationRequirement[]
   reservationRequirements ReservationAccommodationRequirement[]
   createdAt               DateTime                              @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -185,6 +186,29 @@ model AccommodationType {
 
   @@index([status])
   @@map("accommodation_types")
+}
+
+model AccommodationTypeImage {
+  id                  String            @id @default(uuid()) @db.Uuid
+  accommodationTypeId String            @map("accommodation_type_id") @db.Uuid
+  accommodationType   AccommodationType @relation(fields: [accommodationTypeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  providerAssetId     String            @unique @map("provider_asset_id") @db.VarChar(255)
+  publicId            String            @map("public_id") @db.VarChar(500)
+  secureUrl           String            @map("secure_url") @db.VarChar(2048)
+  format              String            @db.VarChar(32)
+  mimeType            String            @map("mime_type") @db.VarChar(64)
+  width               Int
+  height              Int
+  sizeBytes           Int               @map("size_bytes")
+  altText             String?           @map("alt_text") @db.VarChar(200)
+  position            Int
+  isCover             Boolean           @default(false) @map("is_cover")
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([accommodationTypeId, position])
+  @@index([accommodationTypeId])
+  @@map("accommodation_type_images")
 }
 
 model AccommodationUnit {
