@@ -141,6 +141,17 @@ export const ACCOMMODATION_TYPE_EXAMPLE = {
   updatedAt: '2026-08-20T08:00:00.000Z',
 };
 
+export const ACCOMMODATION_TYPE_IMAGE_EXAMPLE = {
+  id: 'd7236e2e-9f0f-4536-97d2-7dcde7312d33',
+  url: 'https://res.cloudinary.com/munimuni/image/upload/deluxe-room.jpg',
+  width: 1600,
+  height: 1200,
+  format: 'jpg',
+  altText: 'Deluxe room facing the swimming pool',
+  position: 0,
+  isCover: true,
+};
+
 export const ACCOMMODATION_UNIT_EXAMPLE = {
   id: '88c9c5ef-d0ec-45dd-94eb-ac36d8eb0b43',
   code: 'D-01',
