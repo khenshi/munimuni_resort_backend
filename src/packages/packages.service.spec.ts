@@ -21,6 +21,7 @@ describe('PackagesService', () => {
       create: jest.fn(),
       findMany: jest.fn(),
       count: jest.fn(),
+      findUnique: jest.fn(),
       findFirst: jest.fn(),
     },
     accommodationType: {
@@ -65,6 +66,7 @@ describe('PackagesService', () => {
       status: 'DRAFT',
       requirements: [],
       inclusions: [],
+      images: [],
       createdAt: new Date('2026-08-21T08:00:00.000Z'),
       updatedAt: new Date('2026-08-21T08:00:00.000Z'),
     });
@@ -115,6 +117,7 @@ describe('PackagesService', () => {
       status: 'DRAFT',
       requirements: [],
       inclusions: [],
+      images: [],
       createdAt: new Date('2026-08-25T08:00:00.000Z'),
       updatedAt: new Date('2026-08-25T08:00:00.000Z'),
     });
@@ -228,5 +231,61 @@ describe('PackagesService', () => {
         },
       }),
     );
+  });
+
+  it('returns ordered provider-safe images to staff and public clients', async () => {
+    const record = {
+      id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+      name: 'Basic Day Tour',
+      slug: 'basic-day-tour',
+      shortDescription: null,
+      description: null,
+      type: 'DAY_TOUR',
+      pricingMode: 'PER_PERSON',
+      basePrice: null,
+      weekdayPricePerGuest: new Prisma.Decimal('250.00'),
+      weekendPricePerGuest: new Prisma.Decimal('300.00'),
+      includedGuests: null,
+      maxGuests: null,
+      status: 'ACTIVE',
+      requirements: [],
+      inclusions: [],
+      images: [
+        {
+          id: '37d80af8-0542-45c8-a8c3-ea4bcba47725',
+          secureUrl:
+            'https://res.cloudinary.com/test/image/upload/package-cover.jpg',
+          width: 1600,
+          height: 1200,
+          format: 'jpg',
+          altText: 'Package cover',
+          position: 0,
+          isCover: true,
+        },
+      ],
+      createdAt: new Date('2026-08-27T08:00:00.000Z'),
+      updatedAt: new Date('2026-08-27T08:00:00.000Z'),
+    };
+    database.package.findUnique.mockResolvedValue(record);
+    database.package.findFirst.mockResolvedValue(record);
+
+    const staff = await service.findOne(record.id);
+    const publicPackage = await service.findPublicBySlug(record.slug);
+
+    expect(staff.images).toEqual([
+      {
+        id: '37d80af8-0542-45c8-a8c3-ea4bcba47725',
+        url: 'https://res.cloudinary.com/test/image/upload/package-cover.jpg',
+        width: 1600,
+        height: 1200,
+        format: 'jpg',
+        altText: 'Package cover',
+        position: 0,
+        isCover: true,
+      },
+    ]);
+    expect(publicPackage.images).toEqual(staff.images);
+    expect(staff.images[0]).not.toHaveProperty('providerAssetId');
+    expect(staff.images[0]).not.toHaveProperty('publicId');
   });
 });

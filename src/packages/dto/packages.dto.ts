@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { mediaImageResponseSchema } from '../../media/media.dto';
 
 const packageType = z.enum(['DAY_TOUR', 'OVERNIGHT']);
 const pricingMode = z.enum(['PER_PERSON', 'FIXED']);
@@ -239,6 +240,7 @@ const packageResponse = z.object({
     }),
   ),
   inclusions: z.array(z.string()),
+  images: z.array(mediaImageResponseSchema),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });

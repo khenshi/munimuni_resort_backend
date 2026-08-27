@@ -176,6 +176,17 @@ export const ACCOMMODATION_UNIT_LIST_EXAMPLE = {
   pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
 };
 
+export const PACKAGE_IMAGE_EXAMPLE = {
+  id: '37d80af8-0542-45c8-a8c3-ea4bcba47725',
+  url: 'https://res.cloudinary.com/munimuni/image/upload/package-family.jpg',
+  width: 1600,
+  height: 1200,
+  format: 'jpg',
+  altText: 'Family enjoying the resort swimming pool',
+  position: 0,
+  isCover: true,
+};
+
 export const PACKAGE_EXAMPLE = {
   id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
   name: 'Family Overnight Package',
@@ -203,6 +214,7 @@ export const PACKAGE_EXAMPLE = {
     },
   ],
   inclusions: ['Entrance for 8 guests', 'Swimming pool access'],
+  images: [PACKAGE_IMAGE_EXAMPLE],
   createdAt: '2026-08-21T08:00:00.000Z',
   updatedAt: '2026-08-21T08:00:00.000Z',
 };
@@ -236,6 +248,7 @@ export const PUBLIC_PACKAGE_EXAMPLE = {
     }),
   ),
   inclusions: PACKAGE_EXAMPLE.inclusions,
+  images: PACKAGE_EXAMPLE.images,
 };
 
 export const PUBLIC_PACKAGE_LIST_EXAMPLE = {

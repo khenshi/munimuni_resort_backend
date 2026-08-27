@@ -53,6 +53,19 @@ const packageSelect = {
     select: { text: true },
     orderBy: { position: 'asc' as const },
   },
+  images: {
+    select: {
+      id: true,
+      secureUrl: true,
+      width: true,
+      height: true,
+      format: true,
+      altText: true,
+      position: true,
+      isCover: true,
+    },
+    orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }],
+  },
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.PackageSelect;
@@ -491,6 +504,16 @@ export class PackagesService {
         }),
       ),
       inclusions: record.inclusions.map(({ text }) => text),
+      images: record.images.map((image) => ({
+        id: image.id,
+        url: image.secureUrl,
+        width: image.width,
+        height: image.height,
+        format: image.format,
+        altText: image.altText,
+        position: image.position,
+        isCover: image.isCover,
+      })),
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
     };
@@ -522,6 +545,7 @@ export class PackagesService {
         }),
       ),
       inclusions: response.inclusions,
+      images: response.images,
     };
   }
 

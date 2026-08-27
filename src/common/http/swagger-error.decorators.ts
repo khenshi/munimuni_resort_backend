@@ -34,6 +34,9 @@ export const ApiNotFoundError = (description: string) =>
 export const ApiConflictError = (description: string) =>
   ApiErrorResponse(HttpStatus.CONFLICT, description);
 
+export const ApiBadGatewayError = (description: string) =>
+  ApiErrorResponse(HttpStatus.BAD_GATEWAY, description);
+
 export const ApiRateLimitError = () =>
   ApiErrorResponse(HttpStatus.TOO_MANY_REQUESTS, 'Rate limit exceeded');
 
