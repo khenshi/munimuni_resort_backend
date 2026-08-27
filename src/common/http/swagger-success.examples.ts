@@ -139,6 +139,22 @@ export const ACCOMMODATION_TYPE_IMAGE_EXAMPLE = {
   isCover: true,
 };
 
+export const ACCOMMODATION_TYPE_IMAGE_LIST_EXAMPLE = {
+  images: [
+    ACCOMMODATION_TYPE_IMAGE_EXAMPLE,
+    {
+      id: '713902c9-7d0f-4969-892f-4526fe26077e',
+      url: 'https://res.cloudinary.com/munimuni/image/upload/deluxe-room-patio.jpg',
+      width: 1600,
+      height: 1200,
+      format: 'jpg',
+      altText: 'Private patio outside the deluxe room',
+      position: 1,
+      isCover: false,
+    },
+  ],
+};
+
 export const ACCOMMODATION_TYPE_EXAMPLE = {
   id: 'ce56cc18-9272-490c-900a-c459db55fef5',
   name: 'Deluxe Room',
@@ -146,7 +162,7 @@ export const ACCOMMODATION_TYPE_EXAMPLE = {
   maxGuests: 4,
   status: 'ACTIVE',
   amenities: [AMENITY_EXAMPLE],
-  images: [ACCOMMODATION_TYPE_IMAGE_EXAMPLE],
+  images: ACCOMMODATION_TYPE_IMAGE_LIST_EXAMPLE.images,
   unitCount: 3,
   activeUnitCount: 2,
   createdAt: '2026-08-20T08:00:00.000Z',
@@ -165,6 +181,7 @@ export const ACCOMMODATION_UNIT_EXAMPLE = {
     maxGuests: ACCOMMODATION_TYPE_EXAMPLE.maxGuests,
     status: ACCOMMODATION_TYPE_EXAMPLE.status,
   },
+  images: ACCOMMODATION_TYPE_EXAMPLE.images,
   createdAt: '2026-08-20T08:00:00.000Z',
   updatedAt: '2026-08-20T08:00:00.000Z',
 };
@@ -199,6 +216,22 @@ export const PACKAGE_IMAGE_EXAMPLE = {
   isCover: true,
 };
 
+export const PACKAGE_IMAGE_LIST_EXAMPLE = {
+  images: [
+    PACKAGE_IMAGE_EXAMPLE,
+    {
+      id: '6779035d-8964-4920-8577-89c78495963c',
+      url: 'https://res.cloudinary.com/munimuni/image/upload/package-villa.jpg',
+      width: 1600,
+      height: 1200,
+      format: 'jpg',
+      altText: 'Villa included in the family overnight package',
+      position: 1,
+      isCover: false,
+    },
+  ],
+};
+
 export const PACKAGE_EXAMPLE = {
   id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
   name: 'Family Overnight Package',
@@ -227,7 +260,7 @@ export const PACKAGE_EXAMPLE = {
     },
   ],
   inclusions: ['Entrance for 8 guests', 'Swimming pool access'],
-  images: [PACKAGE_IMAGE_EXAMPLE],
+  images: PACKAGE_IMAGE_LIST_EXAMPLE.images,
   createdAt: '2026-08-21T08:00:00.000Z',
   updatedAt: '2026-08-21T08:00:00.000Z',
 };
@@ -296,6 +329,22 @@ export const EQUIPMENT_TYPE_IMAGE_EXAMPLE = {
   isCover: true,
 };
 
+export const EQUIPMENT_TYPE_IMAGE_LIST_EXAMPLE = {
+  images: [
+    EQUIPMENT_TYPE_IMAGE_EXAMPLE,
+    {
+      id: '90430d6e-cd51-4634-b2cc-e37b47fc5dcb',
+      url: 'https://res.cloudinary.com/munimuni/image/upload/kayak-seat.jpg',
+      width: 1600,
+      height: 1200,
+      format: 'jpg',
+      altText: 'Seat and paddle supplied with the single kayak',
+      position: 1,
+      isCover: false,
+    },
+  ],
+};
+
 export const EQUIPMENT_TYPE_EXAMPLE = {
   id: '6e5a64b5-7e6e-48bc-b13c-4b29a0245d52',
   category: {
@@ -311,7 +360,7 @@ export const EQUIPMENT_TYPE_EXAMPLE = {
   rentalPrice: '350.00',
   pricingMode: 'PER_HOUR',
   status: 'INACTIVE',
-  images: [EQUIPMENT_TYPE_IMAGE_EXAMPLE],
+  images: EQUIPMENT_TYPE_IMAGE_LIST_EXAMPLE.images,
   stock: { total: 0, unavailable: 0, available: 0 },
   createdAt: '2026-08-21T08:00:00.000Z',
   updatedAt: '2026-08-21T08:00:00.000Z',

@@ -48,6 +48,7 @@ const accommodationUnitSchema = z.object({
   description: z.string().nullable(),
   status: accommodationUnitStatus,
   accommodationType: accommodationTypeSummarySchema,
+  images: z.array(mediaImageResponseSchema),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });

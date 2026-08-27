@@ -18,12 +18,13 @@ const actor = {
 
 describe('AccommodationsService', () => {
   const findAccommodationTypes = jest.fn<Promise<unknown[]>, [unknown]>();
+  const findAccommodationUnit = jest.fn<Promise<unknown>, [unknown]>();
   const database = {
     accommodationType: {
       findMany: findAccommodationTypes,
     },
     accommodationUnit: {
-      findUnique: jest.fn(),
+      findUnique: findAccommodationUnit,
       count: jest.fn(),
       update: jest.fn(),
     },
@@ -160,5 +161,62 @@ describe('AccommodationsService', () => {
       { position: 'asc' },
       { id: 'asc' },
     ]);
+  });
+
+  it('inherits ordered type images in accommodation unit responses', async () => {
+    findAccommodationUnit.mockResolvedValue({
+      id: '88c9c5ef-d0ec-45dd-94eb-ac36d8eb0b43',
+      code: 'D-01',
+      name: 'Deluxe Room 1',
+      description: null,
+      status: AccommodationUnitStatus.ACTIVE,
+      accommodationType: {
+        id: 'ce56cc18-9272-490c-900a-c459db55fef5',
+        name: 'Deluxe Room',
+        maxGuests: 4,
+        status: AccommodationTypeStatus.ACTIVE,
+        images: [
+          {
+            id: 'd7236e2e-9f0f-4536-97d2-7dcde7312d33',
+            secureUrl:
+              'https://res.cloudinary.com/test/image/upload/deluxe-room.jpg',
+            width: 1600,
+            height: 1200,
+            format: 'jpg',
+            altText: null,
+            position: 0,
+            isCover: true,
+            providerAssetId: 'must-not-leak',
+            publicId: 'must-not-leak',
+          },
+        ],
+      },
+      createdAt: new Date('2026-08-20T08:00:00.000Z'),
+      updatedAt: new Date('2026-08-27T08:00:00.000Z'),
+    });
+
+    const response = await service.getUnit(
+      '88c9c5ef-d0ec-45dd-94eb-ac36d8eb0b43',
+    );
+
+    expect(response.images).toEqual([
+      {
+        id: 'd7236e2e-9f0f-4536-97d2-7dcde7312d33',
+        url: 'https://res.cloudinary.com/test/image/upload/deluxe-room.jpg',
+        width: 1600,
+        height: 1200,
+        format: 'jpg',
+        altText: null,
+        position: 0,
+        isCover: true,
+      },
+    ]);
+    expect(response.accommodationType).not.toHaveProperty('images');
+    expect(response.images[0]).not.toHaveProperty('providerAssetId');
+    expect(response.images[0]).not.toHaveProperty('publicId');
+    expect(findAccommodationUnit.mock.calls[0]?.[0]).toHaveProperty(
+      'select.accommodationType.select.images.orderBy',
+      [{ position: 'asc' }, { id: 'asc' }],
+    );
   });
 });

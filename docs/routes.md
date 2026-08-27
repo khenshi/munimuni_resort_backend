@@ -1,0 +1,139 @@
+# API Route Reference
+
+All routes are relative to `/api/v1`. Swagger at `/api/v1/docs` is the exact
+request and response schema reference when `SWAGGER_ENABLED=true`.
+
+## Media response contract
+
+Resource reads return an ordered `images` array using this public shape:
+
+```json
+{
+  "id": "37d80af8-0542-45c8-a8c3-ea4bcba47725",
+  "url": "https://res.cloudinary.com/munimuni/image/upload/package-family.jpg",
+  "width": 1600,
+  "height": 1200,
+  "format": "jpg",
+  "altText": "Family enjoying the resort swimming pool",
+  "position": 0,
+  "isCover": true
+}
+```
+
+An empty gallery is `[]`, not `null`. Responses never contain provider asset
+IDs, Cloudinary public IDs, credentials, or internal folder names.
+
+These existing reads include images:
+
+| Access | Method | Route                         | Image source                           |
+| ------ | ------ | ----------------------------- | -------------------------------------- |
+| Public | `GET`  | `/public/accommodation-types` | Accommodation-type gallery             |
+| Public | `GET`  | `/public/packages`            | Package and requirement type galleries |
+| Public | `GET`  | `/public/packages/:slug`      | Package and requirement type galleries |
+| Staff  | `GET`  | `/accommodation-types`        | Accommodation-type gallery             |
+| Staff  | `GET`  | `/accommodation-types/:id`    | Accommodation-type gallery             |
+| Staff  | `GET`  | `/accommodation-units`        | Inherited accommodation-type gallery   |
+| Staff  | `GET`  | `/accommodation-units/:id`    | Inherited accommodation-type gallery   |
+| Staff  | `GET`  | `/packages`                   | Package and requirement type galleries |
+| Staff  | `GET`  | `/packages/:id`               | Package and requirement type galleries |
+| Staff  | `GET`  | `/equipment-types`            | Equipment-type gallery                 |
+| Staff  | `GET`  | `/equipment-types/:id`        | Equipment-type gallery                 |
+| Staff  | `GET`  | `/equipment-assets`           | Inherited equipment-type gallery       |
+| Staff  | `GET`  | `/equipment-assets/:id`       | Inherited equipment-type gallery       |
+
+Package requirement objects expose their ordered images at
+`requirement.accommodationType.images`. Accommodation units and equipment assets
+expose their type-owned gallery as the resource's `images`; no image rows are
+copied to the individual unit or asset.
+
+## Staff image routes
+
+All staff image routes require a bearer access token and the permission shown.
+The existing global rate limit also applies.
+
+### Package images
+
+| Method   | Route                           | Permission        | Success               |
+| -------- | ------------------------------- | ----------------- | --------------------- |
+| `POST`   | `/packages/:id/images`          | `packages:update` | `201` image           |
+| `PUT`    | `/packages/:id/images/order`    | `packages:update` | `200` ordered gallery |
+| `PATCH`  | `/packages/:id/images/:imageId` | `packages:update` | `200` image           |
+| `DELETE` | `/packages/:id/images/:imageId` | `packages:update` | `204` empty body      |
+
+Maximum gallery size: 10 images.
+
+### Accommodation-type images
+
+| Method   | Route                                      | Permission              | Success               |
+| -------- | ------------------------------------------ | ----------------------- | --------------------- |
+| `POST`   | `/accommodation-types/:id/images`          | `accommodations:update` | `201` image           |
+| `PUT`    | `/accommodation-types/:id/images/order`    | `accommodations:update` | `200` ordered gallery |
+| `PATCH`  | `/accommodation-types/:id/images/:imageId` | `accommodations:update` | `200` image           |
+| `DELETE` | `/accommodation-types/:id/images/:imageId` | `accommodations:update` | `204` empty body      |
+
+Maximum gallery size: 10 images.
+
+### Equipment-type images
+
+| Method   | Route                                  | Permission         | Success               |
+| -------- | -------------------------------------- | ------------------ | --------------------- |
+| `POST`   | `/equipment-types/:id/images`          | `equipment:update` | `201` image           |
+| `PUT`    | `/equipment-types/:id/images/order`    | `equipment:update` | `200` ordered gallery |
+| `PATCH`  | `/equipment-types/:id/images/:imageId` | `equipment:update` | `200` image           |
+| `DELETE` | `/equipment-types/:id/images/:imageId` | `equipment:update` | `204` empty body      |
+
+Maximum gallery size: 5 images.
+
+## Image requests
+
+Upload one image per `multipart/form-data` request:
+
+| Field     | Required | Rules                                             |
+| --------- | -------- | ------------------------------------------------- |
+| `file`    | Yes      | Decoded JPEG, PNG, or WebP; maximum 5 MB          |
+| `altText` | No       | String up to 200 characters; blank becomes `null` |
+| `isCover` | No       | Boolean; first image defaults to cover            |
+
+The server validates the file content and generates its storage key. Clients
+cannot provide a provider public ID or target folder.
+
+Reorder requests replace the entire order:
+
+```json
+{
+  "imageIds": [
+    "37d80af8-0542-45c8-a8c3-ea4bcba47725",
+    "6779035d-8964-4920-8577-89c78495963c"
+  ]
+}
+```
+
+Every current image ID must appear exactly once. Patch requests require at least
+one supported field:
+
+```json
+{
+  "altText": "Family enjoying the resort swimming pool",
+  "isCover": true
+}
+```
+
+Selecting a cover unsets the previous cover transactionally. Setting
+`isCover: false` is allowed. Deleting the cover promotes the first remaining
+image, and deletion compacts positions back to `0..n-1`.
+
+## Image errors
+
+All errors use the standard API error body documented by Swagger.
+
+| Status | Meaning                                                                                              |
+| ------ | ---------------------------------------------------------------------------------------------------- |
+| `400`  | Missing, empty, malformed, unsupported, or oversized file; invalid body/order; gallery limit reached |
+| `401`  | Missing or invalid access token                                                                      |
+| `403`  | Required update permission is missing                                                                |
+| `404`  | Owner or owned image does not exist                                                                  |
+| `409`  | Concurrent order or cover conflict could not be retried                                              |
+| `429`  | Global request limit exceeded                                                                        |
+| `502`  | Media provider upload or deletion failed                                                             |
+
+Provider response bodies and credentials are never returned to clients.

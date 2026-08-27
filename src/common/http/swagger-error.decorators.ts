@@ -1,9 +1,76 @@
 import { HttpStatus, applyDecorators } from '@nestjs/common';
-import { ApiResponse } from '@nestjs/swagger';
+import { ApiExtraModels, ApiResponse, getSchemaPath } from '@nestjs/swagger';
 import { HttpErrorResponseDto } from './error-response.dto';
 
+const errorNames: Partial<Record<HttpStatus, string>> = {
+  [HttpStatus.BAD_REQUEST]: 'Bad Request',
+  [HttpStatus.UNAUTHORIZED]: 'Unauthorized',
+  [HttpStatus.FORBIDDEN]: 'Forbidden',
+  [HttpStatus.NOT_FOUND]: 'Not Found',
+  [HttpStatus.CONFLICT]: 'Conflict',
+  [HttpStatus.TOO_MANY_REQUESTS]: 'Too Many Requests',
+  [HttpStatus.BAD_GATEWAY]: 'Bad Gateway',
+  [HttpStatus.SERVICE_UNAVAILABLE]: 'Service Unavailable',
+};
+
+const validationExample = {
+  statusCode: HttpStatus.BAD_REQUEST,
+  message: 'Request validation failed',
+  error: 'Bad Request',
+  errors: [
+    {
+      code: 'invalid_format',
+      message: 'Invalid UUID',
+      path: ['imageIds', 0],
+    },
+  ],
+};
+
+type SwaggerExamples = Record<
+  string,
+  { summary: string; value: Record<string, unknown> }
+>;
+
+function errorExamples(
+  status: HttpStatus,
+  description: string,
+): SwaggerExamples {
+  const documentedError = {
+    summary: description,
+    value: {
+      statusCode: status,
+      message: description,
+      error: errorNames[status] ?? 'Error',
+    },
+  };
+
+  if (status !== HttpStatus.BAD_REQUEST) {
+    return { error: documentedError };
+  }
+
+  return {
+    validation: {
+      summary: 'Zod request validation failed',
+      value: validationExample,
+    },
+    businessRule: documentedError,
+  };
+}
+
 function ApiErrorResponse(status: HttpStatus, description: string) {
-  return ApiResponse({ status, description, type: HttpErrorResponseDto });
+  return applyDecorators(
+    ApiExtraModels(HttpErrorResponseDto),
+    ApiResponse({
+      status,
+      description,
+      content: {
+        'application/json': {
+          schema: { $ref: getSchemaPath(HttpErrorResponseDto) },
+          examples: errorExamples(status, description),
+        },
+      },
+    }),
+  );
 }
 
 export const ApiProtectedErrors = () =>

@@ -86,7 +86,16 @@ const unitSelect = {
   description: true,
   status: true,
   accommodationType: {
-    select: { id: true, name: true, maxGuests: true, status: true },
+    select: {
+      id: true,
+      name: true,
+      maxGuests: true,
+      status: true,
+      images: {
+        select: mediaImageSelect,
+        orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }],
+      },
+    },
   },
   createdAt: true,
   updatedAt: true,
@@ -618,8 +627,11 @@ export class AccommodationsService {
   private toUnitResponse(
     record: AccommodationUnitRecord,
   ): AccommodationUnitResponseDto {
+    const { images, ...accommodationType } = record.accommodationType;
     return {
       ...record,
+      accommodationType,
+      images: images.map((image) => this.toImageResponse(image)),
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
     };

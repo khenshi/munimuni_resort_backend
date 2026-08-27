@@ -3,11 +3,16 @@ import { Test } from '@nestjs/testing';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from '../src/app.module';
 import {
+  ACCOMMODATION_TYPE_IMAGE_EXAMPLE,
+  ACCOMMODATION_TYPE_IMAGE_LIST_EXAMPLE,
   ACCOMMODATION_TYPE_EXAMPLE,
   AUTH_RESPONSE_EXAMPLE,
-  EQUIPMENT_TYPE_EXAMPLE,
   EQUIPMENT_ASSET_EXAMPLE,
+  EQUIPMENT_TYPE_EXAMPLE,
+  EQUIPMENT_TYPE_IMAGE_EXAMPLE,
+  EQUIPMENT_TYPE_IMAGE_LIST_EXAMPLE,
   PACKAGE_IMAGE_EXAMPLE,
+  PACKAGE_IMAGE_LIST_EXAMPLE,
   PACKAGE_EXAMPLE,
   PUBLIC_PACKAGE_EXAMPLE,
 } from '../src/common/http/swagger-success.examples';
@@ -31,7 +36,7 @@ type SwaggerOperation = {
   responses?: Record<string, SwaggerResponse>;
 };
 
-describe('Swagger success examples (e2e)', () => {
+describe('Swagger response examples (e2e)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
@@ -139,6 +144,89 @@ describe('Swagger success examples (e2e)', () => {
     expect(staffReservation?.examples?.success?.value).toEqual(
       STAFF_RESERVATION_EXAMPLE,
     );
+
+    const imageRoutes = [
+      {
+        path: '/api/v1/packages/{id}/images',
+        image: PACKAGE_IMAGE_EXAMPLE,
+        list: PACKAGE_IMAGE_LIST_EXAMPLE,
+      },
+      {
+        path: '/api/v1/accommodation-types/{id}/images',
+        image: ACCOMMODATION_TYPE_IMAGE_EXAMPLE,
+        list: ACCOMMODATION_TYPE_IMAGE_LIST_EXAMPLE,
+      },
+      {
+        path: '/api/v1/equipment-types/{id}/images',
+        image: EQUIPMENT_TYPE_IMAGE_EXAMPLE,
+        list: EQUIPMENT_TYPE_IMAGE_LIST_EXAMPLE,
+      },
+    ];
+
+    for (const route of imageRoutes) {
+      const upload =
+        paths[route.path]?.post?.responses?.['201']?.content?.[
+          'application/json'
+        ];
+      const reorder =
+        paths[`${route.path}/order`]?.put?.responses?.['200']?.content?.[
+          'application/json'
+        ];
+
+      expect(upload?.schema).toBeDefined();
+      expect(upload?.examples?.success?.value).toEqual(route.image);
+      expect(reorder?.schema).toBeDefined();
+      expect(reorder?.examples?.success?.value).toEqual(route.list);
+    }
+  });
+
+  it('documents standard and media-provider error bodies', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Test API').build(),
+    );
+    const paths = document.paths as unknown as Record<
+      string,
+      Record<string, SwaggerOperation>
+    >;
+    const responses =
+      paths['/api/v1/packages/{id}/images']?.post?.responses ?? {};
+    const validation = responses['400']?.content?.['application/json'];
+    const unauthorized = responses['401']?.content?.['application/json'];
+    const forbidden = responses['403']?.content?.['application/json'];
+    const notFound = responses['404']?.content?.['application/json'];
+    const conflict = responses['409']?.content?.['application/json'];
+    const providerFailure = responses['502']?.content?.['application/json'];
+
+    for (const response of [
+      validation,
+      unauthorized,
+      forbidden,
+      notFound,
+      conflict,
+      providerFailure,
+    ]) {
+      expect(response?.schema).toBeDefined();
+      expect(response?.examples).toBeDefined();
+    }
+
+    expect(validation?.examples?.validation?.value).toEqual({
+      statusCode: 400,
+      message: 'Request validation failed',
+      error: 'Bad Request',
+      errors: [
+        {
+          code: 'invalid_format',
+          message: 'Invalid UUID',
+          path: ['imageIds', 0],
+        },
+      ],
+    });
+    expect(providerFailure?.examples?.error?.value).toEqual({
+      statusCode: 502,
+      message: 'Media storage upload failed',
+      error: 'Bad Gateway',
+    });
   });
 
   afterAll(async () => app.close());

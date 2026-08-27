@@ -12,12 +12,14 @@ For an explanation of the first deployment failures and their fixes, see the
 Customer frontend ─┐
                    ├── HTTPS ── Render web service ── Neon pooled connection
 Business frontend ─┘                         │
-                                             └── Neon direct connection
-                                                 (migrations only)
+                                             ├── Neon direct connection
+                                             │   (migrations only)
+                                             └── Cloudinary CDN/media storage
 ```
 
-The API filesystem is disposable. Do not store uploads, backups, or business
-data on the Render instance.
+The API filesystem is disposable. Image uploads pass through the API to
+Cloudinary; image metadata is stored in PostgreSQL. Do not store uploads,
+backups, or business data on the Render instance.
 
 ## Before the first deployment
 
@@ -43,9 +45,10 @@ data on the Render instance.
 4. Review `git diff` for secrets. Never commit `.env` or copy connection URLs
    into documentation, issues, screenshots, or chat messages.
 
-The current Neon database has all eight migrations through Reservations
-Milestone 10. Reservation permissions were seeded explicitly. Do not seed on
-every application startup or ordinary deployment.
+Milestone 11 adds three migrations for package, accommodation-type, and
+equipment-type image metadata. Production must report all eleven repository
+migrations as applied. Reservation permissions were seeded explicitly. Do not
+seed on every application startup or ordinary deployment.
 
 ## Create the Render service
 
@@ -87,6 +90,28 @@ and never expose the API secret to either frontend. Development and production
 use separate credentials and environment-prefixed folders so their assets
 cannot overwrite one another.
 
+### Cloudinary setup
+
+Use production-specific Cloudinary credentials. The backend creates scoped
+folders in this form:
+
+```text
+munimuni/production/<resource-type>/<resource-id>
+```
+
+Do not create matching folders in Render or expose any Cloudinary secret as a
+frontend environment variable. Restrict dashboard access to authorized
+operators, configure usage alerts or a monthly usage review, and confirm the
+account can deliver automatic quality/format transformations used by the
+frontends.
+
+Cloudinary and PostgreSQL do not share a transaction. If a database write fails
+after upload, the API attempts to delete the uploaded provider asset. If a
+database write fails after provider deletion, structured logs identify the
+inconsistent image record for manual repair. Monitor these cleanup and
+inconsistency log events; do not retry by deleting database rows manually until
+the provider and record state are confirmed.
+
 ### Frontend origin and refresh cookie
 
 `CORS_ORIGINS` is a comma-separated allowlist with no wildcard:
@@ -127,8 +152,16 @@ Never use `prisma migrate dev` against the deployed database. Production uses:
 npm run prisma:migrate:deploy
 ```
 
-For the current first Render deployment, the database is already up to date, so
-no migration command is needed.
+For the Milestone 11 release, apply the three image migrations before deploying
+the application version that reads the new relations:
+
+```bash
+npm run prisma:migrate:deploy
+npx prisma migrate status
+```
+
+Run both commands with the production `DIRECT_URL`. `migrate status` must report
+no pending migrations before application traffic reaches the new version.
 
 For a future release containing a migration:
 
@@ -203,10 +236,18 @@ After automated health verification, test through Swagger or an API client:
 - Staff without `reservations:update` or `reservations:assign` receive `403` on
   the corresponding routes.
 - Staff accommodation, package, and equipment lists return expected responses.
+- Staff can upload one small test image to a designated test resource, reorder
+  it, update its alt text/cover state, and delete it again.
+- Public package responses contain ordered package images and ordered
+  accommodation-type images on requirements.
+- Equipment assets return their equipment type's ordered images without
+  provider IDs or internal folder names.
+- Invalid or oversized image uploads return `400`; provider failures return a
+  sanitized `502` without Cloudinary response details.
 - Application logs redact authorization and cookie headers.
 
-Do not perform destructive create/update tests against production unless the
-test records and cleanup procedure are intentional.
+Do not perform create/update tests against production unless the test resource,
+Cloudinary asset, and database cleanup procedure are intentional.
 
 ## Connect a frontend
 
@@ -264,6 +305,13 @@ generation even though application traffic uses the pooled URL.
 Read the validation error in service logs and compare every value with
 `.env.production.example`. Dashboard values for booleans and numbers are still
 entered as text.
+
+### Image upload returns `502`
+
+Confirm all three Cloudinary values belong to the same production account and
+that the account is available. Check structured server logs for the operation
+and resource ID. Do not return or paste provider response bodies, API secrets,
+or signed values into client errors, tickets, or chat.
 
 ### Readiness returns `503`
 

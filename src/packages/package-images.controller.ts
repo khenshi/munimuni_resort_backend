@@ -36,7 +36,10 @@ import {
   ApiValidationError,
 } from '../common/http/swagger-error.decorators';
 import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
-import { PACKAGE_IMAGE_EXAMPLE } from '../common/http/swagger-success.examples';
+import {
+  PACKAGE_IMAGE_EXAMPLE,
+  PACKAGE_IMAGE_LIST_EXAMPLE,
+} from '../common/http/swagger-success.examples';
 import { ImageUploadErrorInterceptor } from '../media/image-upload-error.interceptor';
 import { MediaImageResponseDto } from '../media/media.dto';
 import { MAX_IMAGE_SIZE_BYTES } from '../media/media.types';
@@ -110,9 +113,7 @@ export class PackageImagesController {
   @ApiValidationError()
   @ApiNotFoundError('Package not found')
   @ApiConflictError('Package image gallery changed; retry the request')
-  @ApiSuccessExample(PackageImageListResponseDto, {
-    images: [PACKAGE_IMAGE_EXAMPLE],
-  })
+  @ApiSuccessExample(PackageImageListResponseDto, PACKAGE_IMAGE_LIST_EXAMPLE)
   @ZodResponse({ status: HttpStatus.OK, type: PackageImageListResponseDto })
   reorder(
     @CurrentUser() actor: AccessTokenPayload,

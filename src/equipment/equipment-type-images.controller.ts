@@ -36,7 +36,10 @@ import {
   ApiValidationError,
 } from '../common/http/swagger-error.decorators';
 import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
-import { EQUIPMENT_TYPE_IMAGE_EXAMPLE } from '../common/http/swagger-success.examples';
+import {
+  EQUIPMENT_TYPE_IMAGE_EXAMPLE,
+  EQUIPMENT_TYPE_IMAGE_LIST_EXAMPLE,
+} from '../common/http/swagger-success.examples';
 import { ImageUploadErrorInterceptor } from '../media/image-upload-error.interceptor';
 import { MediaImageResponseDto } from '../media/media.dto';
 import { MAX_IMAGE_SIZE_BYTES } from '../media/media.types';
@@ -110,9 +113,10 @@ export class EquipmentTypeImagesController {
   @ApiValidationError()
   @ApiNotFoundError('Equipment type not found')
   @ApiConflictError('Equipment type image gallery changed; retry the request')
-  @ApiSuccessExample(EquipmentTypeImageListResponseDto, {
-    images: [EQUIPMENT_TYPE_IMAGE_EXAMPLE],
-  })
+  @ApiSuccessExample(
+    EquipmentTypeImageListResponseDto,
+    EQUIPMENT_TYPE_IMAGE_LIST_EXAMPLE,
+  )
   @ZodResponse({
     status: HttpStatus.OK,
     type: EquipmentTypeImageListResponseDto,

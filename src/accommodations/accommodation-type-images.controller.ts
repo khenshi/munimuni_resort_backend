@@ -36,7 +36,10 @@ import {
   ApiValidationError,
 } from '../common/http/swagger-error.decorators';
 import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
-import { ACCOMMODATION_TYPE_IMAGE_EXAMPLE } from '../common/http/swagger-success.examples';
+import {
+  ACCOMMODATION_TYPE_IMAGE_EXAMPLE,
+  ACCOMMODATION_TYPE_IMAGE_LIST_EXAMPLE,
+} from '../common/http/swagger-success.examples';
 import { ImageUploadErrorInterceptor } from '../media/image-upload-error.interceptor';
 import { MediaImageResponseDto } from '../media/media.dto';
 import { MAX_IMAGE_SIZE_BYTES } from '../media/media.types';
@@ -114,9 +117,10 @@ export class AccommodationTypeImagesController {
   @ApiConflictError(
     'Accommodation type image gallery changed; retry the request',
   )
-  @ApiSuccessExample(AccommodationTypeImageListResponseDto, {
-    images: [ACCOMMODATION_TYPE_IMAGE_EXAMPLE],
-  })
+  @ApiSuccessExample(
+    AccommodationTypeImageListResponseDto,
+    ACCOMMODATION_TYPE_IMAGE_LIST_EXAMPLE,
+  )
   @ZodResponse({
     status: HttpStatus.OK,
     type: AccommodationTypeImageListResponseDto,

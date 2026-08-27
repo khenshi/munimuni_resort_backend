@@ -14,10 +14,11 @@ The newly available frontend domains are:
 - Package creation and management for authorized staff
 - Equipment categories, equipment types, individual assets, and quantity stock
   for authorized staff
+- Image galleries for packages, accommodation types, and equipment types
 
-Unit assignment, staff reservation management, payments, and package images are
-not implemented yet. Public availability, reservation creation, and secure
-lookup are now available.
+Public availability, reservation creation, secure lookup, unit assignment, and
+staff reservation management are available. Payments remain outside the current
+integration target.
 
 All paths below are relative to the configured base URL, which normally ends in
 `/api/v1`. Swagger remains the exact schema reference at `/api/v1/docs` when
@@ -35,23 +36,68 @@ All paths below are relative to the configured base URL, which normally ends in
 
 ## New permissions
 
-| Permission              | Frontend capability                          |
-| ----------------------- | -------------------------------------------- |
-| `accommodations:read`   | View types, units, and amenities             |
-| `accommodations:create` | Create types, units, and amenities           |
-| `accommodations:update` | Edit types, units, amenities, and statuses   |
-| `packages:read`         | View staff package records                   |
-| `packages:create`       | Create packages                              |
-| `packages:update`       | Edit package details, composition, lifecycle |
-| `equipment:read`        | View equipment profiles and inventory        |
-| `equipment:create`      | Create categories, types, and assets         |
-| `equipment:update`      | Edit profiles, assets, statuses, and stock   |
-| `reservations:read`     | View reservation lists and details           |
-| `reservations:update`   | Change statuses and staff-only notes         |
-| `reservations:assign`   | Assign physical units to overnight bookings  |
+| Permission              | Frontend capability                         |
+| ----------------------- | ------------------------------------------- |
+| `accommodations:read`   | View types, units, and amenities            |
+| `accommodations:create` | Create types, units, and amenities          |
+| `accommodations:update` | Edit inventory and accommodation galleries  |
+| `packages:read`         | View staff package records                  |
+| `packages:create`       | Create packages                             |
+| `packages:update`       | Edit packages and package image galleries   |
+| `equipment:read`        | View equipment profiles and inventory       |
+| `equipment:create`      | Create categories, types, and assets        |
+| `equipment:update`      | Edit inventory and equipment-type galleries |
+| `reservations:read`     | View reservation lists and details          |
+| `reservations:update`   | Change statuses and staff-only notes        |
+| `reservations:assign`   | Assign physical units to overnight bookings |
 
 Do not hardcode permissions by role. Superadmins can change role-permission
 assignments through the backend.
+
+## Shared image contract
+
+Package, accommodation-type, equipment-type, and inherited asset responses use
+the same provider-neutral image shape:
+
+```ts
+interface MediaImage {
+  id: string;
+  url: string;
+  width: number;
+  height: number;
+  format: string;
+  altText: string | null;
+  position: number;
+  isCover: boolean;
+}
+```
+
+Treat `images` as an ordered array and expect `[]`, never `null`, when a gallery
+is empty. Do not expect Cloudinary `publicId`, provider asset IDs, credentials,
+or internal folder names in API responses.
+
+For display selection:
+
+1. Use the resource image with `isCover: true` when present.
+2. Otherwise use the first item in its ordered `images` array.
+3. For a package with no package image, use the first cover image from its
+   ordered accommodation requirements.
+4. Otherwise render a frontend-owned local placeholder.
+
+Accommodation units and equipment assets inherit their type gallery through
+their respective responses. Package requirements expose
+`accommodationType.images`; the backend does not duplicate inherited image
+records.
+
+Use `width` and `height` on rendered images to reserve layout space. Lazy-load
+non-cover images. Build Cloudinary delivery URLs on the frontend for these
+targets instead of storing transformed URLs:
+
+| Use       | Target         | Transformation behavior                     |
+| --------- | -------------- | ------------------------------------------- |
+| Thumbnail | `320x240`      | Fill/crop, automatic quality and format     |
+| Card      | `640x480`      | Fill/crop, automatic quality and format     |
+| Detail    | max `1280x960` | Fit within bounds, automatic quality/format |
 
 ## Customer-facing integration
 
@@ -93,10 +139,12 @@ interface PublicPackage {
       id: string;
       name: string;
       maxGuests: number;
+      images: MediaImage[];
     };
     quantity: number;
   }>;
   inclusions: string[];
+  images: MediaImage[];
 }
 ```
 
@@ -122,19 +170,23 @@ availability for specific dates.
 
 ### Routes
 
-| Method | Route                      | Purpose                      |
-| ------ | -------------------------- | ---------------------------- |
-| POST   | `/amenities`               | Create amenity               |
-| GET    | `/amenities`               | List amenities               |
-| PATCH  | `/amenities/:id`           | Update or deactivate amenity |
-| POST   | `/accommodation-types`     | Create accommodation type    |
-| GET    | `/accommodation-types`     | Search and filter types      |
-| GET    | `/accommodation-types/:id` | Type details                 |
-| PATCH  | `/accommodation-types/:id` | Update type and amenities    |
-| POST   | `/accommodation-units`     | Create physical unit         |
-| GET    | `/accommodation-units`     | Search and filter units      |
-| GET    | `/accommodation-units/:id` | Unit details                 |
-| PATCH  | `/accommodation-units/:id` | Update unit or status        |
+| Method | Route                                      | Purpose                      |
+| ------ | ------------------------------------------ | ---------------------------- |
+| POST   | `/amenities`                               | Create amenity               |
+| GET    | `/amenities`                               | List amenities               |
+| PATCH  | `/amenities/:id`                           | Update or deactivate amenity |
+| POST   | `/accommodation-types`                     | Create accommodation type    |
+| GET    | `/accommodation-types`                     | Search and filter types      |
+| GET    | `/accommodation-types/:id`                 | Type details                 |
+| PATCH  | `/accommodation-types/:id`                 | Update type and amenities    |
+| POST   | `/accommodation-types/:id/images`          | Upload one type image        |
+| PUT    | `/accommodation-types/:id/images/order`    | Replace gallery order        |
+| PATCH  | `/accommodation-types/:id/images/:imageId` | Edit image metadata          |
+| DELETE | `/accommodation-types/:id/images/:imageId` | Delete image                 |
+| POST   | `/accommodation-units`                     | Create physical unit         |
+| GET    | `/accommodation-units`                     | Search and filter units      |
+| GET    | `/accommodation-units/:id`                 | Unit details                 |
+| PATCH  | `/accommodation-units/:id`                 | Update unit or status        |
 
 Recommended screen order:
 
@@ -153,12 +205,16 @@ Unit codes are normalized to uppercase by the backend. Unit statuses are
 
 ### Routes
 
-| Method | Route           | Purpose                               |
-| ------ | --------------- | ------------------------------------- |
-| POST   | `/packages`     | Create package                        |
-| GET    | `/packages`     | Search, filter, and paginate packages |
-| GET    | `/packages/:id` | Package details                       |
-| PATCH  | `/packages/:id` | Update details and composition        |
+| Method | Route                           | Purpose                               |
+| ------ | ------------------------------- | ------------------------------------- |
+| POST   | `/packages`                     | Create package                        |
+| GET    | `/packages`                     | Search, filter, and paginate packages |
+| GET    | `/packages/:id`                 | Package details                       |
+| PATCH  | `/packages/:id`                 | Update details and composition        |
+| POST   | `/packages/:id/images`          | Upload one package image              |
+| PUT    | `/packages/:id/images/order`    | Replace gallery order                 |
+| PATCH  | `/packages/:id/images/:imageId` | Edit image metadata                   |
+| DELETE | `/packages/:id/images/:imageId` | Delete image                          |
 
 The staff list supports `search`, `type`, `status`, `page`, and `limit` query
 parameters. Package statuses are `DRAFT`, `ACTIVE`, and `INACTIVE`.
@@ -240,21 +296,25 @@ The backend rejects activation when:
 
 ### Routes
 
-| Method | Route                        | Purpose                         |
-| ------ | ---------------------------- | ------------------------------- |
-| POST   | `/equipment-categories`      | Create a category               |
-| GET    | `/equipment-categories`      | List and filter categories      |
-| GET    | `/equipment-categories/:id`  | Category details                |
-| PATCH  | `/equipment-categories/:id`  | Edit or deactivate a category   |
-| POST   | `/equipment-types`           | Create an equipment profile     |
-| GET    | `/equipment-types`           | List and filter profiles        |
-| GET    | `/equipment-types/:id`       | Profile and calculated stock    |
-| PATCH  | `/equipment-types/:id`       | Edit a profile or lifecycle     |
-| PATCH  | `/equipment-types/:id/stock` | Set quantity-tracked stock      |
-| POST   | `/equipment-assets`          | Create an individual asset      |
-| GET    | `/equipment-assets`          | List and filter assets          |
-| GET    | `/equipment-assets/:id`      | Asset details                   |
-| PATCH  | `/equipment-assets/:id`      | Edit condition, status, or type |
+| Method | Route                                  | Purpose                         |
+| ------ | -------------------------------------- | ------------------------------- |
+| POST   | `/equipment-categories`                | Create a category               |
+| GET    | `/equipment-categories`                | List and filter categories      |
+| GET    | `/equipment-categories/:id`            | Category details                |
+| PATCH  | `/equipment-categories/:id`            | Edit or deactivate a category   |
+| POST   | `/equipment-types`                     | Create an equipment profile     |
+| GET    | `/equipment-types`                     | List and filter profiles        |
+| GET    | `/equipment-types/:id`                 | Profile and calculated stock    |
+| PATCH  | `/equipment-types/:id`                 | Edit a profile or lifecycle     |
+| PATCH  | `/equipment-types/:id/stock`           | Set quantity-tracked stock      |
+| POST   | `/equipment-types/:id/images`          | Upload one type image           |
+| PUT    | `/equipment-types/:id/images/order`    | Replace gallery order           |
+| PATCH  | `/equipment-types/:id/images/:imageId` | Edit image metadata             |
+| DELETE | `/equipment-types/:id/images/:imageId` | Delete image                    |
+| POST   | `/equipment-assets`                    | Create an individual asset      |
+| GET    | `/equipment-assets`                    | List and filter assets          |
+| GET    | `/equipment-assets/:id`                | Asset details                   |
+| PATCH  | `/equipment-assets/:id`                | Edit condition, status, or type |
 
 Recommended screen order:
 
@@ -339,6 +399,55 @@ Codes are normalized to uppercase. Conditions are `NEW`, `GOOD`, `FAIR`,
 Display backend `400` messages when a lifecycle or stock integrity rule blocks
 an update.
 
+## Staff image gallery integration
+
+All image routes require the matching update permission. Upload exactly one
+file per request as `multipart/form-data`:
+
+```ts
+const body = new FormData();
+body.append('file', file);
+body.append('altText', 'Family enjoying the swimming pool');
+body.append('isCover', 'true');
+```
+
+Do not set the multipart `Content-Type` header manually; the browser must add
+its boundary. Accepted files are decoded JPEG, PNG, or WebP images up to 5 MB.
+The server validates file content rather than trusting the extension or browser
+MIME type. Gallery limits are 10 package images, 10 accommodation-type images,
+and 5 equipment-type images.
+
+The first uploaded image becomes the cover unless `isCover` is explicitly
+provided. Selecting a new cover unsets the previous one. Setting `isCover` to
+`false` may leave a gallery without a cover; deleting the cover promotes the
+first remaining image.
+
+Reordering replaces the whole order. Send every current image ID exactly once:
+
+```json
+{
+  "imageIds": [
+    "37d80af8-0542-45c8-a8c3-ea4bcba47725",
+    "6779035d-8964-4920-8577-89c78495963c"
+  ]
+}
+```
+
+Update alt text or cover selection with at least one field:
+
+```json
+{
+  "altText": "Family enjoying the swimming pool",
+  "isCover": true
+}
+```
+
+Upload returns `201` with one `MediaImage`, reorder returns `200` with
+`{ images: MediaImage[] }`, patch returns `200` with one image, and delete
+returns `204` with no body. Keep optimistic gallery changes pending until the
+server succeeds because provider storage and PostgreSQL are coordinated by the
+backend.
+
 ## Error handling
 
 Use the existing common error contract:
@@ -356,15 +465,16 @@ interface ApiError {
 }
 ```
 
-| Status | Frontend behavior                                     |
-| ------ | ----------------------------------------------------- |
-| `400`  | Show validation or package/equipment business rule    |
-| `401`  | Use the existing single-refresh-and-retry flow        |
-| `403`  | Hide unauthorized action and show access denied       |
-| `404`  | Show not found or return to the relevant list         |
-| `409`  | Show duplicate name, slug, email, unit, or asset code |
-| `429`  | Prevent immediate retries                             |
-| `503`  | Show temporary backend/database unavailability        |
+| Status | Frontend behavior                                       |
+| ------ | ------------------------------------------------------- |
+| `400`  | Show validation or package/equipment business rule      |
+| `401`  | Use the existing single-refresh-and-retry flow          |
+| `403`  | Hide unauthorized action and show access denied         |
+| `404`  | Show not found or return to the relevant list           |
+| `409`  | Show conflict; refresh before retrying gallery changes  |
+| `429`  | Prevent immediate retries                               |
+| `502`  | Keep local selection and show media storage unavailable |
+| `503`  | Show temporary backend/database unavailability          |
 
 ## Recommended next frontend increment
 
