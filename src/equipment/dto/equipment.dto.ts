@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { mediaImageResponseSchema } from '../../media/media.dto';
 
 const id = z.uuid();
 const trackingMode = z.enum(['INDIVIDUAL', 'QUANTITY']);
@@ -41,6 +42,7 @@ const equipmentTypeResponse = z.object({
   rentalPrice: z.string().nullable(),
   pricingMode: pricingMode.nullable(),
   status: typeStatus,
+  images: z.array(mediaImageResponseSchema),
   stock: z.object({
     total: z.number().int().nonnegative(),
     unavailable: z.number().int().nonnegative(),
@@ -62,6 +64,7 @@ const equipmentAssetResponse = z.object({
   condition: assetCondition,
   status: assetStatus,
   notes: z.string().nullable(),
+  images: z.array(mediaImageResponseSchema),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });

@@ -12,6 +12,7 @@ import {
   EquipmentTrackingMode,
   EquipmentTypeStatus,
 } from '../generated/prisma/enums';
+import { MediaImageResponseDto } from '../media/media.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateEquipmentCategoryDto,
@@ -42,6 +43,17 @@ const categorySelect = {
   updatedAt: true,
 } satisfies Prisma.EquipmentCategorySelect;
 
+const mediaImageSelect = {
+  id: true,
+  secureUrl: true,
+  width: true,
+  height: true,
+  format: true,
+  altText: true,
+  position: true,
+  isCover: true,
+} satisfies Prisma.EquipmentTypeImageSelect;
+
 const typeSelect = {
   id: true,
   name: true,
@@ -60,6 +72,10 @@ const typeSelect = {
     where: { status: EquipmentAssetStatus.AVAILABLE },
     select: { id: true },
   },
+  images: {
+    select: mediaImageSelect,
+    orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }],
+  },
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.EquipmentTypeSelect;
@@ -76,7 +92,16 @@ const assetSelect = {
   status: true,
   notes: true,
   equipmentType: {
-    select: { id: true, name: true, trackingMode: true, status: true },
+    select: {
+      id: true,
+      name: true,
+      trackingMode: true,
+      status: true,
+      images: {
+        select: mediaImageSelect,
+        orderBy: [{ position: 'asc' as const }, { id: 'asc' as const }],
+      },
+    },
   },
   createdAt: true,
   updatedAt: true,
@@ -84,6 +109,9 @@ const assetSelect = {
 
 type AssetRecord = Prisma.EquipmentAssetGetPayload<{
   select: typeof assetSelect;
+}>;
+type MediaImageRecord = Prisma.EquipmentTypeImageGetPayload<{
+  select: typeof mediaImageSelect;
 }>;
 
 @Injectable()
@@ -643,6 +671,7 @@ export class EquipmentService {
       rentalPrice: record.rentalPrice?.toFixed(2) ?? null,
       pricingMode: record.pricingMode,
       status: record.status,
+      images: record.images.map((image) => this.toImageResponse(image)),
       stock: { total, unavailable, available: total - unavailable },
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
@@ -650,10 +679,26 @@ export class EquipmentService {
   }
 
   private toAssetResponse(record: AssetRecord): EquipmentAssetResponseDto {
+    const { images, ...equipmentType } = record.equipmentType;
     return {
       ...record,
+      equipmentType,
+      images: images.map((image) => this.toImageResponse(image)),
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
+    };
+  }
+
+  private toImageResponse(image: MediaImageRecord): MediaImageResponseDto {
+    return {
+      id: image.id,
+      url: image.secureUrl,
+      width: image.width,
+      height: image.height,
+      format: image.format,
+      altText: image.altText,
+      position: image.position,
+      isCover: image.isCover,
     };
   }
 

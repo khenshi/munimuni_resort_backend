@@ -63,6 +63,7 @@ describe('EquipmentService', () => {
         category: { id: categoryId, name: 'Safety', isActive: true },
         _count: { assets: 0 },
         assets: [],
+        images: [],
         createdAt: new Date('2026-08-21T08:00:00.000Z'),
         updatedAt: new Date('2026-08-21T08:00:00.000Z'),
       }),
@@ -207,5 +208,133 @@ describe('EquipmentService', () => {
       ),
     ).rejects.toThrow('Active equipment must retain an available asset');
     expect(database.equipmentAsset.update).not.toHaveBeenCalled();
+  });
+
+  it('returns ordered provider-safe images on an equipment type', async () => {
+    database.equipmentType.findUnique.mockResolvedValue({
+      id: '6e5a64b5-7e6e-48bc-b13c-4b29a0245d52',
+      name: 'Single Kayak',
+      description: null,
+      trackingMode: 'INDIVIDUAL',
+      capacity: 1,
+      isRentable: true,
+      rentalPrice: new Prisma.Decimal('350.00'),
+      pricingMode: 'PER_HOUR',
+      totalQuantity: null,
+      unavailableQuantity: null,
+      status: 'ACTIVE',
+      category: { id: categoryId, name: 'Water Sports', isActive: true },
+      _count: { assets: 1 },
+      assets: [{ id: '61532103-f237-4b09-883f-04c20d969e27' }],
+      images: [
+        {
+          id: '206526f0-c03f-41f9-b279-2732f97d1666',
+          secureUrl: 'https://res.cloudinary.com/demo/image/upload/kayak.jpg',
+          width: 1600,
+          height: 900,
+          format: 'jpg',
+          altText: 'Single kayak on the water',
+          position: 0,
+          isCover: true,
+          providerAssetId: 'must-not-leak',
+          publicId: 'must-not-leak',
+        },
+      ],
+      createdAt: new Date('2026-08-21T08:00:00.000Z'),
+      updatedAt: new Date('2026-08-21T08:00:00.000Z'),
+    });
+
+    const result = await service.getType(
+      '6e5a64b5-7e6e-48bc-b13c-4b29a0245d52',
+    );
+
+    expect(result.images).toEqual([
+      {
+        id: '206526f0-c03f-41f9-b279-2732f97d1666',
+        url: 'https://res.cloudinary.com/demo/image/upload/kayak.jpg',
+        width: 1600,
+        height: 900,
+        format: 'jpg',
+        altText: 'Single kayak on the water',
+        position: 0,
+        isCover: true,
+      },
+    ]);
+    expect(result.images[0]).not.toHaveProperty('providerAssetId');
+    expect(result.images[0]).not.toHaveProperty('publicId');
+    // Jest's generic mock call storage is `any`; only the selected order is read.
+    /* eslint-disable @typescript-eslint/no-unsafe-member-access */
+    const findTypeInput = database.equipmentType.findUnique.mock
+      .calls[0][0] as {
+      select: { images: { orderBy: unknown } };
+    };
+    /* eslint-enable @typescript-eslint/no-unsafe-member-access */
+    expect(findTypeInput.select.images.orderBy).toEqual([
+      { position: 'asc' },
+      { id: 'asc' },
+    ]);
+  });
+
+  it('inherits ordered equipment-type images in an asset response', async () => {
+    database.equipmentAsset.findUnique.mockResolvedValue({
+      id: '61532103-f237-4b09-883f-04c20d969e27',
+      code: 'KAYAK-001',
+      condition: 'GOOD',
+      status: 'AVAILABLE',
+      notes: null,
+      equipmentType: {
+        id: '6e5a64b5-7e6e-48bc-b13c-4b29a0245d52',
+        name: 'Single Kayak',
+        trackingMode: 'INDIVIDUAL',
+        status: 'ACTIVE',
+        images: [
+          {
+            id: '206526f0-c03f-41f9-b279-2732f97d1666',
+            secureUrl: 'https://res.cloudinary.com/demo/image/upload/kayak.jpg',
+            width: 1600,
+            height: 900,
+            format: 'jpg',
+            altText: null,
+            position: 0,
+            isCover: true,
+            providerAssetId: 'must-not-leak',
+            publicId: 'must-not-leak',
+          },
+        ],
+      },
+      createdAt: new Date('2026-08-21T08:00:00.000Z'),
+      updatedAt: new Date('2026-08-21T08:00:00.000Z'),
+    });
+
+    const result = await service.getAsset(
+      '61532103-f237-4b09-883f-04c20d969e27',
+    );
+
+    expect(result.images).toEqual([
+      {
+        id: '206526f0-c03f-41f9-b279-2732f97d1666',
+        url: 'https://res.cloudinary.com/demo/image/upload/kayak.jpg',
+        width: 1600,
+        height: 900,
+        format: 'jpg',
+        altText: null,
+        position: 0,
+        isCover: true,
+      },
+    ]);
+    expect(result.equipmentType).not.toHaveProperty('images');
+    expect(result.images[0]).not.toHaveProperty('providerAssetId');
+    expect(result.images[0]).not.toHaveProperty('publicId');
+    // Jest's generic mock call storage is `any`; only the selected order is read.
+    /* eslint-disable @typescript-eslint/no-unsafe-member-access */
+    const findAssetInput = database.equipmentAsset.findUnique.mock
+      .calls[0][0] as {
+      select: { equipmentType: { select: { images: { orderBy: unknown } } } };
+    };
+    /* eslint-enable @typescript-eslint/no-unsafe-member-access */
+    expect(findAssetInput.select.equipmentType.select.images.orderBy).toEqual([
+      { position: 'asc' },
+      { id: 'asc' },
+    ]);
   });
 });

@@ -311,6 +311,7 @@ export const EQUIPMENT_TYPE_EXAMPLE = {
   rentalPrice: '350.00',
   pricingMode: 'PER_HOUR',
   status: 'INACTIVE',
+  images: [EQUIPMENT_TYPE_IMAGE_EXAMPLE],
   stock: { total: 0, unavailable: 0, available: 0 },
   createdAt: '2026-08-21T08:00:00.000Z',
   updatedAt: '2026-08-21T08:00:00.000Z',
@@ -333,6 +334,7 @@ export const EQUIPMENT_ASSET_EXAMPLE = {
   condition: 'GOOD',
   status: 'AVAILABLE',
   notes: null,
+  images: EQUIPMENT_TYPE_EXAMPLE.images,
   createdAt: '2026-08-21T08:00:00.000Z',
   updatedAt: '2026-08-21T08:00:00.000Z',
 };
