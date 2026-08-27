@@ -9,7 +9,10 @@ import { AuditService } from '../src/audit/audit.service';
 import { TokenService } from '../src/auth/services/token.service';
 import { ImageFileValidator } from '../src/media/image-file.validator';
 import { MediaService } from '../src/media/media.service';
-import { MAX_IMAGE_SIZE_BYTES } from '../src/media/media.types';
+import {
+  MAX_IMAGE_SIZE_BYTES,
+  MediaProviderError,
+} from '../src/media/media.types';
 import { PrismaService } from '../src/prisma/prisma.service';
 import {
   MALFORMED_IMAGE,
@@ -167,6 +170,56 @@ describe('Package image routes (e2e)', () => {
         contentType: 'image/jpeg',
       })
       .expect(400);
+  });
+
+  it('returns a sanitized 502 when the mocked provider rejects upload', async () => {
+    const token = await accessToken(tokens, ['packages:update']);
+    media.uploadImage.mockRejectedValueOnce(new MediaProviderError('upload'));
+
+    const response = await request(app.getHttpServer())
+      .post(`/api/v1/packages/${packageId}/images`)
+      .set('Authorization', `Bearer ${token}`)
+      .attach('file', TINY_VALID_PNG, {
+        filename: 'package.png',
+        contentType: 'image/png',
+      })
+      .expect(502);
+
+    expect(response.body).toEqual({
+      statusCode: 502,
+      message: 'Media storage upload failed',
+      error: 'Bad Gateway',
+    });
+    expect(database.packageImage.create).not.toHaveBeenCalled();
+    expect(media.deleteImage).not.toHaveBeenCalled();
+    expect(JSON.stringify(response.body)).not.toContain('Cloudinary');
+  });
+
+  it('attempts provider cleanup when saving fails and tolerates cleanup failure', async () => {
+    const token = await accessToken(tokens, ['packages:update']);
+    database.packageImage.create.mockRejectedValueOnce(
+      new Error('database save failed'),
+    );
+    media.deleteImage.mockRejectedValueOnce(new MediaProviderError('delete'));
+
+    const response = await request(app.getHttpServer())
+      .post(`/api/v1/packages/${packageId}/images`)
+      .set('Authorization', `Bearer ${token}`)
+      .attach('file', TINY_VALID_PNG, {
+        filename: 'package.png',
+        contentType: 'image/png',
+      })
+      .expect(500);
+
+    expect(media.deleteImage).toHaveBeenCalledWith(
+      `munimuni/test/packages/${packageId}/image-1`,
+    );
+    expect(images).toHaveLength(0);
+    expect(response.body).toEqual({
+      statusCode: 500,
+      message: 'Internal server error',
+    });
+    expect(JSON.stringify(response.body)).not.toContain('image-1');
   });
 
   it('updates, reorders, and deletes package images', async () => {
