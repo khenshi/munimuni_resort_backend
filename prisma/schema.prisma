@@ -435,12 +435,36 @@ model EquipmentType {
   unavailableQuantity Int?                  @map("unavailable_quantity")
   status              EquipmentTypeStatus   @default(INACTIVE)
   assets              EquipmentAsset[]
+  images              EquipmentTypeImage[]
   createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([categoryId, status])
   @@index([trackingMode, status])
   @@map("equipment_types")
+}
+
+model EquipmentTypeImage {
+  id              String        @id @default(uuid()) @db.Uuid
+  equipmentTypeId String        @map("equipment_type_id") @db.Uuid
+  equipmentType   EquipmentType @relation(fields: [equipmentTypeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  providerAssetId String        @unique @map("provider_asset_id") @db.VarChar(255)
+  publicId        String        @map("public_id") @db.VarChar(500)
+  secureUrl       String        @map("secure_url") @db.VarChar(2048)
+  format          String        @db.VarChar(32)
+  mimeType        String        @map("mime_type") @db.VarChar(64)
+  width           Int
+  height          Int
+  sizeBytes       Int           @map("size_bytes")
+  altText         String?       @map("alt_text") @db.VarChar(200)
+  position        Int
+  isCover         Boolean       @default(false) @map("is_cover")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([equipmentTypeId, position])
+  @@index([equipmentTypeId])
+  @@map("equipment_type_images")
 }
 
 model EquipmentAsset {
