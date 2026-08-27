@@ -21,6 +21,7 @@ describe('Reservation DTOs', () => {
         firstName: 'Maria',
         lastName: 'Santos',
         email: 'maria@example.com',
+        phone: '+639171234567',
       }),
     );
   });

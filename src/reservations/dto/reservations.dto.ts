@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { guestPhoneInputSchema } from '../../guests/guest-normalization';
 
 const id = z.uuid();
 const date = z.iso.date();
@@ -85,7 +86,7 @@ export class CreatePublicReservationDto extends createZodDto(
       firstName: z.string().trim().min(1).max(100),
       lastName: z.string().trim().min(1).max(100),
       email: emailInput,
-      phone: z.string().trim().min(7).max(30),
+      phone: guestPhoneInputSchema,
       specialRequests: nullableText(2000),
     })
     .refine(({ startDate, endDate }) => !endDate || endDate > startDate, {

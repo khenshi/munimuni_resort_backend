@@ -41,6 +41,7 @@ export const AUDIT_ACTIONS = [
   'RESERVATION_STATUS_UPDATED',
   'RESERVATION_NOTES_UPDATED',
   'RESERVATION_UNITS_ASSIGNED',
+  'guest.profile_created',
 ] as const;
 
 export const AUDIT_TARGET_TYPES = [
@@ -55,6 +56,7 @@ export const AUDIT_TARGET_TYPES = [
   'ROLE',
   'USER',
   'RESERVATION',
+  'GUEST_PROFILE',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

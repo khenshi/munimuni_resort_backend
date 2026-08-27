@@ -16,6 +16,7 @@ import {
   ReservationStatus,
 } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
+import { GuestProfilesService } from '../guests/guest-profiles.service';
 import {
   CheckPackageAvailabilityQueryDto,
   CreatePublicReservationDto,
@@ -114,6 +115,7 @@ export class ReservationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly guestProfiles: GuestProfilesService,
   ) {}
 
   async checkPackageAvailability(
@@ -172,9 +174,20 @@ export class ReservationsService {
           startDate,
           dto.guestCount,
         );
+        const guestProfile = await this.guestProfiles.findOrCreateForBooking(
+          transaction,
+          {
+            firstName: dto.firstName,
+            lastName: dto.lastName,
+            email: dto.email,
+            phone: dto.phone,
+          },
+          context,
+        );
         const record = await transaction.reservation.create({
           data: {
             bookingReference: this.generateBookingReference(),
+            guestProfileId: guestProfile.id,
             packageId: packageRecord.id,
             packageName: packageRecord.name,
             packageType: packageRecord.type,

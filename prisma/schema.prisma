@@ -302,9 +302,27 @@ model PackageImage {
   @@map("package_images")
 }
 
+model GuestProfile {
+  id           String        @id @default(uuid()) @db.Uuid
+  firstName    String        @map("first_name") @db.VarChar(100)
+  lastName     String        @map("last_name") @db.VarChar(100)
+  email        String        @db.VarChar(320)
+  phone        String        @db.VarChar(30)
+  address      String?       @db.VarChar(500)
+  reservations Reservation[]
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([email, phone])
+  @@index([lastName, firstName])
+  @@map("guest_profiles")
+}
+
 model Reservation {
   id                        String                                @id @default(uuid()) @db.Uuid
   bookingReference          String                                @unique @map("booking_reference") @db.VarChar(24)
+  guestProfileId            String                                @map("guest_profile_id") @db.Uuid
+  guestProfile              GuestProfile                          @relation(fields: [guestProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   packageId                 String                                @map("package_id") @db.Uuid
   package                   Package                               @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   packageName               String                                @map("package_name") @db.VarChar(150)
@@ -333,6 +351,7 @@ model Reservation {
   updatedAt                 DateTime                              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([packageId])
+  @@index([guestProfileId, createdAt])
   @@index([status, startDate, endDate])
   @@index([contactEmail, createdAt])
   @@map("reservations")

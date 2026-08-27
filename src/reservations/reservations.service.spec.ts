@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { GuestProfilesService } from '../guests/guest-profiles.service';
 import { ReservationsService } from './reservations.service';
 
 describe('ReservationsService availability', () => {
@@ -17,9 +18,11 @@ describe('ReservationsService availability', () => {
     $transaction: jest.fn(),
   };
   const audit = { record: jest.fn() };
+  const guestProfiles = { findOrCreateForBooking: jest.fn() };
   const service = new ReservationsService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
+    guestProfiles as unknown as GuestProfilesService,
   );
 
   beforeEach(() => {
@@ -28,6 +31,9 @@ describe('ReservationsService availability', () => {
       (operation: (transaction: typeof database) => unknown) =>
         Promise.resolve(operation(database)),
     );
+    guestProfiles.findOrCreateForBooking.mockResolvedValue({
+      id: '8fec9ab6-14e6-4b1a-8192-bd797693369e',
+    });
   });
 
   it('counts every blocking day-tour guest against the shared limit', async () => {
@@ -199,19 +205,30 @@ describe('ReservationsService availability', () => {
         firstName: 'Maria',
         lastName: 'Santos',
         email: 'maria@example.com',
-        phone: '+63 917 123 4567',
+        phone: '+639171234567',
       },
       { ipAddress: '127.0.0.1', userAgent: 'test' },
     );
 
     expect(database.$queryRaw).toHaveBeenCalledTimes(1);
     expect(createdData).toMatchObject({
+      guestProfileId: '8fec9ab6-14e6-4b1a-8192-bd797693369e',
       chargedEntranceGuestCount: 4,
       entrancePricePerGuest: new Prisma.Decimal('300.00'),
       entranceSubtotal: new Prisma.Decimal('1200.00'),
       totalAmount: new Prisma.Decimal('1200.00'),
     });
     expect(result.bookingReference).toMatch(/^MUNI-[A-F0-9]{16}$/);
+    expect(guestProfiles.findOrCreateForBooking).toHaveBeenCalledWith(
+      database,
+      {
+        firstName: 'Maria',
+        lastName: 'Santos',
+        email: 'maria@example.com',
+        phone: '+639171234567',
+      },
+      { ipAddress: '127.0.0.1', userAgent: 'test' },
+    );
     expect(result.pricing).toEqual({
       chargedEntranceGuestCount: 4,
       packageSubtotal: '0.00',

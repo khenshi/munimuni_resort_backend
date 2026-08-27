@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
+import { GuestsModule } from '../guests/guests.module';
 import { ReservationManagementController } from './reservation-management.controller';
 import { ReservationManagementService } from './reservation-management.service';
 import {
@@ -9,7 +10,7 @@ import {
 import { ReservationsService } from './reservations.service';
 
 @Module({
-  imports: [AuditModule],
+  imports: [AuditModule, GuestsModule],
   controllers: [
     PublicReservationAvailabilityController,
     PublicReservationsController,

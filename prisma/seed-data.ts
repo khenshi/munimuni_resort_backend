@@ -83,6 +83,14 @@ export const permissions = [
     key: 'reservations:assign',
     description: 'Assign physical accommodation units to reservations',
   },
+  {
+    key: 'guests:read',
+    description: 'View guest profiles, history, and occupant lists',
+  },
+  {
+    key: 'guests:update',
+    description: 'Update guest profiles and reservation occupant lists',
+  },
 ] as const;
 
 export const roles = [
@@ -115,6 +123,8 @@ export const roles = [
       'reservations:read',
       'reservations:update',
       'reservations:assign',
+      'guests:read',
+      'guests:update',
     ],
   },
   {
@@ -134,6 +144,8 @@ export const roles = [
       'reservations:read',
       'reservations:update',
       'reservations:assign',
+      'guests:read',
+      'guests:update',
     ],
   },
   {
@@ -147,6 +159,8 @@ export const roles = [
       'reservations:read',
       'reservations:update',
       'reservations:assign',
+      'guests:read',
+      'guests:update',
     ],
   },
 ] as const;
