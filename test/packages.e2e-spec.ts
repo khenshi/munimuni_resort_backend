@@ -12,6 +12,7 @@ import {
   PUBLIC_PACKAGE_EXAMPLE,
   PUBLIC_PACKAGE_LIST_EXAMPLE,
 } from '../src/common/http/swagger-success.examples';
+import { PublicPackageResponseDto } from '../src/packages/dto/packages.dto';
 import { PackagesService } from '../src/packages/packages.service';
 
 describe('Staff package routes (e2e)', () => {
@@ -152,6 +153,30 @@ describe('Staff package routes (e2e)', () => {
     expect(packages.findPublicBySlug).toHaveBeenCalledWith(
       'family-overnight-package',
     );
+  });
+
+  it('exposes accommodation fallback data when package images are empty', async () => {
+    const fallbackPackage = {
+      ...PUBLIC_PACKAGE_EXAMPLE,
+      images: [],
+    };
+    packages.findPublicBySlug.mockResolvedValue(fallbackPackage);
+
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/public/packages/FAMILY-OVERNIGHT-PACKAGE')
+      .expect(200);
+    const body = PublicPackageResponseDto.schema.parse(response.body);
+
+    expect(body.images).toEqual([]);
+    expect(body.requirements[0]?.accommodationType.images[0]).toEqual(
+      expect.objectContaining({ position: 0, isCover: true }),
+    );
+    expect(
+      body.requirements[0]?.accommodationType.images[0],
+    ).not.toHaveProperty('providerAssetId');
+    expect(
+      body.requirements[0]?.accommodationType.images[0],
+    ).not.toHaveProperty('publicId');
   });
 
   afterAll(async () => app.close());

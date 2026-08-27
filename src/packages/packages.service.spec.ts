@@ -336,4 +336,80 @@ describe('PackagesService', () => {
     expect(staff.images[0]).not.toHaveProperty('providerAssetId');
     expect(staff.images[0]).not.toHaveProperty('publicId');
   });
+
+  it('returns accommodation cover data when a package has no package images', async () => {
+    const record = {
+      id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+      name: 'Family Overnight Package',
+      slug: 'family-overnight-package',
+      shortDescription: 'Overnight stay for families',
+      description: null,
+      type: 'OVERNIGHT',
+      pricingMode: 'FIXED',
+      basePrice: new Prisma.Decimal('12500.00'),
+      weekdayPricePerGuest: null,
+      weekendPricePerGuest: null,
+      includedGuests: null,
+      maxGuests: 8,
+      status: 'ACTIVE',
+      requirements: [
+        {
+          accommodationType: {
+            id: accommodationTypeId,
+            name: 'Deluxe Room',
+            maxGuests: 4,
+            status: 'ACTIVE',
+            images: [
+              {
+                id: 'd7236e2e-9f0f-4536-97d2-7dcde7312d33',
+                secureUrl:
+                  'https://res.cloudinary.com/test/image/upload/deluxe-room.jpg',
+                width: 1600,
+                height: 1200,
+                format: 'jpg',
+                altText: 'Deluxe room facing the pool',
+                position: 0,
+                isCover: true,
+              },
+            ],
+          },
+          quantity: 2,
+        },
+      ],
+      inclusions: [],
+      images: [],
+      createdAt: new Date('2026-08-27T08:00:00.000Z'),
+      updatedAt: new Date('2026-08-27T08:00:00.000Z'),
+    };
+    database.package.findFirst.mockResolvedValue(record);
+
+    const response = await service.findPublicBySlug(record.slug);
+
+    expect(response.images).toEqual([]);
+    expect(response.requirements).toEqual([
+      {
+        accommodationType: {
+          id: accommodationTypeId,
+          name: 'Deluxe Room',
+          maxGuests: 4,
+          images: [
+            {
+              id: 'd7236e2e-9f0f-4536-97d2-7dcde7312d33',
+              url: 'https://res.cloudinary.com/test/image/upload/deluxe-room.jpg',
+              width: 1600,
+              height: 1200,
+              format: 'jpg',
+              altText: 'Deluxe room facing the pool',
+              position: 0,
+              isCover: true,
+            },
+          ],
+        },
+        quantity: 2,
+      },
+    ]);
+    expect(response.requirements[0]?.accommodationType.images[0]).toEqual(
+      expect.objectContaining({ position: 0, isCover: true }),
+    );
+  });
 });
