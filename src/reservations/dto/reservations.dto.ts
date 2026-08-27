@@ -33,6 +33,11 @@ const availabilityReason = z.enum([
   'DAY_TOUR_CAPACITY_EXCEEDED',
   'ACCOMMODATION_UNAVAILABLE',
 ]);
+const occupantRegistrationSummary = z.object({
+  expectedCount: z.number().int().positive(),
+  registeredCount: z.number().int().nonnegative(),
+  complete: z.boolean(),
+});
 
 const publicReservationResponse = z.object({
   bookingReference: bookingReferenceValue,
@@ -67,6 +72,7 @@ const publicReservationResponse = z.object({
     phone: z.string(),
   }),
   specialRequests: z.string().nullable(),
+  occupantRegistration: occupantRegistrationSummary,
   pricing: z.object({
     chargedEntranceGuestCount: z.number().int().nonnegative(),
     packageSubtotal: money,

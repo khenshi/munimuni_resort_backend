@@ -557,6 +557,74 @@ does not appear in URLs and ordinary access logs. Treat `404` as a generic
 not-found result without revealing which value was incorrect. Creation and
 lookup are rate-limited to 10 requests per minute per client.
 
+### Guest-list registration
+
+Reservation creation and lookup responses now include:
+
+```json
+{
+  "occupantRegistration": {
+    "expectedCount": 4,
+    "registeredCount": 2,
+    "complete": false
+  }
+}
+```
+
+Use this summary to show progress. Do not expect occupant personal details in a
+normal reservation response.
+
+Retrieve the guest list with:
+
+```http
+POST /public/reservations/occupants/lookup
+```
+
+```json
+{
+  "bookingReference": "MUNI-A1B2C3D4E5F60708",
+  "email": "maria@example.com"
+}
+```
+
+Replace the complete desired guest list with:
+
+```http
+PUT /public/reservations/occupants
+```
+
+```json
+{
+  "bookingReference": "MUNI-A1B2C3D4E5F60708",
+  "email": "maria@example.com",
+  "occupants": [
+    {
+      "firstName": "Maria",
+      "lastName": "Santos",
+      "category": "ADULT",
+      "dateOfBirth": "2000-09-05",
+      "email": "maria@example.com",
+      "phone": "+639171234567"
+    }
+  ]
+}
+```
+
+Only first name, last name, and `category` are required per occupant.
+`dateOfBirth`, `email`, and `phone` may be omitted or `null`. When a birthday is
+provided, `category` must match the guest's age on the reservation start date.
+
+The frontend may ask whether the booking contact is attending and prefill that
+person, but the backend never adds the contact automatically. Send the full
+current list on every update; sending an empty list clears it. Partial lists are
+allowed, and `complete` becomes true only when the number saved equals the
+reservation guest count.
+
+Both proof values must match. Treat `404` as a generic result and do not tell the
+customer whether the reference or email was wrong. Treat `400` as invalid guest
+data, too many occupants, an inconsistent birthday/category, or an inactive
+reservation. Public guest-list routes are limited to 10 requests per minute.
+
 ## Staff reservation integration
 
 | Method  | Route                           | Permission            | Purpose                |
@@ -619,3 +687,18 @@ Staff reservation responses expose a flattened `unitAssignments` array with
 the assignment ID, accommodation type, and physical unit details. A database
 exclusion constraint remains the final protection against overlapping use of
 the same unit.
+
+### Staff guest and occupant integration
+
+| Method  | Route                         | Permission      | Purpose                       |
+| ------- | ----------------------------- | --------------- | ----------------------------- |
+| `GET`   | `/guests`                     | `guests:read`   | Search customer profiles      |
+| `GET`   | `/guests/:id`                 | `guests:read`   | Profile and booking history   |
+| `PATCH` | `/guests/:id`                 | `guests:update` | Correct canonical information |
+| `GET`   | `/reservations/:id/occupants` | `guests:read`   | View the full guest list      |
+| `PUT`   | `/reservations/:id/occupants` | `guests:update` | Replace the full guest list   |
+
+Staff reservation lists and details include the same `occupantRegistration`
+summary shown above. Use it for incomplete-list badges and open the dedicated
+occupant route only when staff need personal details. Updating a guest profile
+does not rewrite historical reservation contact snapshots.

@@ -2,8 +2,8 @@
 
 ## Status
 
-Planned on 2026-08-27. This document is the implementation contract for the
-milestone and must be updated when an approved rule changes.
+Completed on 2026-08-27. This document remains the implementation contract and
+decision history for the milestone.
 
 ## Goal
 
@@ -413,7 +413,6 @@ feat(occupants): add reservation guest registration
 - Add proof-based public lookup and replacement routes.
 - Reuse booking-reference/email normalization and throttling.
 - Add privacy, count, inactive-reservation, and cross-reservation e2e coverage.
-- Add registration summaries to existing reservation responses.
 
 Suggested commit:
 
@@ -423,6 +422,7 @@ feat(occupants): add public guest list management
 
 ### Part 5: Integration and milestone hardening
 
+- Add registration summaries to existing reservation responses.
 - Update Swagger success/error examples.
 - Update `docs/routes.md`, `docs/frontend-integration-guide.md`, and deployment
   migration instructions.

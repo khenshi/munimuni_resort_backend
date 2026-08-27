@@ -99,6 +99,7 @@ const reservationSelect = {
     },
     orderBy: { accommodationTypeName: 'asc' as const },
   },
+  _count: { select: { occupants: true } },
   createdAt: true,
 } satisfies Prisma.ReservationSelect;
 
@@ -557,6 +558,11 @@ export class ReservationsService {
         phone: record.contactPhone,
       },
       specialRequests: record.specialRequests,
+      occupantRegistration: {
+        expectedCount: record.guestCount,
+        registeredCount: record._count.occupants,
+        complete: record._count.occupants === record.guestCount,
+      },
       pricing: {
         chargedEntranceGuestCount: record.chargedEntranceGuestCount,
         packageSubtotal: record.packageSubtotal.toFixed(2),

@@ -192,6 +192,7 @@ describe('ReservationsService availability', () => {
           totalAmount: data.totalAmount,
           inclusions: [],
           accommodationRequirements: [],
+          _count: { occupants: 0 },
           createdAt: new Date('2026-08-25T08:00:00.000Z'),
         };
       },
@@ -219,6 +220,11 @@ describe('ReservationsService availability', () => {
       totalAmount: new Prisma.Decimal('1200.00'),
     });
     expect(result.bookingReference).toMatch(/^MUNI-[A-F0-9]{16}$/);
+    expect(result.occupantRegistration).toEqual({
+      expectedCount: 4,
+      registeredCount: 0,
+      complete: false,
+    });
     expect(guestProfiles.findOrCreateForBooking).toHaveBeenCalledWith(
       database,
       {

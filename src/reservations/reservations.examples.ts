@@ -43,6 +43,11 @@ export const PUBLIC_RESERVATION_EXAMPLE = {
     phone: '+63 917 123 4567',
   },
   specialRequests: null,
+  occupantRegistration: {
+    expectedCount: 4,
+    registeredCount: 2,
+    complete: false,
+  },
   pricing: {
     chargedEntranceGuestCount: 4,
     packageSubtotal: '0.00',

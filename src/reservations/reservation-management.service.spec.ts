@@ -43,6 +43,7 @@ const reservationRecord = (
   totalAmount: new Prisma.Decimal('1200.00'),
   inclusions: [],
   accommodationRequirements: [],
+  _count: { occupants: 2 },
   createdAt: new Date('2026-08-25T08:00:00.000Z'),
   updatedAt: new Date('2026-08-25T08:15:00.000Z'),
 });
@@ -105,7 +106,14 @@ describe('ReservationManagementService', () => {
       totalPages: 1,
     });
     expect(result.data[0]).toEqual(
-      expect.objectContaining({ id: reservationRecord('PENDING').id }),
+      expect.objectContaining({
+        id: reservationRecord('PENDING').id,
+        occupantRegistration: {
+          expectedCount: 4,
+          registeredCount: 2,
+          complete: false,
+        },
+      }),
     );
   });
 

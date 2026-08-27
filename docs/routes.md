@@ -137,3 +137,28 @@ All errors use the standard API error body documented by Swagger.
 | `502`  | Media provider upload or deletion failed                                                             |
 
 Provider response bodies and credentials are never returned to clients.
+
+## Guest profiles and reservation occupants
+
+Public guest-list routes require a matching booking reference and normalized
+reservation contact email. They do not require a customer account or JWT and
+are limited to 10 requests per minute per client.
+
+| Access | Method  | Route                                   | Permission      |
+| ------ | ------- | --------------------------------------- | --------------- |
+| Public | `POST`  | `/public/reservations/occupants/lookup` | Reference/email |
+| Public | `PUT`   | `/public/reservations/occupants`        | Reference/email |
+| Staff  | `GET`   | `/guests`                               | `guests:read`   |
+| Staff  | `GET`   | `/guests/:id`                           | `guests:read`   |
+| Staff  | `PATCH` | `/guests/:id`                           | `guests:update` |
+| Staff  | `GET`   | `/reservations/:id/occupants`           | `guests:read`   |
+| Staff  | `PUT`   | `/reservations/:id/occupants`           | `guests:update` |
+
+Both replacement routes accept the complete desired `occupants` array. An
+empty array clears the list. The list may be partial but cannot exceed the
+reservation's `guestCount`. Rejected and cancelled reservations cannot be
+changed.
+
+Reservation creation, public lookup, and staff reservation list/detail
+responses contain only `occupantRegistration` counts. Names, birth dates,
+emails, and phone numbers are returned only by the dedicated occupant routes.

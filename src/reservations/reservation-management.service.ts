@@ -69,6 +69,7 @@ const staffReservationSelect = {
     },
     orderBy: { accommodationTypeName: 'asc' as const },
   },
+  _count: { select: { occupants: true } },
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.ReservationSelect;
@@ -460,6 +461,11 @@ export class ReservationManagementService {
         phone: record.contactPhone,
       },
       specialRequests: record.specialRequests,
+      occupantRegistration: {
+        expectedCount: record.guestCount,
+        registeredCount: record._count.occupants,
+        complete: record._count.occupants === record.guestCount,
+      },
       internalNotes: record.internalNotes,
       unitAssignments: record.accommodationRequirements.flatMap((requirement) =>
         requirement.unitAssignments.map(({ id, accommodationUnit }) => ({

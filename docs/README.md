@@ -17,6 +17,7 @@ and deferred work.
 9. [Equipment Inventory](./09-equipment-inventory.md)
 10. [Reservations and Unit Assignment](./10-reservations.md)
 11. [Media and Profile Images](./11-media-and-profile-images.md)
+12. [Guest Profiles and Occupant Registration](./12-guest-profiles-and-occupants.md)
 
 Future milestones should use the next numeric prefix and should be documented
 only after their scope has been agreed upon.
@@ -33,3 +34,4 @@ Plans are retained as decision history after their milestone is completed:
 
 - [Reservations and Unit Assignment Plan](./plans/10-reservations.md)
 - [Media and Profile Images Plan](./plans/11-media-and-profile-images.md)
+- [Guest Profiles and Occupant Registration Plan](./plans/12-guest-profiles-and-occupants.md)
