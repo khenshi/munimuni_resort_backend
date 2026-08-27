@@ -91,6 +91,22 @@ export const permissions = [
     key: 'guests:update',
     description: 'Update guest profiles and reservation occupant lists',
   },
+  {
+    key: 'payments:read',
+    description: 'View reservation balances and payment history',
+  },
+  {
+    key: 'payments:create',
+    description: 'Record reservation payments',
+  },
+  {
+    key: 'payments:void',
+    description: 'Void incorrect payment and refund records',
+  },
+  {
+    key: 'payments:refund',
+    description: 'Record reservation payment refunds',
+  },
 ] as const;
 
 export const roles = [
@@ -125,6 +141,10 @@ export const roles = [
       'reservations:assign',
       'guests:read',
       'guests:update',
+      'payments:read',
+      'payments:create',
+      'payments:void',
+      'payments:refund',
     ],
   },
   {
@@ -146,6 +166,10 @@ export const roles = [
       'reservations:assign',
       'guests:read',
       'guests:update',
+      'payments:read',
+      'payments:create',
+      'payments:void',
+      'payments:refund',
     ],
   },
   {
@@ -161,6 +185,8 @@ export const roles = [
       'reservations:assign',
       'guests:read',
       'guests:update',
+      'payments:read',
+      'payments:create',
     ],
   },
 ] as const;
