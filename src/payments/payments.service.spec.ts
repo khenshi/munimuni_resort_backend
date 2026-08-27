@@ -1,0 +1,219 @@
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service';
+import { Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { PaymentsService } from './payments.service';
+
+const reservationId = 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80';
+const actor = {
+  sub: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+  sid: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+  type: 'access' as const,
+  role: 'FRONT_DESK',
+  permissions: ['payments:create'],
+  mustChangePassword: false,
+};
+const staff = {
+  id: actor.sub,
+  firstName: 'Andrea',
+  lastName: 'Manager',
+  email: 'manager@example.com',
+};
+const paymentRecord = (overrides: Record<string, unknown> = {}) => ({
+  id: '9bd846a6-13e0-47d3-8fd8-f79bfa2215bc',
+  reference: 'PAY-A1B2C3D4E5F60708',
+  reservationId,
+  amount: new Prisma.Decimal('2000.00'),
+  method: 'E_WALLET',
+  externalReference: 'GCASH-123456789',
+  note: null,
+  receivedAt: new Date('2026-01-02T01:30:00.000Z'),
+  recordedBy: staff,
+  voidedAt: null,
+  voidReason: null,
+  voidedBy: null,
+  idempotencyFingerprint: null,
+  refunds: [],
+  createdAt: new Date('2026-01-02T01:31:00.000Z'),
+  ...overrides,
+});
+const reservationRecord = (overrides: Record<string, unknown> = {}) => ({
+  id: reservationId,
+  bookingReference: 'MUNI-A1B2C3D4E5F60708',
+  totalAmount: new Prisma.Decimal('5600.00'),
+  status: 'CONFIRMED',
+  payments: [],
+  ...overrides,
+});
+
+describe('PaymentsService', () => {
+  const database = {
+    reservation: { findUnique: jest.fn() },
+    payment: { findUnique: jest.fn(), create: jest.fn() },
+    auditLog: { create: jest.fn() },
+    $queryRaw: jest.fn(),
+    $transaction: jest.fn(),
+  };
+  const audit = { record: jest.fn() };
+  const service = new PaymentsService(
+    database as unknown as PrismaService,
+    audit as unknown as AuditService,
+  );
+  const dto = {
+    amount: '2000.00',
+    method: 'E_WALLET' as const,
+    externalReference: 'GCASH-123456789',
+    note: null,
+    receivedAt: '2026-01-02T01:30:00.000Z',
+    idempotencyKey: '260dd52d-3c2c-46de-86f7-44b40ccaf94d',
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    database.$transaction.mockImplementation(
+      (operation: (transaction: typeof database) => unknown) =>
+        Promise.resolve(operation(database)),
+    );
+  });
+
+  it('derives history balances from active payments and refunds', async () => {
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({
+        payments: [
+          paymentRecord({
+            refunds: [
+              {
+                id: '4337e393-0511-430b-b4cf-e9a290e00471',
+                reference: 'REF-A1B2C3D4E5F60708',
+                amount: new Prisma.Decimal('500.00'),
+                method: 'E_WALLET',
+                externalReference: null,
+                reason: 'Adjustment',
+                refundedAt: new Date('2026-01-03T01:30:00.000Z'),
+                recordedBy: staff,
+                voidedAt: null,
+                voidReason: null,
+                voidedBy: null,
+                createdAt: new Date('2026-01-03T01:31:00.000Z'),
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+
+    const result = await service.findHistory(reservationId);
+
+    expect(result.paymentSummary).toEqual({
+      paidAmount: '2000.00',
+      refundedAmount: '500.00',
+      netPaidAmount: '1500.00',
+      balanceDue: '4100.00',
+      state: 'PARTIALLY_PAID',
+    });
+  });
+
+  it('records a locked payment and audits only safe financial fields', async () => {
+    database.payment.findUnique.mockResolvedValue(null);
+    database.reservation.findUnique.mockResolvedValue(reservationRecord());
+    database.payment.create.mockResolvedValue(paymentRecord());
+
+    const result = await service.record(actor, reservationId, dto, {
+      ipAddress: '127.0.0.1',
+    });
+
+    expect(database.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(result.paymentSummary).toEqual(
+      expect.objectContaining({
+        paidAmount: '2000.00',
+        balanceDue: '3600.00',
+        state: 'PARTIALLY_PAID',
+      }),
+    );
+    const createCalls = database.payment.create.mock.calls as unknown as Array<
+      [{ data: { idempotencyFingerprint?: string } }]
+    >;
+    const createInput = createCalls[0][0];
+    expect(createInput.data.idempotencyFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'payment.recorded',
+        details: {
+          reservationId,
+          reference: 'PAY-A1B2C3D4E5F60708',
+          amount: '2000.00',
+          method: 'E_WALLET',
+        },
+      }),
+      database,
+    );
+    expect(JSON.stringify(audit.record.mock.calls)).not.toContain('GCASH-123');
+    expect(JSON.stringify(audit.record.mock.calls)).not.toContain(
+      dto.idempotencyKey,
+    );
+  });
+
+  it('returns the original payment for an identical idempotent retry', async () => {
+    database.payment.findUnique.mockResolvedValueOnce(null);
+    database.reservation.findUnique.mockResolvedValueOnce(reservationRecord());
+    database.payment.create.mockImplementation((input: { data: object }) =>
+      Promise.resolve(
+        paymentRecord({
+          idempotencyFingerprint: (
+            input.data as { idempotencyFingerprint: string }
+          ).idempotencyFingerprint,
+        }),
+      ),
+    );
+    await service.record(actor, reservationId, dto, {});
+    const retryCreateCalls = database.payment.create.mock
+      .calls as unknown as Array<
+      [{ data: { idempotencyFingerprint: string } }]
+    >;
+    const fingerprint = retryCreateCalls[0][0].data.idempotencyFingerprint;
+
+    jest.clearAllMocks();
+    const existing = paymentRecord({ idempotencyFingerprint: fingerprint });
+    database.payment.findUnique.mockResolvedValue(existing);
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({ payments: [existing] }),
+    );
+    database.$transaction.mockImplementation(
+      (operation: (transaction: typeof database) => unknown) =>
+        Promise.resolve(operation(database)),
+    );
+
+    const result = await service.record(actor, reservationId, dto, {});
+    expect(result.payment.id).toBe(existing.id);
+    expect(database.payment.create).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('rejects overpayment and inactive reservations', async () => {
+    database.payment.findUnique.mockResolvedValue(null);
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({ totalAmount: new Prisma.Decimal('1000.00') }),
+    );
+    await expect(
+      service.record(actor, reservationId, dto, {}),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({ status: 'CANCELLED' }),
+    );
+    await expect(
+      service.record(actor, reservationId, dto, {}),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects reuse of an idempotency key with different input', async () => {
+    database.payment.findUnique.mockResolvedValue(
+      paymentRecord({ idempotencyFingerprint: 'different' }),
+    );
+
+    await expect(
+      service.record(actor, reservationId, dto, {}),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(database.payment.create).not.toHaveBeenCalled();
+  });
+});

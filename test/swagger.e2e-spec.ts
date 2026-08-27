@@ -23,6 +23,7 @@ import {
   STAFF_RESERVATION_EXAMPLE,
   OCCUPANT_REGISTRATION_EXAMPLE,
 } from '../src/reservations/reservations.examples';
+import { PAYMENT_HISTORY_EXAMPLE } from '../src/payments/payments.examples';
 
 type SwaggerResponse = {
   content?: Record<
@@ -115,6 +116,9 @@ describe('Swagger response examples (e2e)', () => {
       paths['/api/v1/public/reservations/occupants/lookup']?.post?.responses?.[
         '200'
       ]?.content?.['application/json'];
+    const paymentHistory =
+      paths['/api/v1/reservations/{id}/payments']?.get?.responses?.['200']
+        ?.content?.['application/json'];
 
     expect(login?.schema).toBeDefined();
     expect(login?.examples?.success?.value).toEqual(AUTH_RESPONSE_EXAMPLE);
@@ -168,6 +172,10 @@ describe('Swagger response examples (e2e)', () => {
     expect(publicOccupantRegistration?.schema).toBeDefined();
     expect(publicOccupantRegistration?.examples?.success?.value).toEqual(
       OCCUPANT_REGISTRATION_EXAMPLE,
+    );
+    expect(paymentHistory?.schema).toBeDefined();
+    expect(paymentHistory?.examples?.success?.value).toEqual(
+      PAYMENT_HISTORY_EXAMPLE,
     );
 
     const imageRoutes = [

@@ -1,0 +1,106 @@
+import { createZodDto } from 'nestjs-zod';
+import { z } from 'zod';
+
+const id = z.uuid();
+const money = z.string().regex(/^(?:0|[1-9]\d{0,9})\.\d{2}$/);
+const positiveMoney = money.refine((value) => value !== '0.00', {
+  message: 'Amount must be greater than zero',
+});
+const paymentMethod = z.enum([
+  'CASH',
+  'BANK_TRANSFER',
+  'E_WALLET',
+  'CARD',
+  'OTHER',
+]);
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((value) => value || null)
+    .nullable()
+    .optional();
+const transactionTime = z.iso
+  .datetime({ offset: true })
+  .transform((value) => new Date(value).toISOString())
+  .refine(
+    (value) => new Date(value).getTime() <= Date.now() + 5 * 60 * 1000,
+    'Transaction time cannot be more than five minutes in the future',
+  );
+const staffSummary = z.object({
+  id,
+  firstName: z.string(),
+  lastName: z.string(),
+  email: z.email(),
+});
+const voidMetadata = z.object({
+  voidedAt: z.iso.datetime().nullable(),
+  voidReason: z.string().nullable(),
+  voidedBy: staffSummary.nullable(),
+});
+const refundResponse = z
+  .object({
+    id,
+    reference: z.string(),
+    amount: money,
+    method: paymentMethod,
+    externalReference: z.string().nullable(),
+    reason: z.string(),
+    refundedAt: z.iso.datetime(),
+    recordedBy: staffSummary,
+    createdAt: z.iso.datetime(),
+  })
+  .extend(voidMetadata.shape);
+const paymentResponse = z
+  .object({
+    id,
+    reference: z.string(),
+    amount: money,
+    method: paymentMethod,
+    externalReference: z.string().nullable(),
+    note: z.string().nullable(),
+    receivedAt: z.iso.datetime(),
+    recordedBy: staffSummary,
+    refunds: z.array(refundResponse),
+    createdAt: z.iso.datetime(),
+  })
+  .extend(voidMetadata.shape);
+const paymentSummary = z.object({
+  paidAmount: money,
+  refundedAmount: money,
+  netPaidAmount: money,
+  balanceDue: money,
+  state: z.enum(['UNPAID', 'PARTIALLY_PAID', 'PAID', 'REFUNDED']),
+});
+
+export class PaymentReservationIdParamsDto extends createZodDto(
+  z.object({ id }),
+) {}
+
+export class RecordPaymentDto extends createZodDto(
+  z.object({
+    amount: positiveMoney,
+    method: paymentMethod,
+    externalReference: optionalText(150),
+    note: optionalText(500),
+    receivedAt: transactionTime,
+    idempotencyKey: z.uuid().optional(),
+  }),
+) {}
+
+export class PaymentHistoryResponseDto extends createZodDto(
+  z.object({
+    reservation: z.object({
+      id,
+      bookingReference: z.string(),
+      totalAmount: money,
+    }),
+    paymentSummary,
+    payments: z.array(paymentResponse),
+  }),
+) {}
+
+export class RecordPaymentResponseDto extends createZodDto(
+  z.object({ payment: paymentResponse, paymentSummary }),
+) {}

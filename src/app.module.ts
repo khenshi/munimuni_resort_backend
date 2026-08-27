@@ -19,6 +19,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { RolesModule } from './roles/roles.module';
 import { ReservationsModule } from './reservations/reservations.module';
 import { UsersModule } from './users/users.module';
+import { PaymentsModule } from './payments/payments.module';
 
 @Module({
   imports: [
@@ -74,6 +75,7 @@ import { UsersModule } from './users/users.module';
     GuestsModule,
     PermissionsModule,
     PackagesModule,
+    PaymentsModule,
     ReservationsModule,
     UsersModule,
     RolesModule,
