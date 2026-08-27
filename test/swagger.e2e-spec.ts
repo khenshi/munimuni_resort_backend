@@ -21,6 +21,7 @@ import {
   PACKAGE_AVAILABILITY_EXAMPLE,
   PUBLIC_RESERVATION_EXAMPLE,
   STAFF_RESERVATION_EXAMPLE,
+  OCCUPANT_REGISTRATION_EXAMPLE,
 } from '../src/reservations/reservations.examples';
 
 type SwaggerResponse = {
@@ -107,6 +108,9 @@ describe('Swagger response examples (e2e)', () => {
       paths['/api/v1/guests/{id}']?.get?.responses?.['200']?.content?.[
         'application/json'
       ];
+    const occupantRegistration =
+      paths['/api/v1/reservations/{id}/occupants']?.get?.responses?.['200']
+        ?.content?.['application/json'];
 
     expect(login?.schema).toBeDefined();
     expect(login?.examples?.success?.value).toEqual(AUTH_RESPONSE_EXAMPLE);
@@ -152,6 +156,10 @@ describe('Swagger response examples (e2e)', () => {
     expect(guestProfile?.schema).toBeDefined();
     expect(guestProfile?.examples?.success?.value).toEqual(
       GUEST_PROFILE_DETAIL_EXAMPLE,
+    );
+    expect(occupantRegistration?.schema).toBeDefined();
+    expect(occupantRegistration?.examples?.success?.value).toEqual(
+      OCCUPANT_REGISTRATION_EXAMPLE,
     );
 
     const imageRoutes = [

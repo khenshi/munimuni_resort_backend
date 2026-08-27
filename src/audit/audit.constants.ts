@@ -43,6 +43,7 @@ export const AUDIT_ACTIONS = [
   'RESERVATION_UNITS_ASSIGNED',
   'guest.profile_created',
   'guest.profile_updated',
+  'reservation.occupants_replaced',
 ] as const;
 
 export const AUDIT_TARGET_TYPES = [

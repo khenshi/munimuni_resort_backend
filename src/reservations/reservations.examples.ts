@@ -64,3 +64,30 @@ export const STAFF_RESERVATION_LIST_EXAMPLE = {
   data: [STAFF_RESERVATION_EXAMPLE],
   pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
 };
+
+export const OCCUPANT_REGISTRATION_EXAMPLE = {
+  bookingReference: 'MUNI-A1B2C3D4E5F60708',
+  expectedCount: 4,
+  registeredCount: 2,
+  complete: false,
+  occupants: [
+    {
+      id: '0cbf350d-edcf-49d0-b596-6e42a45be829',
+      firstName: 'Maria',
+      lastName: 'Santos',
+      category: 'ADULT',
+      dateOfBirth: null,
+      email: 'maria@example.com',
+      phone: '+639171234567',
+    },
+    {
+      id: 'f752bec3-0aac-4efb-96a0-f9980a649531',
+      firstName: 'Ana',
+      lastName: 'Santos',
+      category: 'MINOR',
+      dateOfBirth: '2015-04-12',
+      email: null,
+      phone: null,
+    },
+  ],
+};
