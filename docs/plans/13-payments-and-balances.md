@@ -2,8 +2,8 @@
 
 ## Status
 
-Planned on 2026-08-27. This document is the implementation contract for the
-milestone and must be updated whenever an approved financial rule changes.
+Completed on 2026-08-28. This document is retained as the implementation and
+decision record for the milestone.
 
 ## Goal
 

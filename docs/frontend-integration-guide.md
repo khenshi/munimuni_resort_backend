@@ -16,9 +16,9 @@ The newly available frontend domains are:
   for authorized staff
 - Image galleries for packages, accommodation types, and equipment types
 
-Public availability, reservation creation, secure lookup, unit assignment, and
-staff reservation management are available. Payments remain outside the current
-integration target.
+Public availability, reservation creation, secure lookup, guest registration,
+unit assignment, staff reservation management, and manual payment management
+are available.
 
 All paths below are relative to the configured base URL, which normally ends in
 `/api/v1`. Swagger remains the exact schema reference at `/api/v1/docs` when
@@ -50,6 +50,10 @@ All paths below are relative to the configured base URL, which normally ends in
 | `reservations:read`     | View reservation lists and details          |
 | `reservations:update`   | Change statuses and staff-only notes        |
 | `reservations:assign`   | Assign physical units to overnight bookings |
+| `payments:read`         | View balances and transaction history        |
+| `payments:create`       | Record externally collected payments         |
+| `payments:refund`       | Record money returned to a customer          |
+| `payments:void`         | Void an incorrect payment or refund           |
 
 Do not hardcode permissions by role. Superadmins can change role-permission
 assignments through the backend.
@@ -702,3 +706,53 @@ Staff reservation lists and details include the same `occupantRegistration`
 summary shown above. Use it for incomplete-list badges and open the dedicated
 occupant route only when staff need personal details. Updating a guest profile
 does not rewrite historical reservation contact snapshots.
+
+## Payment and balance integration
+
+Public reservation creation and lookup, plus staff reservation list/detail,
+include this totals-only object:
+
+```ts
+interface PaymentSummary {
+  paidAmount: string;
+  refundedAmount: string;
+  netPaidAmount: string;
+  balanceDue: string;
+  state: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'REFUNDED';
+}
+```
+
+Use it for balance labels and payment-state badges. Public responses never
+contain payment methods, references, notes, refund reasons, staff identities,
+or transaction history. Treat every money value as an exact decimal string;
+use a decimal/currency library for arithmetic instead of JavaScript numbers.
+
+### Staff payment routes
+
+| Method | Route                              | Permission        | Purpose                  |
+| ------ | ---------------------------------- | ----------------- | ------------------------ |
+| `GET`  | `/reservations/:id/payments`       | `payments:read`   | Load balance and history |
+| `POST` | `/reservations/:id/payments`       | `payments:create` | Record received money    |
+| `POST` | `/payments/:id/refunds`            | `payments:refund` | Record returned money    |
+| `POST` | `/payments/:id/void`               | `payments:void`   | Void incorrect payment   |
+| `POST` | `/payment-refunds/:id/void`        | `payments:void`   | Void incorrect refund    |
+
+Payment and refund amounts use strings such as `"2000.00"`. Methods are
+`CASH`, `BANK_TRANSFER`, `E_WALLET`, `CARD`, and `OTHER`. `CARD` only records a
+payment processed by an external terminal; never collect or send card numbers
+or CVVs to this backend.
+
+Generate a UUID `idempotencyKey` when the user starts a payment or refund
+submission. Reuse that key only when retrying the exact same request after a
+timeout. Generate a new key for a changed amount, method, date, or other input.
+A reused key with different data returns `409`.
+
+Payments may be recorded only while the reservation is `PENDING` or
+`CONFIRMED`. A payment cannot exceed `balanceDue`, and active refunds cannot
+exceed the selected payment. Void and refund requests require a reason. Keep
+the dialog open after `409`, reload the payment history, and let staff review
+the new balance before trying again.
+
+Front Desk has read/create by default but not refund/void. Manager, Admin, and
+Superadmin have all four by default. Continue to render actions from the
+authenticated user's permissions because Superadmin can customize roles.

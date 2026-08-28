@@ -15,13 +15,11 @@ implemented yet. These documents may change as resort workflows become clearer.
 
 ## Current sequence
 
-1. [Milestone 13: Payments and Reservation Balances](./13-payments-and-balances.md)
-
-This milestone adds an immutable manual-payment ledger, refunds, and reliable
-reservation balances before online payment providers are considered.
+The next milestone has not been selected yet.
 
 ## Completed plan records
 
 - [Milestone 10: Reservations and Unit Assignment](./10-reservations.md)
 - [Milestone 11: Media and Profile Images](./11-media-and-profile-images.md)
 - [Milestone 12: Guest Profiles and Occupant Registration](./12-guest-profiles-and-occupants.md)
+- [Milestone 13: Payments and Reservation Balances](./13-payments-and-balances.md)

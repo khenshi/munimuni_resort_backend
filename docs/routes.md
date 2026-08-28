@@ -162,3 +162,23 @@ changed.
 Reservation creation, public lookup, and staff reservation list/detail
 responses contain only `occupantRegistration` counts. Names, birth dates,
 emails, and phone numbers are returned only by the dedicated occupant routes.
+
+## Payments and reservation balances
+
+| Method | Route                              | Permission        | Success                  |
+| ------ | ---------------------------------- | ----------------- | ------------------------ |
+| `GET`  | `/reservations/:id/payments`       | `payments:read`   | `200` summary and ledger |
+| `POST` | `/reservations/:id/payments`       | `payments:create` | `201` payment and summary|
+| `POST` | `/payments/:id/refunds`            | `payments:refund` | `201` refund and summary |
+| `POST` | `/payments/:id/void`               | `payments:void`   | `200` payment and summary|
+| `POST` | `/payment-refunds/:id/void`        | `payments:void`   | `200` payment and summary|
+
+Financial entries are immutable. There are no generic payment update or delete
+routes; corrections use explicit void and refund actions. Payment/refund
+creation accepts an optional UUID `idempotencyKey` for safe exact retries.
+
+Public reservation creation/lookup and staff reservation list/detail expose
+only `paymentSummary`: paid, refunded, net paid, balance due, and state. Full
+ledger data—including methods, external references, notes, reasons, and staff
+identities—is available only from the permission-protected payment-history
+route.
