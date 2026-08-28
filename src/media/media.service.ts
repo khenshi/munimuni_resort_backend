@@ -24,12 +24,26 @@ export class MediaService {
   ) {}
 
   async uploadImage(input: UploadImageInput): Promise<MediaUploadResult> {
+    return this.upload(input, 'upload');
+  }
+
+  async uploadAuthenticatedImage(
+    input: UploadImageInput,
+  ): Promise<MediaUploadResult> {
+    return this.upload(input, 'authenticated');
+  }
+
+  private async upload(
+    input: UploadImageInput,
+    deliveryType: 'upload' | 'authenticated',
+  ): Promise<MediaUploadResult> {
     const file = this.fileValidator.validate(input.file);
     const folder = this.buildFolder(input.target);
     const uploaded = await this.provider.uploadImage({
       buffer: file.buffer,
       folder,
       publicId: randomUUID(),
+      deliveryType,
     });
 
     return { ...uploaded, mimeType: file.mimeType };
@@ -41,6 +55,22 @@ export class MediaService {
     }
 
     return this.provider.deleteImage(publicId);
+  }
+
+  deleteAuthenticatedImage(publicId: string): Promise<MediaDeleteResult> {
+    if (!publicId.trim()) throw new InvalidMediaStorageTargetError();
+    return this.provider.deleteImage(publicId, 'authenticated');
+  }
+
+  createAuthenticatedImageUrl(
+    publicId: string,
+    format: string,
+    expiresAt: number,
+  ): string {
+    if (!publicId.trim() || !format.trim() || expiresAt <= Date.now() / 1000) {
+      throw new InvalidMediaStorageTargetError();
+    }
+    return this.provider.createPrivateDownloadUrl(publicId, format, expiresAt);
   }
 
   private buildFolder(target: MediaStorageTarget): string {

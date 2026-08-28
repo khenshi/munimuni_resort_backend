@@ -1,0 +1,128 @@
+import { AuditService } from '../audit/audit.service';
+import { Prisma } from '../generated/prisma/client';
+import { MediaService } from '../media/media.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { PaymentSubmissionsService } from './payment-submissions.service';
+
+const reservationId = 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80';
+const submissionRecord = {
+  id: '24fd28c6-cb3f-42f3-a5cc-40a565d139b2',
+  reservationId,
+  amount: new Prisma.Decimal('600.00'),
+  method: 'E_WALLET',
+  externalReference: 'GCASH-123',
+  proofPublicId: 'private-proof-id',
+  proofFormat: 'jpg',
+  status: 'PENDING',
+  submittedAt: new Date('2026-08-28T10:00:00.000Z'),
+  reviewedAt: null,
+  rejectionReason: null,
+  idempotencyFingerprint: null,
+};
+
+describe('PaymentSubmissionsService', () => {
+  const database = {
+    reservation: { findFirst: jest.fn(), findUnique: jest.fn() },
+    paymentSubmission: {
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+      create: jest.fn(),
+    },
+    auditLog: { create: jest.fn() },
+    $queryRaw: jest.fn(),
+    $transaction: jest.fn(),
+  };
+  const media = {
+    uploadAuthenticatedImage: jest.fn(),
+    deleteAuthenticatedImage: jest.fn(),
+    createAuthenticatedImageUrl: jest.fn(),
+  };
+  const audit = { record: jest.fn() };
+  const logger = { error: jest.fn() };
+  const service = new PaymentSubmissionsService(
+    database as unknown as PrismaService,
+    media as unknown as MediaService,
+    audit as unknown as AuditService,
+    logger as never,
+  );
+  const file = { buffer: Buffer.from('proof') } as Express.Multer.File;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    database.$transaction.mockImplementation(
+      (operation: (transaction: typeof database) => unknown) =>
+        Promise.resolve(operation(database)),
+    );
+    database.reservation.findFirst.mockResolvedValue({
+      id: reservationId,
+      status: 'PENDING',
+      paymentDeadline: new Date('2026-09-01T00:00:00.000Z'),
+    });
+    database.reservation.findUnique.mockResolvedValue({
+      id: reservationId,
+      status: 'PENDING',
+      paymentDeadline: new Date('2026-09-01T00:00:00.000Z'),
+      totalAmount: new Prisma.Decimal('1200.00'),
+      payments: [],
+      paymentSubmissions: [],
+    });
+    database.paymentSubmission.create.mockResolvedValue(submissionRecord);
+    media.uploadAuthenticatedImage.mockResolvedValue({
+      providerAssetId: 'asset-id',
+      publicId: 'private-proof-id',
+      secureUrl: 'https://not-public.example/proof',
+      format: 'jpg',
+      mimeType: 'image/jpeg',
+      width: 800,
+      height: 600,
+      sizeBytes: 1000,
+    });
+    media.createAuthenticatedImageUrl.mockReturnValue(
+      'https://signed.example/proof',
+    );
+  });
+
+  it('stores an authenticated proof separately from verified payments', async () => {
+    const result = await service.submit(
+      file,
+      {
+        bookingReference: 'MUNI-A1B2C3D4E5F60708',
+        email: 'maria@example.com',
+        amount: '600.00',
+        method: 'E_WALLET',
+        externalReference: 'GCASH-123',
+      },
+      { ipAddress: '127.0.0.1' },
+    );
+
+    expect(media.uploadAuthenticatedImage).toHaveBeenCalled();
+    expect(database.paymentSubmission.create).toHaveBeenCalled();
+    expect(result.proof.url).toBe('https://signed.example/proof');
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'payment_submission.created' }),
+      database,
+    );
+  });
+
+  it('rejects an overdue pending reservation before uploading', async () => {
+    database.reservation.findFirst.mockResolvedValue({
+      id: reservationId,
+      status: 'PENDING',
+      paymentDeadline: new Date('2026-08-01T00:00:00.000Z'),
+    });
+
+    await expect(
+      service.submit(
+        file,
+        {
+          bookingReference: 'MUNI-A1B2C3D4E5F60708',
+          email: 'maria@example.com',
+          amount: '600.00',
+          method: 'E_WALLET',
+        },
+        {},
+      ),
+    ).rejects.toThrow('deadline');
+    expect(media.uploadAuthenticatedImage).not.toHaveBeenCalled();
+  });
+});

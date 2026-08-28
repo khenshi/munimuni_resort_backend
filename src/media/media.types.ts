@@ -27,10 +27,13 @@ export interface UploadImageInput {
   target: MediaStorageTarget;
 }
 
+export type MediaDeliveryType = 'upload' | 'authenticated';
+
 export interface MediaProviderUploadInput {
   buffer: Buffer;
   folder: string;
   publicId: string;
+  deliveryType?: MediaDeliveryType;
 }
 
 export interface MediaProviderUploadResult {
@@ -55,10 +58,18 @@ export interface MediaProvider {
   uploadImage(
     input: MediaProviderUploadInput,
   ): Promise<MediaProviderUploadResult>;
-  deleteImage(publicId: string): Promise<MediaDeleteResult>;
+  deleteImage(
+    publicId: string,
+    deliveryType?: MediaDeliveryType,
+  ): Promise<MediaDeleteResult>;
+  createPrivateDownloadUrl(
+    publicId: string,
+    format: string,
+    expiresAt: number,
+  ): string;
 }
 
-export type MediaProviderOperation = 'upload' | 'delete';
+export type MediaProviderOperation = 'upload' | 'delete' | 'sign';
 
 export class MediaProviderError extends Error {
   readonly code = 'MEDIA_PROVIDER_ERROR';

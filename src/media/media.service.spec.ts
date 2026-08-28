@@ -23,7 +23,14 @@ describe('MediaService', () => {
     jest.fn();
   const deleteImage: jest.MockedFunction<MediaProvider['deleteImage']> =
     jest.fn();
-  const provider: MediaProvider = { uploadImage, deleteImage };
+  const createPrivateDownloadUrl: jest.MockedFunction<
+    MediaProvider['createPrivateDownloadUrl']
+  > = jest.fn();
+  const provider: MediaProvider = {
+    uploadImage,
+    deleteImage,
+    createPrivateDownloadUrl,
+  };
   const config = {
     getOrThrow: jest.fn(() => 'test'),
   } as unknown as ConfigService<Environment, true>;
@@ -64,6 +71,33 @@ describe('MediaService', () => {
     expect(providerInput?.publicId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     );
+    expect(providerInput?.deliveryType).toBe('upload');
+  });
+
+  it('uses authenticated storage and creates expiring proof access', async () => {
+    uploadImage.mockResolvedValue({
+      providerAssetId: 'asset-123',
+      publicId: 'stored-proof-id',
+      secureUrl: 'https://unusable-authenticated-url.example/proof.jpg',
+      format: 'jpg',
+      width: 800,
+      height: 600,
+      sizeBytes: 1000,
+    });
+    createPrivateDownloadUrl.mockReturnValue('https://signed.example/proof');
+
+    await service.uploadAuthenticatedImage({
+      file: {} as Express.Multer.File,
+      target: { resourceType: 'payment-proofs', resourceId: 'reservation-1' },
+    });
+    expect(uploadImage.mock.calls[0]?.[0].deliveryType).toBe('authenticated');
+    expect(
+      service.createAuthenticatedImageUrl(
+        'stored-proof-id',
+        'jpg',
+        Math.floor(Date.now() / 1000) + 300,
+      ),
+    ).toBe('https://signed.example/proof');
   });
 
   it('rejects unsafe storage path segments before uploading', async () => {

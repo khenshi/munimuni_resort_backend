@@ -1,0 +1,304 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import type { SessionContext } from '../auth/auth.types';
+import { AuditService } from '../audit/audit.service';
+import { Prisma } from '../generated/prisma/client';
+import { ReservationStatus } from '../generated/prisma/enums';
+import { MediaService } from '../media/media.service';
+import { calculatePaymentSummary } from './payment-summary';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  LookupPaymentSubmissionsDto,
+  PaymentSubmissionListResponseDto,
+  PaymentSubmissionResponseDto,
+  SubmitPaymentProofDto,
+} from './dto/payment-submissions.dto';
+
+const submissionSelect = {
+  id: true,
+  reservationId: true,
+  amount: true,
+  method: true,
+  externalReference: true,
+  proofPublicId: true,
+  proofFormat: true,
+  status: true,
+  submittedAt: true,
+  reviewedAt: true,
+  rejectionReason: true,
+  idempotencyFingerprint: true,
+} satisfies Prisma.PaymentSubmissionSelect;
+
+const reservationSelect = {
+  id: true,
+  status: true,
+  paymentDeadline: true,
+  totalAmount: true,
+  payments: {
+    select: {
+      amount: true,
+      voidedAt: true,
+      refunds: { select: { amount: true, voidedAt: true } },
+    },
+  },
+  paymentSubmissions: {
+    where: { status: 'PENDING' as const },
+    select: { amount: true },
+  },
+} satisfies Prisma.ReservationSelect;
+
+type SubmissionRecord = Prisma.PaymentSubmissionGetPayload<{
+  select: typeof submissionSelect;
+}>;
+
+@Injectable()
+export class PaymentSubmissionsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly media: MediaService,
+    private readonly audit: AuditService,
+    @InjectPinoLogger(PaymentSubmissionsService.name)
+    private readonly logger: PinoLogger,
+  ) {}
+
+  async submit(
+    file: Express.Multer.File | undefined,
+    dto: SubmitPaymentProofDto,
+    context: SessionContext,
+  ): Promise<PaymentSubmissionResponseDto> {
+    const reservation = await this.findReservation(dto);
+    if (!reservation) throw new NotFoundException('Reservation not found');
+    this.assertAcceptingSubmissions(
+      reservation.status,
+      reservation.paymentDeadline,
+    );
+
+    const fingerprint = this.fingerprint(dto, file);
+    if (dto.idempotencyKey) {
+      const existing = await this.prisma.paymentSubmission.findUnique({
+        where: { idempotencyKey: dto.idempotencyKey },
+        select: submissionSelect,
+      });
+      if (existing)
+        return this.resolveExisting(existing, reservation.id, fingerprint);
+    }
+
+    const uploaded = await this.media.uploadAuthenticatedImage({
+      file,
+      target: {
+        resourceType: 'payment-proofs',
+        resourceId: reservation.id,
+      },
+    });
+
+    try {
+      const created = await this.prisma.$transaction(async (transaction) => {
+        await transaction.$queryRaw(
+          Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation-payments:${reservation.id}`}, 0))`,
+        );
+        const current = await transaction.reservation.findUnique({
+          where: { id: reservation.id },
+          select: reservationSelect,
+        });
+        if (!current) throw new NotFoundException('Reservation not found');
+        this.assertAcceptingSubmissions(
+          current.status,
+          current.paymentDeadline,
+        );
+
+        const pendingAmount = current.paymentSubmissions.reduce(
+          (sum, submission) => sum.add(submission.amount),
+          new Prisma.Decimal(0),
+        );
+        const balanceDue = calculatePaymentSummary(current).balanceDue;
+        if (pendingAmount.add(dto.amount).greaterThan(balanceDue)) {
+          throw new ConflictException(
+            'Pending payment submissions exceed the reservation balance',
+          );
+        }
+
+        const submission = await transaction.paymentSubmission.create({
+          data: {
+            reservationId: reservation.id,
+            amount: new Prisma.Decimal(dto.amount),
+            method: dto.method,
+            externalReference: dto.externalReference ?? null,
+            proofProviderAssetId: uploaded.providerAssetId,
+            proofPublicId: uploaded.publicId,
+            proofFormat: uploaded.format,
+            proofMimeType: uploaded.mimeType,
+            proofWidth: uploaded.width,
+            proofHeight: uploaded.height,
+            proofSizeBytes: uploaded.sizeBytes,
+            idempotencyKey: dto.idempotencyKey,
+            idempotencyFingerprint: dto.idempotencyKey
+              ? fingerprint
+              : undefined,
+          },
+          select: submissionSelect,
+        });
+        await this.audit.record(
+          {
+            action: 'payment_submission.created',
+            targetType: 'PAYMENT_SUBMISSION',
+            targetId: submission.id,
+            details: {
+              reservationId: reservation.id,
+              amount: submission.amount.toFixed(2),
+              method: submission.method,
+            },
+            context,
+          },
+          transaction,
+        );
+        return submission;
+      });
+      return this.toResponse(created);
+    } catch (error: unknown) {
+      await this.cleanup(uploaded.publicId, reservation.id);
+      if (this.isUniqueConflict(error) && dto.idempotencyKey) {
+        const existing = await this.prisma.paymentSubmission.findUnique({
+          where: { idempotencyKey: dto.idempotencyKey },
+          select: submissionSelect,
+        });
+        if (existing)
+          return this.resolveExisting(existing, reservation.id, fingerprint);
+      }
+      throw error;
+    }
+  }
+
+  async lookup(
+    dto: LookupPaymentSubmissionsDto,
+  ): Promise<PaymentSubmissionListResponseDto> {
+    const reservation = await this.prisma.reservation.findFirst({
+      where: {
+        bookingReference: dto.bookingReference,
+        contactEmail: dto.email,
+      },
+      select: { id: true },
+    });
+    if (!reservation) throw new NotFoundException('Reservation not found');
+    const submissions = await this.prisma.paymentSubmission.findMany({
+      where: { reservationId: reservation.id },
+      select: submissionSelect,
+      orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
+    });
+    return { submissions: submissions.map((item) => this.toResponse(item)) };
+  }
+
+  private findReservation(dto: LookupPaymentSubmissionsDto) {
+    return this.prisma.reservation.findFirst({
+      where: {
+        bookingReference: dto.bookingReference,
+        contactEmail: dto.email,
+      },
+      select: { id: true, status: true, paymentDeadline: true },
+    });
+  }
+
+  private assertAcceptingSubmissions(
+    status: ReservationStatus,
+    paymentDeadline: Date,
+  ): void {
+    if (
+      status !== ReservationStatus.PENDING &&
+      status !== ReservationStatus.CONFIRMED
+    ) {
+      throw new BadRequestException(
+        'This reservation cannot receive payment submissions',
+      );
+    }
+    if (status === ReservationStatus.PENDING && paymentDeadline <= new Date()) {
+      throw new BadRequestException(
+        'The reservation payment deadline has passed',
+      );
+    }
+  }
+
+  private resolveExisting(
+    existing: SubmissionRecord,
+    reservationId: string,
+    fingerprint: string,
+  ): PaymentSubmissionResponseDto {
+    if (
+      existing.reservationId !== reservationId ||
+      existing.idempotencyFingerprint !== fingerprint
+    ) {
+      throw new ConflictException(
+        'Idempotency key was already used for a different payment submission',
+      );
+    }
+    return this.toResponse(existing);
+  }
+
+  private fingerprint(
+    dto: SubmitPaymentProofDto,
+    file: Express.Multer.File | undefined,
+  ): string {
+    const proofHash = createHash('sha256')
+      .update(file?.buffer ?? Buffer.alloc(0))
+      .digest('hex');
+    return createHash('sha256')
+      .update(
+        JSON.stringify({
+          amount: dto.amount,
+          method: dto.method,
+          externalReference: dto.externalReference ?? null,
+          proofHash,
+        }),
+      )
+      .digest('hex');
+  }
+
+  private toResponse(record: SubmissionRecord): PaymentSubmissionResponseDto {
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+    return {
+      id: record.id,
+      amount: record.amount.toFixed(2),
+      method: record.method,
+      externalReference: record.externalReference,
+      status: record.status,
+      submittedAt: record.submittedAt.toISOString(),
+      reviewedAt: record.reviewedAt?.toISOString() ?? null,
+      rejectionReason: record.rejectionReason,
+      proof: {
+        url: this.media.createAuthenticatedImageUrl(
+          record.proofPublicId,
+          record.proofFormat,
+          Math.floor(expiresAt.getTime() / 1000),
+        ),
+        expiresAt: expiresAt.toISOString(),
+      },
+    };
+  }
+
+  private async cleanup(
+    publicId: string,
+    reservationId: string,
+  ): Promise<void> {
+    try {
+      await this.media.deleteAuthenticatedImage(publicId);
+    } catch (error: unknown) {
+      this.logger.error(
+        { err: error, reservationId },
+        'Failed to clean up payment proof after persistence failure',
+      );
+    }
+  }
+
+  private isUniqueConflict(error: unknown): boolean {
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'P2002'
+    );
+  }
+}

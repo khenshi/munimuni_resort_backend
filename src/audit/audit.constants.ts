@@ -50,6 +50,7 @@ export const AUDIT_ACTIONS = [
   'payment.voided',
   'payment.refund_recorded',
   'payment.refund_voided',
+  'payment_submission.created',
 ] as const;
 
 export const AUDIT_TARGET_TYPES = [
@@ -67,6 +68,7 @@ export const AUDIT_TARGET_TYPES = [
   'GUEST_PROFILE',
   'PAYMENT',
   'PAYMENT_REFUND',
+  'PAYMENT_SUBMISSION',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

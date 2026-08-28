@@ -24,8 +24,10 @@ const uploadResponse = {
 describe('CloudinaryProvider', () => {
   const uploadStream = jest.fn();
   const destroy = jest.fn();
+  const privateDownloadUrl = jest.fn();
   const client = {
     uploader: { upload_stream: uploadStream, destroy },
+    utils: { private_download_url: privateDownloadUrl },
   } as unknown as CloudinaryClient;
   const provider = new CloudinaryProvider(client);
 
@@ -95,6 +97,20 @@ describe('CloudinaryProvider', () => {
     await expect(promise).rejects.not.toThrow('sensitive details');
   });
 
+  it('creates a time-limited authenticated delivery URL', () => {
+    privateDownloadUrl.mockReturnValue('https://api.cloudinary.com/signed');
+
+    expect(
+      provider.createPrivateDownloadUrl('proof-id', 'jpg', 1_800_000_000),
+    ).toBe('https://api.cloudinary.com/signed');
+    expect(privateDownloadUrl).toHaveBeenCalledWith('proof-id', 'jpg', {
+      resource_type: 'image',
+      type: 'authenticated',
+      expires_at: 1_800_000_000,
+      attachment: false,
+    });
+  });
+
   it('rejects incomplete provider metadata', async () => {
     uploadStream.mockImplementation(
       (_options: UploadApiOptions, callback: UploadCallback) => ({
@@ -126,6 +142,7 @@ describe('CloudinaryProvider', () => {
     });
     expect(destroy).toHaveBeenCalledWith('stored-public-id', {
       resource_type: 'image',
+      type: 'upload',
       invalidate: true,
     });
   });

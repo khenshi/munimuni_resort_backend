@@ -51,6 +51,7 @@ export class CloudinaryProvider implements MediaProvider {
             discard_original_filename: true,
             image_metadata: false,
             transformation: [{ flags: 'strip_profile' }],
+            type: input.deliveryType ?? 'upload',
           },
           (error, result) => {
             if (error || !result) {
@@ -73,10 +74,14 @@ export class CloudinaryProvider implements MediaProvider {
     });
   }
 
-  async deleteImage(publicId: string): Promise<MediaDeleteResult> {
+  async deleteImage(
+    publicId: string,
+    deliveryType: 'upload' | 'authenticated' = 'upload',
+  ): Promise<MediaDeleteResult> {
     try {
       const result = (await this.client.uploader.destroy(publicId, {
         resource_type: 'image',
+        type: deliveryType,
         invalidate: true,
       })) as { result?: unknown };
 
@@ -95,6 +100,25 @@ export class CloudinaryProvider implements MediaProvider {
       }
 
       throw new MediaProviderError('delete');
+    }
+  }
+
+  createPrivateDownloadUrl(
+    publicId: string,
+    format: string,
+    expiresAt: number,
+  ): string {
+    try {
+      const url = this.client.utils.private_download_url(publicId, format, {
+        resource_type: 'image',
+        type: 'authenticated',
+        expires_at: expiresAt,
+        attachment: false,
+      });
+      if (!url.startsWith('https://')) throw new MediaProviderError('sign');
+      return url;
+    } catch {
+      throw new MediaProviderError('sign');
     }
   }
 
