@@ -26,6 +26,7 @@ only after their scope has been agreed upon.
 
 ## Developer guides
 
+- [Customer Booking Site Integration](./customer-booking-site-integration.md)
 - [Frontend Integration Guide](./frontend-integration-guide.md)
 - [Deployment Guide](./deployment.md)
 - [Deployment Debugging Retrospective](./deployment-debugging.md)

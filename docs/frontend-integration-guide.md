@@ -1,13 +1,13 @@
-# Frontend Integration Guide
+# Resort/Admin Frontend Integration Guide
 
-This guide describes the next frontend integration work for the current
-MuniMuni backend. Authentication, refresh-token handling, staff administration,
-role permissions, and audit logs have already been integrated and should be
-treated as established frontend behavior.
+This guide is the integration contract for the resort/admin frontend.
+Authentication, refresh-token handling, staff administration, role permissions,
+and audit logs are established behavior. For the separate customer application,
+use [Customer Booking Site Integration](./customer-booking-site-integration.md).
 
 ## Current integration target
 
-The newly available frontend domains are:
+The currently supported operational domains are:
 
 - Public accommodation and package browsing for customers
 - Accommodation types, physical units, and amenities for authorized staff
@@ -16,9 +16,9 @@ The newly available frontend domains are:
   for authorized staff
 - Image galleries for packages, accommodation types, and equipment types
 
-Public availability, reservation creation, secure lookup, guest registration,
-unit assignment, staff reservation management, and manual payment management
-are available.
+Reservation availability, creation, expiration, guest registration, deposits,
+private payment proofs, staff proof review, automatic unit assignment, manual
+payment management, and automatic confirmation are available.
 
 All paths below are relative to the configured base URL, which normally ends in
 `/api/v1`. Swagger remains the exact schema reference at `/api/v1/docs` when
@@ -34,10 +34,19 @@ All paths below are relative to the configured base URL, which normally ends in
   make the final authorization decision.
 - Map backend validation `errors[].path` values to form fields.
 
-## New permissions
+## Permission-driven navigation and actions
 
 | Permission              | Frontend capability                         |
 | ----------------------- | ------------------------------------------- |
+| `users:read`            | View staff accounts                         |
+| `users:create`          | Create staff accounts                       |
+| `users:update`          | Edit staff identity and role                |
+| `users:suspend`         | Suspend or reactivate staff                 |
+| `users:reset-password`  | Assign a temporary staff password           |
+| `roles:read`            | View roles and assigned permissions         |
+| `roles:update`          | Replace a role's permission set             |
+| `permissions:read`      | Load the assignable permission catalog      |
+| `audit:read`            | View administrative and security history    |
 | `accommodations:read`   | View types, units, and amenities            |
 | `accommodations:create` | Create types, units, and amenities          |
 | `accommodations:update` | Edit inventory and accommodation galleries  |
@@ -50,10 +59,13 @@ All paths below are relative to the configured base URL, which normally ends in
 | `reservations:read`     | View reservation lists and details          |
 | `reservations:update`   | Change statuses and staff-only notes        |
 | `reservations:assign`   | Assign physical units to overnight bookings |
-| `payments:read`         | View balances and transaction history        |
-| `payments:create`       | Record externally collected payments         |
-| `payments:refund`       | Record money returned to a customer          |
-| `payments:void`         | Void an incorrect payment or refund           |
+| `guests:read`           | View guest profiles and occupant lists      |
+| `guests:update`         | Edit profiles and reservation occupants     |
+| `payments:read`         | View balances and transaction history       |
+| `payments:create`       | Record externally collected payments        |
+| `payments:refund`       | Record money returned to a customer         |
+| `payments:void`         | Void an incorrect payment or refund         |
+| `payments:review`       | Review private customer payment proofs      |
 
 Do not hardcode permissions by role. Superadmins can change role-permission
 assignments through the backend.
@@ -93,25 +105,32 @@ their respective responses. Package requirements expose
 `accommodationType.images`; the backend does not duplicate inherited image
 records.
 
-Use `width` and `height` on rendered images to reserve layout space. Lazy-load
-non-cover images. Build Cloudinary delivery URLs on the frontend for these
-targets instead of storing transformed URLs:
+Use the HTTPS `url` returned by the API. The frontend cannot and should not
+construct Cloudinary URLs because provider identifiers are deliberately hidden.
+Use `width` and `height` to reserve layout space, CSS `object-fit` for display
+cropping, responsive image dimensions, and lazy loading for non-cover images.
 
-| Use       | Target         | Transformation behavior                     |
-| --------- | -------------- | ------------------------------------------- |
-| Thumbnail | `320x240`      | Fill/crop, automatic quality and format     |
-| Card      | `640x480`      | Fill/crop, automatic quality and format     |
-| Detail    | max `1280x960` | Fit within bounds, automatic quality/format |
+## Customer workflow context
 
-## Customer-facing integration
+The admin frontend normally consumes the staff routes later in this guide, but
+staff screens must understand the public workflow that created each booking.
+The authoritative customer-site implementation contract is the dedicated
+[customer guide](./customer-booking-site-integration.md).
 
 ### Public routes
 
-| Method | Route                         | Purpose                          |
-| ------ | ----------------------------- | -------------------------------- |
-| GET    | `/public/accommodation-types` | Active accommodation catalog     |
-| GET    | `/public/packages`            | Paginated active package catalog |
-| GET    | `/public/packages/:slug`      | Active package details           |
+| Method | Route                                             | Purpose                          |
+| ------ | ------------------------------------------------- | -------------------------------- |
+| GET    | `/public/accommodation-types`                     | Active accommodation catalog     |
+| GET    | `/public/packages`                                | Paginated active package catalog |
+| GET    | `/public/packages/:slug`                          | Active package details           |
+| GET    | `/public/packages/:slug/availability`             | Date/guest availability          |
+| POST   | `/public/reservations`                            | Create a pending reservation     |
+| POST   | `/public/reservations/lookup`                     | Reference/email lookup           |
+| POST   | `/public/reservations/occupants/lookup`           | Retrieve guest list              |
+| PUT    | `/public/reservations/occupants`                  | Replace guest list               |
+| POST   | `/public/reservations/payment-submissions`        | Upload proof                     |
+| POST   | `/public/reservations/payment-submissions/lookup` | List proofs                      |
 
 These routes require no access token. The public package list supports:
 
@@ -469,28 +488,41 @@ interface ApiError {
 }
 ```
 
-| Status | Frontend behavior                                       |
-| ------ | ------------------------------------------------------- |
-| `400`  | Show validation or package/equipment business rule      |
-| `401`  | Use the existing single-refresh-and-retry flow          |
-| `403`  | Hide unauthorized action and show access denied         |
-| `404`  | Show not found or return to the relevant list           |
-| `409`  | Show conflict; refresh before retrying gallery changes  |
-| `429`  | Prevent immediate retries                               |
-| `502`  | Keep local selection and show media storage unavailable |
-| `503`  | Show temporary backend/database unavailability          |
+| Status | Frontend behavior                                           |
+| ------ | ----------------------------------------------------------- |
+| `400`  | Show validation or package/equipment business rule          |
+| `401`  | Staff route: use the existing single-refresh-and-retry flow |
+| `403`  | Hide unauthorized action and show access denied             |
+| `404`  | Show not found or return to the relevant list               |
+| `409`  | Show conflict; refresh before retrying gallery changes      |
+| `429`  | Prevent immediate retries                                   |
+| `502`  | Keep local selection and show media storage unavailable     |
+| `503`  | Show temporary backend/database unavailability              |
 
-## Recommended next frontend increment
+Only authenticated staff requests participate in access-token refresh. Public
+customer routes should not normally return `401`; if one does, treat it as an
+integration/configuration problem rather than redirecting to staff login.
 
-1. Add public package list and package-detail pages.
-2. Add permission-aware accommodation inventory navigation.
-3. Implement amenities, then accommodation types, then units.
-4. Add staff package list and details.
-5. Add package creation in `DRAFT` status.
-6. Add package editing and activation last, after business-rule errors are
-   presented clearly.
-7. Add equipment categories and types, followed by the appropriate inventory
-   editor for each tracking mode.
+For public reference/email lookups, keep `404` generic. Do not reveal whether
+the reference or email was incorrect. For staff routes, a `404` can identify
+the missing operational record using the API message.
+
+## Admin frontend module map
+
+The current backend supports these resort-side areas. Treat this as a coverage
+checklist rather than a future implementation order:
+
+1. Staff authentication, current profile, password management, and sessions.
+2. Staff accounts, role permissions, and audit logs.
+3. Accommodation types, units, amenities, and image galleries.
+4. Packages, accommodation requirements, inclusions, pricing, and galleries.
+5. Equipment categories, types, stock/assets, and type galleries.
+6. Reservations, statuses, notes, expiration, occupants, and unit assignment.
+7. Payment history, recording, refunds, voids, and private proof review.
+
+Render navigation and individual actions from `user.permissions`. A hidden
+button is only a user-experience decision; the backend remains authoritative
+and may still return `403` after permissions change.
 
 ### Package availability
 
@@ -576,14 +608,27 @@ POST /public/reservations/payment-submissions
 
 Send `bookingReference`, `email`, exact decimal-string `amount`, controlled
 `method`, optional `externalReference`, optional UUID `idempotencyKey`, and
-exactly one JPEG, PNG, or WebP `file` up to 5 MB. Use `FormData`; do not set the
-multipart boundary manually. A successful `201` means the claim awaits review,
-not that the reservation is confirmed.
+exactly one JPEG, PNG, or WebP `file` up to 5 MB. Methods are `CASH`,
+`BANK_TRANSFER`, `E_WALLET`, `CARD`, and `OTHER`; the customer UI should expose
+only methods the resort accepts remotely. `CARD` never accepts card numbers or
+CVVs.
+
+Use `FormData`; do not set the multipart boundary manually. Generate one UUID
+when submission begins and reuse it only for an exact retry after a timeout. A
+changed amount, method, reference, or file requires a new UUID. A successful
+`201` means the claim awaits review, not that the reservation is confirmed.
 
 Retrieve the customer's submissions with JSON:
 
 ```http
 POST /public/reservations/payment-submissions/lookup
+```
+
+```json
+{
+  "bookingReference": "MUNI-A1B2C3D4E5F60708",
+  "email": "maria@example.com"
+}
 ```
 
 Render `PENDING`, `APPROVED`, or `REJECTED`; rejected items include
@@ -654,20 +699,22 @@ current list on every update; sending an empty list clears it. Partial lists are
 allowed, and `complete` becomes true only when the number saved equals the
 reservation guest count.
 
-Both proof values must match. Treat `404` as a generic result and do not tell the
-customer whether the reference or email was wrong. Treat `400` as invalid guest
-data, too many occupants, an inconsistent birthday/category, or an inactive
-reservation. Public guest-list routes are limited to 10 requests per minute.
+The booking reference and contact email must both match. Treat `404` as a
+generic result and do not tell the customer which value was wrong. Treat `400`
+as invalid guest data, too many occupants, an inconsistent birthday/category,
+or a rejected/cancelled reservation. Public guest-list routes are limited to 10
+requests per minute.
 
 ## Staff reservation integration
 
-| Method  | Route                           | Permission            | Purpose                |
-| ------- | ------------------------------- | --------------------- | ---------------------- |
-| `GET`   | `/reservations`                 | `reservations:read`   | Search and list        |
-| `GET`   | `/reservations/:id`             | `reservations:read`   | View full details      |
-| `PATCH` | `/reservations/:id/status`      | `reservations:update` | Change status          |
-| `PATCH` | `/reservations/:id/notes`       | `reservations:update` | Replace staff notes    |
-| `PUT`   | `/reservations/:id/assignments` | `reservations:assign` | Replace assigned units |
+| Method  | Route                                | Permission            | Purpose                |
+| ------- | ------------------------------------ | --------------------- | ---------------------- |
+| `GET`   | `/reservations`                      | `reservations:read`   | Search and list        |
+| `GET`   | `/reservations/:id`                  | `reservations:read`   | View full details      |
+| `PATCH` | `/reservations/:id/status`           | `reservations:update` | Change status          |
+| `PATCH` | `/reservations/:id/notes`            | `reservations:update` | Replace staff notes    |
+| `PUT`   | `/reservations/:id/assignments`      | `reservations:assign` | Replace assigned units |
+| `POST`  | `/reservations/:id/payment-deadline` | `payments:review`     | Extend deadline        |
 
 The list accepts `search`, `status`, `type`, `from`, `to`, `page`, and `limit`.
 Search covers the booking reference, package, contact name, email, and phone.
@@ -683,6 +730,12 @@ CANCELLED -> terminal
 EXPIRED   -> terminal
 ```
 
+`EXPIRED` is assigned automatically when an unpaid pending deadline passes; it
+is not a staff-selectable status input. Manual confirmation still requires the
+verified deposit and now runs the same complete-unit assignment checks as
+automatic confirmation. A `409` means suitable overnight units are not
+currently available.
+
 Sending the current status again is safe and returns the unchanged reservation.
 Use `internalNotes` only on staff screens; it is intentionally excluded from
 public creation and lookup responses. Clear notes by sending:
@@ -692,9 +745,8 @@ public creation and lookup responses. Clear notes by sending:
 ```
 
 Default role definitions give reservation read/update access to Admin, Manager,
-and Front Desk. Existing customized role assignments are preserved by seeding,
-so a Superadmin may need to grant the new permissions from the role-permission
-screen.
+and Front Desk. Always use the signed-in user's current permissions because a
+Superadmin can customize these assignments.
 
 ### Physical unit assignment
 
@@ -761,13 +813,13 @@ use a decimal/currency library for arithmetic instead of JavaScript numbers.
 
 ### Staff payment routes
 
-| Method | Route                              | Permission        | Purpose                  |
-| ------ | ---------------------------------- | ----------------- | ------------------------ |
-| `GET`  | `/reservations/:id/payments`       | `payments:read`   | Load balance and history |
-| `POST` | `/reservations/:id/payments`       | `payments:create` | Record received money    |
-| `POST` | `/payments/:id/refunds`            | `payments:refund` | Record returned money    |
-| `POST` | `/payments/:id/void`               | `payments:void`   | Void incorrect payment   |
-| `POST` | `/payment-refunds/:id/void`        | `payments:void`   | Void incorrect refund    |
+| Method | Route                        | Permission        | Purpose                  |
+| ------ | ---------------------------- | ----------------- | ------------------------ |
+| `GET`  | `/reservations/:id/payments` | `payments:read`   | Load balance and history |
+| `POST` | `/reservations/:id/payments` | `payments:create` | Record received money    |
+| `POST` | `/payments/:id/refunds`      | `payments:refund` | Record returned money    |
+| `POST` | `/payments/:id/void`         | `payments:void`   | Void incorrect payment   |
+| `POST` | `/payment-refunds/:id/void`  | `payments:void`   | Void incorrect refund    |
 
 Payment and refund amounts use strings such as `"2000.00"`. Methods are
 `CASH`, `BANK_TRANSFER`, `E_WALLET`, `CARD`, and `OTHER`. `CARD` only records a
@@ -785,6 +837,12 @@ exceed the selected payment. Void and refund requests require a reason. Keep
 the dialog open after `409`, reload the payment history, and let staff review
 the new balance before trying again.
 
+Every verified ledger mutation reevaluates a pending reservation. Recording a
+payment or voiding a refund can satisfy the deposit and trigger automatic
+confirmation/unit assignment. A later refund or void does not automatically
+reverse an already confirmed reservation; staff must handle cancellation as a
+separate operational decision.
+
 Front Desk has read/create by default but not refund/void. Manager, Admin, and
 Superadmin have all four by default. Continue to render actions from the
 authenticated user's permissions because Superadmin can customize roles.
@@ -801,16 +859,42 @@ Admin, and Manager—not Front Desk:
 | `POST` | `/payment-submissions/:id/approve` | Create one verified payment |
 | `POST` | `/payment-submissions/:id/reject`  | Reject with `reason`        |
 
-The queue defaults to `status=PENDING` and accepts `page` and `limit`. Proof
-URLs last five minutes. Disable both review buttons after submission and reload
-on `409`, because another staff member reviewed it or its amount no longer fits
-the current balance.
+The queue defaults to `status=PENDING`; it also accepts `APPROVED` or `REJECTED`
+plus `page` and `limit`. Queue/detail records include the reservation reference,
+contact summary, amount, method, external reference, review metadata, resulting
+`paymentId`, and a signed proof URL. Proof URLs last five minutes and must be
+reloaded after `proof.expiresAt`.
+
+Disable approve/reject while a request is running. On `409`, reload the record:
+another staff member already reviewed it or its amount no longer fits the
+current reservation balance. Approval is immutable and creates exactly one
+verified ledger payment. Rejection is immutable, creates no payment, and
+requires:
+
+```json
+{ "reason": "Payment reference does not match the submitted proof" }
+```
 
 Approval may immediately confirm the reservation. Overnight bookings preserve
 valid manual assignments and fill missing units by code. If units are
 unavailable, the verified payment remains recorded and the reservation remains
 `PENDING`; show an assignment task rather than asking the customer to pay again.
+After approval, reload `GET /reservations/:id`. A pending reservation with
+`deposit.satisfied=true` requires staff assignment follow-up.
 
-Authorized staff can extend an eligible pending deadline with `POST
-/reservations/:id/payment-deadline`, an ISO `paymentDeadline`, and a required
-`reason`.
+Authorized staff can extend an eligible pending deadline with:
+
+```http
+POST /reservations/:id/payment-deadline
+```
+
+```json
+{
+  "paymentDeadline": "2026-09-07T10:00:00+08:00",
+  "reason": "Customer requested additional bank-processing time"
+}
+```
+
+This requires `payments:review`. The deadline must be later than both the
+current deadline and the current time, and cannot be more than 30 days from the
+time of the request.
