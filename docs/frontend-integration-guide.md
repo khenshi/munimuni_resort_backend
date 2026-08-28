@@ -859,6 +859,68 @@ Admin, and Manager—not Front Desk:
 | `POST` | `/payment-submissions/:id/approve` | Create one verified payment |
 | `POST` | `/payment-submissions/:id/reject`  | Reject with `reason`        |
 
+Use these exact response models:
+
+```ts
+type PaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'E_WALLET' | 'CARD' | 'OTHER';
+
+type PaymentSubmissionStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+interface PaymentProofAccess {
+  url: string;
+  expiresAt: string; // ISO date-time
+}
+
+interface PaymentSubmissionReviewer {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+}
+
+interface StaffPaymentSubmission {
+  id: string;
+  amount: string; // exact two-decimal money string
+  method: PaymentMethod;
+  externalReference: string | null;
+  status: PaymentSubmissionStatus;
+  submittedAt: string; // ISO date-time
+  reviewedAt: string | null;
+  rejectionReason: string | null;
+  proof: PaymentProofAccess;
+  reservation: {
+    id: string;
+    bookingReference: string;
+    contactName: string;
+    contactEmail: string;
+    totalAmount: string;
+    requiredDepositAmount: string;
+    paymentDeadline: string; // ISO date-time
+  };
+  reviewedBy: PaymentSubmissionReviewer | null;
+  paymentId: string | null;
+}
+
+interface StaffPaymentSubmissionListResponse {
+  data: StaffPaymentSubmission[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+```
+
+Response mapping:
+
+| Route                                   | Response model                       |
+| --------------------------------------- | ------------------------------------ |
+| `GET /payment-submissions`              | `StaffPaymentSubmissionListResponse` |
+| `GET /payment-submissions/:id`          | `StaffPaymentSubmission`             |
+| `POST /payment-submissions/:id/approve` | `StaffPaymentSubmission`             |
+| `POST /payment-submissions/:id/reject`  | `StaffPaymentSubmission`             |
+
 The queue defaults to `status=PENDING`; it also accepts `APPROVED` or `REJECTED`
 plus `page` and `limit`. Queue/detail records include the reservation reference,
 contact summary, amount, method, external reference, review metadata, resulting
