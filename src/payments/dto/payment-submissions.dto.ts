@@ -30,6 +30,25 @@ const submission = z.object({
   rejectionReason: z.string().nullable(),
   proof: proofAccess,
 });
+const staffSummary = z.object({
+  id: z.uuid(),
+  firstName: z.string(),
+  lastName: z.string(),
+  email: z.email(),
+});
+const reviewSubmission = submission.extend({
+  reservation: z.object({
+    id: z.uuid(),
+    bookingReference: z.string(),
+    contactName: z.string(),
+    contactEmail: z.email(),
+    totalAmount: money,
+    requiredDepositAmount: money,
+    paymentDeadline: z.iso.datetime(),
+  }),
+  reviewedBy: staffSummary.nullable(),
+  paymentId: z.uuid().nullable(),
+});
 
 export class SubmitPaymentProofDto extends createZodDto(
   z.object({
@@ -56,4 +75,36 @@ export class PaymentSubmissionResponseDto extends createZodDto(submission) {}
 
 export class PaymentSubmissionListResponseDto extends createZodDto(
   z.object({ submissions: z.array(submission) }),
+) {}
+
+export class PaymentSubmissionIdParamsDto extends createZodDto(
+  z.object({ id: z.uuid() }),
+) {}
+
+export class ListPaymentSubmissionsQueryDto extends createZodDto(
+  z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING'),
+  }),
+) {}
+
+export class StaffPaymentSubmissionResponseDto extends createZodDto(
+  reviewSubmission,
+) {}
+
+export class StaffPaymentSubmissionListResponseDto extends createZodDto(
+  z.object({
+    data: z.array(reviewSubmission),
+    pagination: z.object({
+      page: z.number().int().positive(),
+      limit: z.number().int().positive(),
+      total: z.number().int().nonnegative(),
+      totalPages: z.number().int().nonnegative(),
+    }),
+  }),
+) {}
+
+export class RejectPaymentSubmissionDto extends createZodDto(
+  z.object({ reason: z.string().trim().min(1).max(500) }),
 ) {}

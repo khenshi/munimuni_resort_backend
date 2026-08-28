@@ -9,6 +9,8 @@ import {
 import { PaymentsService } from './payments.service';
 import { PublicPaymentSubmissionsController } from './public-payment-submissions.controller';
 import { PaymentSubmissionsService } from './payment-submissions.service';
+import { PaymentSubmissionReviewController } from './payment-submission-review.controller';
+import { PaymentSubmissionReviewService } from './payment-submission-review.service';
 
 @Module({
   imports: [AuditModule, MediaModule],
@@ -17,8 +19,13 @@ import { PaymentSubmissionsService } from './payment-submissions.service';
     PaymentActionsController,
     PaymentRefundActionsController,
     PublicPaymentSubmissionsController,
+    PaymentSubmissionReviewController,
   ],
-  providers: [PaymentsService, PaymentSubmissionsService],
+  providers: [
+    PaymentsService,
+    PaymentSubmissionsService,
+    PaymentSubmissionReviewService,
+  ],
   exports: [PaymentsService],
 })
 export class PaymentsModule {}

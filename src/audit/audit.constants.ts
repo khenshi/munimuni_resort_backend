@@ -51,6 +51,8 @@ export const AUDIT_ACTIONS = [
   'payment.refund_recorded',
   'payment.refund_voided',
   'payment_submission.created',
+  'payment_submission.approved',
+  'payment_submission.rejected',
 ] as const;
 
 export const AUDIT_TARGET_TYPES = [
