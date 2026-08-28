@@ -183,8 +183,13 @@ accommodation inventory and package models:
   `AccommodationTypeAmenity` for physical accommodation inventory
 - `Package`, `PackageAccommodationRequirement`, and `PackageInclusion` for
   customer-facing package configuration
+- Reservation, guest/occupant, accommodation-requirement, and unit-assignment
+  records for booking operations
+- `Payment`, `PaymentRefund`, and `PaymentSubmission` for verified ledger
+  entries and private customer payment claims
 
-Customers, staff HR records, reservations, and bookings are not implemented yet.
+Staff HR records, check-in/check-out, maintenance, notifications, and online
+payment-gateway processing remain future modules.
 
 ## Authentication configuration
 

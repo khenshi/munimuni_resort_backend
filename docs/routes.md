@@ -182,3 +182,31 @@ only `paymentSummary`: paid, refunded, net paid, balance due, and state. Full
 ledger data—including methods, external references, notes, reasons, and staff
 identities—is available only from the permission-protected payment-history
 route.
+
+## Deposits and private payment proofs
+
+Public routes require booking reference plus contact email instead of a JWT:
+
+| Access | Method | Route                                             | Success |
+| ------ | ------ | ------------------------------------------------- | ------- |
+| Public | `POST` | `/public/reservations/payment-submissions`        | `201`   |
+| Public | `POST` | `/public/reservations/payment-submissions/lookup` | `200`   |
+
+The submission route accepts one private JPEG, PNG, or WebP file up to 5 MB as
+`multipart/form-data`. It stores an unverified claim, never a verified ledger
+payment. Proof access uses short-lived signed URLs.
+
+Staff review routes require `payments:review`:
+
+| Method | Route                              | Success |
+| ------ | ---------------------------------- | ------- |
+| `GET`  | `/payment-submissions`             | `200`   |
+| `GET`  | `/payment-submissions/:id`         | `200`   |
+| `POST` | `/payment-submissions/:id/approve` | `201`   |
+| `POST` | `/payment-submissions/:id/reject`  | `201`   |
+| `POST` | `/reservations/:id/payment-deadline` | `200` |
+
+Approval atomically creates one verified payment. Verified deposits trigger
+automatic confirmation and deterministic overnight unit assignment. If no
+matching unit is available, the payment remains verified while the reservation
+stays pending for staff action.

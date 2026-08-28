@@ -45,10 +45,9 @@ backups, or business data on the Render instance.
 4. Review `git diff` for secrets. Never commit `.env` or copy connection URLs
    into documentation, issues, screenshots, or chat messages.
 
-Milestone 11 adds three migrations for package, accommodation-type, and
-equipment-type image metadata. Production must report all eleven repository
-migrations as applied. Reservation permissions were seeded explicitly. Do not
-seed on every application startup or ordinary deployment.
+Production must report all sixteen committed repository migrations as applied,
+including reservation deposits, private payment submissions, and the review
+permission. Do not seed on every application startup or ordinary deployment.
 
 ## Create the Render service
 
@@ -83,6 +82,11 @@ Use `.env.production.example` as the checklist, not as a file to upload.
 - `CLOUDINARY_CLOUD_NAME`: production Cloudinary cloud name
 - `CLOUDINARY_API_KEY`: production Cloudinary API key
 - `CLOUDINARY_API_SECRET`: production Cloudinary API secret; server-only
+
+Keep `RESERVATION_DEPOSIT_PERCENTAGE=50` and
+`RESERVATION_PAYMENT_WINDOW_HOURS=24` unless the resort approves a policy
+change. These values affect only newly created reservations because every
+booking stores its own snapshot.
 
 Render can generate the JWT secrets from the Blueprint. Do not replace both
 with the same value. Configure all three Cloudinary values directly in Render
@@ -235,6 +239,7 @@ After automated health verification, test through Swagger or an API client:
 - A staff token with `reservations:read` can list reservations.
 - Staff without `reservations:update` or `reservations:assign` receive `403` on
   the corresponding routes.
+- Staff without `payments:review` receive `403` on payment-proof review routes.
 - Staff accommodation, package, and equipment lists return expected responses.
 - Staff can upload one small test image to a designated test resource, reorder
   it, update its alt text/cover state, and delete it again.
@@ -244,6 +249,11 @@ After automated health verification, test through Swagger or an API client:
   provider IDs or internal folder names.
 - Invalid or oversized image uploads return `400`; provider failures return a
   sanitized `502` without Cloudinary response details.
+- On a designated test booking, proof access uses a short-lived signed URL and
+  never exposes a permanent public Cloudinary URL. Clean up the test booking and
+  authenticated Cloudinary asset afterward.
+- Approving a test proof creates exactly one ledger payment. Do not repeat this
+  mutation against a real production booking.
 - Application logs redact authorization and cookie headers.
 
 Do not perform create/update tests against production unless the test resource,

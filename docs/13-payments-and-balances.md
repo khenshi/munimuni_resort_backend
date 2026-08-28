@@ -11,6 +11,10 @@ This milestone records payments already collected through cash, bank transfer,
 e-wallet, an external card terminal, or another external method. It does not
 process cards or connect to an online payment gateway.
 
+[Milestone 14](./14-reservation-deposits-and-payment-proofs.md) extends this
+ledger with customer proof submissions, staff verification, required deposits,
+deadlines, expiry, and automatic reservation confirmation.
+
 ## Implemented API
 
 | Method | Route                              | Permission        | Purpose                      |
@@ -75,8 +79,6 @@ examples, database constraints, and deployment-compatible Prisma generation.
 ## Deferred work
 
 - Online payment gateways and webhooks
-- Customer-submitted online payments
-- Deposits, payment deadlines, and automatic expiry
 - Official receipt or tax-invoice numbering
 - Accounting exports and reconciliation reports
 - Discounts, taxes, fees, add-ons, repricing, and multiple currencies

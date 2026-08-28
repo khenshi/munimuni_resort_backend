@@ -539,6 +539,11 @@ Day-tour requests must omit it. A successful request returns `201`, a
 `PENDING` reservation, its price breakdown, and a booking reference such as
 `MUNI-A1B2C3D4E5F60708`.
 
+The response also contains the snapshotted deposit percentage, exact required
+amount, server-calculated payment deadline, and whether the deposit is already
+satisfied. Show the returned deadline instead of calculating it in the browser.
+`EXPIRED` is terminal and means the unpaid hold no longer consumes capacity.
+
 The backend checks availability again under a database lock. If availability
 changed after the customer viewed the availability screen, handle `409` by
 asking them to select different dates or reduce the party size.
@@ -560,6 +565,31 @@ Both values must match. The route deliberately uses `POST` so the email address
 does not appear in URLs and ordinary access logs. Treat `404` as a generic
 not-found result without revealing which value was incorrect. Creation and
 lookup are rate-limited to 10 requests per minute per client.
+
+### Submit and track payment proof
+
+Customers do not need an account. Submit `multipart/form-data` to:
+
+```http
+POST /public/reservations/payment-submissions
+```
+
+Send `bookingReference`, `email`, exact decimal-string `amount`, controlled
+`method`, optional `externalReference`, optional UUID `idempotencyKey`, and
+exactly one JPEG, PNG, or WebP `file` up to 5 MB. Use `FormData`; do not set the
+multipart boundary manually. A successful `201` means the claim awaits review,
+not that the reservation is confirmed.
+
+Retrieve the customer's submissions with JSON:
+
+```http
+POST /public/reservations/payment-submissions/lookup
+```
+
+Render `PENDING`, `APPROVED`, or `REJECTED`; rejected items include
+`rejectionReason`. Proof URLs are signed and expire at `proof.expiresAt`, so do
+not persist them as permanent asset URLs. Reload lookup for another signed URL.
+A proof submitted before the deadline pauses expiration while pending review.
 
 ### Guest-list registration
 
@@ -646,10 +676,11 @@ The date range filters reservation start dates and is inclusive.
 Allowed status transitions are:
 
 ```text
-PENDING   -> CONFIRMED | REJECTED | CANCELLED
+PENDING   -> CONFIRMED | REJECTED | CANCELLED | EXPIRED
 CONFIRMED -> CANCELLED
 REJECTED  -> terminal
 CANCELLED -> terminal
+EXPIRED   -> terminal
 ```
 
 Sending the current status again is safe and returns the unchanged reservation.
@@ -668,7 +699,8 @@ screen.
 ### Physical unit assignment
 
 The assignment route accepts the complete desired assignment set. Sending the
-same set again is safe, and an empty array clears all assignments.
+same set again is safe. An empty array clears a pending reservation, but a
+confirmed overnight reservation must retain every required unit.
 
 ```json
 {
@@ -681,11 +713,11 @@ same set again is safe, and an empty array clears all assignments.
 }
 ```
 
-Partial assignment is allowed, so staff can assign remaining units later. The
-backend rejects inactive units, units of the wrong accommodation type, counts
-above the package requirement, and date overlaps. Day-tour reservations cannot
-receive physical-unit assignments. Only `PENDING` and `CONFIRMED` reservations
-can be assigned.
+Partial assignment is allowed while pending, so staff can select preferred
+units and let the backend fill missing units after the verified deposit is
+satisfied. The backend rejects inactive units, wrong accommodation types,
+counts above the package requirement, and date overlaps. Day tours cannot
+receive physical-unit assignments.
 
 Staff reservation responses expose a flattened `unitAssignments` array with
 the assignment ID, accommodation type, and physical unit details. A database
@@ -756,3 +788,29 @@ the new balance before trying again.
 Front Desk has read/create by default but not refund/void. Manager, Admin, and
 Superadmin have all four by default. Continue to render actions from the
 authenticated user's permissions because Superadmin can customize roles.
+
+### Staff payment-proof review
+
+These routes require `payments:review`, granted by default to Superadmin,
+Admin, and Manager—not Front Desk:
+
+| Method | Route                              | Purpose                     |
+| ------ | ---------------------------------- | --------------------------- |
+| `GET`  | `/payment-submissions`             | Paginated review queue      |
+| `GET`  | `/payment-submissions/:id`         | Details and signed proof    |
+| `POST` | `/payment-submissions/:id/approve` | Create one verified payment |
+| `POST` | `/payment-submissions/:id/reject`  | Reject with `reason`        |
+
+The queue defaults to `status=PENDING` and accepts `page` and `limit`. Proof
+URLs last five minutes. Disable both review buttons after submission and reload
+on `409`, because another staff member reviewed it or its amount no longer fits
+the current balance.
+
+Approval may immediately confirm the reservation. Overnight bookings preserve
+valid manual assignments and fill missing units by code. If units are
+unavailable, the verified payment remains recorded and the reservation remains
+`PENDING`; show an assignment task rather than asking the customer to pay again.
+
+Authorized staff can extend an eligible pending deadline with `POST
+/reservations/:id/payment-deadline`, an ISO `paymentDeadline`, and a required
+`reason`.

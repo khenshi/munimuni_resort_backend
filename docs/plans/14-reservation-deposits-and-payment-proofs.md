@@ -2,8 +2,10 @@
 
 ## Status
 
-Approved on 2026-08-28. This document is the implementation contract and must
-be updated when an approved reservation or payment rule changes.
+Completed on 2026-08-28. The implementation summary is in
+[`docs/14-reservation-deposits-and-payment-proofs.md`](../14-reservation-deposits-and-payment-proofs.md).
+This plan remains the decision history and must be updated when an approved
+reservation or payment rule changes.
 
 ## Goal
 

@@ -47,9 +47,10 @@ totals can drift away from the transaction history.
 - Staff-recorded payments only
 - Philippine pesos only
 - Partial payments are allowed
-- Payment recording does not automatically confirm a reservation
-- No required-deposit percentage or payment deadline yet
-- No customer payment submission route
+- At Milestone 13, payment recording did not automatically confirm a
+  reservation; Milestone 14 supersedes this rule.
+- At Milestone 13, no required deposit, deadline, or customer proof route
+  existed; Milestone 14 implements all three.
 - No online gateway, webhook, card token, or card details
 - No accounting export, tax invoice, or official-receipt numbering yet
 - Public reservation lookup receives a balance summary, not transaction history

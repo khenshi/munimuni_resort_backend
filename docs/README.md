@@ -19,6 +19,7 @@ and deferred work.
 11. [Media and Profile Images](./11-media-and-profile-images.md)
 12. [Guest Profiles and Occupant Registration](./12-guest-profiles-and-occupants.md)
 13. [Payments and Reservation Balances](./13-payments-and-balances.md)
+14. [Reservation Deposits and Payment Proofs](./14-reservation-deposits-and-payment-proofs.md)
 
 Future milestones should use the next numeric prefix and should be documented
 only after their scope has been agreed upon.
@@ -37,3 +38,4 @@ Plans are retained as decision history after their milestone is completed:
 - [Media and Profile Images Plan](./plans/11-media-and-profile-images.md)
 - [Guest Profiles and Occupant Registration Plan](./plans/12-guest-profiles-and-occupants.md)
 - [Payments and Reservation Balances Plan](./plans/13-payments-and-balances.md)
+- [Reservation Deposits and Payment Proofs Plan](./plans/14-reservation-deposits-and-payment-proofs.md)

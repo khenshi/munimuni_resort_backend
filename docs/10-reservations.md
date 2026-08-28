@@ -51,10 +51,11 @@ access logs. Both normalized email and booking reference must match.
 Status transitions are deliberately limited:
 
 ```text
-PENDING   -> CONFIRMED | REJECTED | CANCELLED
+PENDING   -> CONFIRMED | REJECTED | CANCELLED | EXPIRED
 CONFIRMED -> CANCELLED
 REJECTED  -> terminal
 CANCELLED -> terminal
+EXPIRED   -> terminal
 ```
 
 Repeating the current status is idempotent. Internal notes are staff-only and
@@ -62,9 +63,10 @@ their contents are never copied into audit details.
 
 ## Physical unit assignment
 
-Assignment updates replace the complete desired set and may be partial. Units
-must be active, match the required accommodation type, and remain within the
-snapshotted quantity.
+Assignment updates replace the complete desired set and may be partial while a
+reservation is pending. Confirmed overnight reservations must retain every
+required unit. Units must be active, match the required accommodation type,
+and remain within the snapshotted quantity.
 
 Assignments copy reservation dates. A PostgreSQL `btree_gist` exclusion
 constraint prevents one physical unit from having overlapping blocking date
@@ -91,9 +93,11 @@ marks existing assignments as nonblocking.
 
 ## Deferred
 
-- Payments, deposits, refunds, and payment deadlines
-- Check-in/check-out and occupant registration
+- Check-in/check-out operations
 - Customer-driven modification or cancellation
 - Temporary payment holds
 - Holiday/special-date pricing beyond weekday/weekend rules
 - Email/SMS notifications and offline synchronization
+
+Deposit expiration, private payment proofs, and automatic confirmation now
+belong to [Milestone 14](./14-reservation-deposits-and-payment-proofs.md).
