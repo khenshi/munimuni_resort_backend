@@ -39,6 +39,13 @@ export const environmentSchema = z
     SWAGGER_ENABLED: booleanFromEnvironment.default(false),
     THROTTLE_TTL_MS: positiveInteger.default(60_000),
     THROTTLE_LIMIT: positiveInteger.default(100),
+    RESERVATION_DEPOSIT_PERCENTAGE: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .default(50),
+    RESERVATION_PAYMENT_WINDOW_HOURS: positiveInteger.default(24),
     CLOUDINARY_CLOUD_NAME: z.string().trim().min(1),
     CLOUDINARY_API_KEY: z.string().trim().min(1),
     CLOUDINARY_API_SECRET: z.string().trim().min(1),

@@ -10,6 +10,7 @@ const reservationStatus = z.enum([
   'CONFIRMED',
   'REJECTED',
   'CANCELLED',
+  'EXPIRED',
 ]);
 const packageType = z.enum(['DAY_TOUR', 'OVERNIGHT']);
 const pricingMode = z.enum(['PER_PERSON', 'FIXED']);
@@ -190,7 +191,9 @@ export class ListReservationsQueryDto extends createZodDto(
 ) {}
 
 export class UpdateReservationStatusDto extends createZodDto(
-  z.object({ status: reservationStatus }),
+  z.object({
+    status: z.enum(['PENDING', 'CONFIRMED', 'REJECTED', 'CANCELLED']),
+  }),
 ) {}
 
 export class UpdateReservationNotesDto extends createZodDto(

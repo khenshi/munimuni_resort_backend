@@ -45,6 +45,7 @@ enum ReservationStatus {
   CONFIRMED
   REJECTED
   CANCELLED
+  EXPIRED
 }
 
 enum ReservationOccupantCategory {
@@ -58,6 +59,12 @@ enum PaymentMethod {
   E_WALLET
   CARD
   OTHER
+}
+
+enum PaymentSubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum EquipmentTrackingMode {
@@ -91,24 +98,25 @@ enum EquipmentAssetStatus {
 }
 
 model User {
-  id                 String          @id @default(uuid()) @db.Uuid
-  email              String          @unique @db.VarChar(320)
-  passwordHash       String          @map("password_hash") @db.VarChar(255)
-  firstName          String          @map("first_name") @db.VarChar(100)
-  lastName           String          @map("last_name") @db.VarChar(100)
-  status             UserStatus      @default(ACTIVE)
-  mustChangePassword Boolean         @default(true) @map("must_change_password")
-  roleId             String          @map("role_id") @db.Uuid
-  role               Role            @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  sessions           AuthSession[]
-  auditLogs          AuditLog[]      @relation("AuditActor")
-  paymentsRecorded   Payment[]       @relation("PaymentRecorder")
-  paymentsVoided     Payment[]       @relation("PaymentVoider")
-  refundsRecorded    PaymentRefund[] @relation("RefundRecorder")
-  refundsVoided      PaymentRefund[] @relation("RefundVoider")
-  lastLoginAt        DateTime?       @map("last_login_at") @db.Timestamptz(3)
-  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                         String              @id @default(uuid()) @db.Uuid
+  email                      String              @unique @db.VarChar(320)
+  passwordHash               String              @map("password_hash") @db.VarChar(255)
+  firstName                  String              @map("first_name") @db.VarChar(100)
+  lastName                   String              @map("last_name") @db.VarChar(100)
+  status                     UserStatus          @default(ACTIVE)
+  mustChangePassword         Boolean             @default(true) @map("must_change_password")
+  roleId                     String              @map("role_id") @db.Uuid
+  role                       Role                @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  sessions                   AuthSession[]
+  auditLogs                  AuditLog[]          @relation("AuditActor")
+  paymentsRecorded           Payment[]           @relation("PaymentRecorder")
+  paymentsVoided             Payment[]           @relation("PaymentVoider")
+  refundsRecorded            PaymentRefund[]     @relation("RefundRecorder")
+  refundsVoided              PaymentRefund[]     @relation("RefundVoider")
+  paymentSubmissionsReviewed PaymentSubmission[] @relation("PaymentSubmissionReviewer")
+  lastLoginAt                DateTime?           @map("last_login_at") @db.Timestamptz(3)
+  createdAt                  DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([roleId])
   @@index([status])
@@ -361,46 +369,85 @@ model Reservation {
   packageSubtotal           Decimal                               @map("package_subtotal") @db.Decimal(12, 2)
   entranceSubtotal          Decimal                               @map("entrance_subtotal") @db.Decimal(12, 2)
   totalAmount               Decimal                               @map("total_amount") @db.Decimal(12, 2)
+  depositPercentage         Int                                   @map("deposit_percentage") @db.SmallInt
+  requiredDepositAmount     Decimal                               @map("required_deposit_amount") @db.Decimal(12, 2)
+  paymentDeadline           DateTime                              @map("payment_deadline") @db.Timestamptz(3)
+  confirmedAt               DateTime?                             @map("confirmed_at") @db.Timestamptz(3)
+  expiredAt                 DateTime?                             @map("expired_at") @db.Timestamptz(3)
   status                    ReservationStatus                     @default(PENDING)
   inclusions                ReservationPackageInclusion[]
   accommodationRequirements ReservationAccommodationRequirement[]
   occupants                 ReservationOccupant[]
   payments                  Payment[]
+  paymentSubmissions        PaymentSubmission[]
   createdAt                 DateTime                              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime                              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([packageId])
   @@index([guestProfileId, createdAt])
   @@index([status, startDate, endDate])
+  @@index([status, paymentDeadline])
   @@index([contactEmail, createdAt])
   @@map("reservations")
 }
 
 model Payment {
-  id                     String          @id @default(uuid()) @db.Uuid
-  reference              String          @unique @db.VarChar(32)
-  reservationId          String          @map("reservation_id") @db.Uuid
-  reservation            Reservation     @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  amount                 Decimal         @db.Decimal(12, 2)
+  id                     String             @id @default(uuid()) @db.Uuid
+  reference              String             @unique @db.VarChar(32)
+  reservationId          String             @map("reservation_id") @db.Uuid
+  reservation            Reservation        @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  amount                 Decimal            @db.Decimal(12, 2)
   method                 PaymentMethod
-  externalReference      String?         @map("external_reference") @db.VarChar(150)
-  note                   String?         @db.VarChar(500)
-  receivedAt             DateTime        @map("received_at") @db.Timestamptz(3)
-  recordedByUserId       String          @map("recorded_by_user_id") @db.Uuid
-  recordedBy             User            @relation("PaymentRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  voidedAt               DateTime?       @map("voided_at") @db.Timestamptz(3)
-  voidedByUserId         String?         @map("voided_by_user_id") @db.Uuid
-  voidedBy               User?           @relation("PaymentVoider", fields: [voidedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  voidReason             String?         @map("void_reason") @db.VarChar(500)
-  idempotencyKey         String?         @unique @map("idempotency_key") @db.Uuid
-  idempotencyFingerprint String?         @map("idempotency_fingerprint") @db.VarChar(64)
+  externalReference      String?            @map("external_reference") @db.VarChar(150)
+  note                   String?            @db.VarChar(500)
+  receivedAt             DateTime           @map("received_at") @db.Timestamptz(3)
+  recordedByUserId       String             @map("recorded_by_user_id") @db.Uuid
+  recordedBy             User               @relation("PaymentRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  voidedAt               DateTime?          @map("voided_at") @db.Timestamptz(3)
+  voidedByUserId         String?            @map("voided_by_user_id") @db.Uuid
+  voidedBy               User?              @relation("PaymentVoider", fields: [voidedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  voidReason             String?            @map("void_reason") @db.VarChar(500)
+  idempotencyKey         String?            @unique @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint String?            @map("idempotency_fingerprint") @db.VarChar(64)
   refunds                PaymentRefund[]
-  createdAt              DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  submission             PaymentSubmission?
+  createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([reservationId, receivedAt])
   @@index([recordedByUserId, createdAt])
   @@index([voidedByUserId])
   @@map("payments")
+}
+
+model PaymentSubmission {
+  id                     String                  @id @default(uuid()) @db.Uuid
+  reservationId          String                  @map("reservation_id") @db.Uuid
+  reservation            Reservation             @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  amount                 Decimal                 @db.Decimal(12, 2)
+  method                 PaymentMethod
+  externalReference      String?                 @map("external_reference") @db.VarChar(150)
+  proofProviderAssetId   String                  @unique @map("proof_provider_asset_id") @db.VarChar(255)
+  proofPublicId          String                  @map("proof_public_id") @db.VarChar(500)
+  proofFormat            String                  @map("proof_format") @db.VarChar(32)
+  proofMimeType          String                  @map("proof_mime_type") @db.VarChar(64)
+  proofWidth             Int                     @map("proof_width")
+  proofHeight            Int                     @map("proof_height")
+  proofSizeBytes         Int                     @map("proof_size_bytes")
+  status                 PaymentSubmissionStatus @default(PENDING)
+  submittedAt            DateTime                @default(now()) @map("submitted_at") @db.Timestamptz(3)
+  reviewedAt             DateTime?               @map("reviewed_at") @db.Timestamptz(3)
+  reviewedByUserId       String?                 @map("reviewed_by_user_id") @db.Uuid
+  reviewedBy             User?                   @relation("PaymentSubmissionReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  rejectionReason        String?                 @map("rejection_reason") @db.VarChar(500)
+  paymentId              String?                 @unique @map("payment_id") @db.Uuid
+  payment                Payment?                @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  idempotencyKey         String?                 @unique @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint String?                 @map("idempotency_fingerprint") @db.VarChar(64)
+
+  @@index([reservationId, submittedAt])
+  @@index([status, submittedAt])
+  @@index([reviewedByUserId, reviewedAt])
+  @@map("payment_submissions")
 }
 
 model PaymentRefund {

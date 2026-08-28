@@ -5,6 +5,7 @@ const paymentPermissions = [
   'payments:create',
   'payments:void',
   'payments:refund',
+  'payments:review',
 ] as const;
 
 describe('default payment permissions', () => {
@@ -33,5 +34,6 @@ describe('default payment permissions', () => {
     );
     expect(frontDesk?.permissions).not.toContain('payments:void');
     expect(frontDesk?.permissions).not.toContain('payments:refund');
+    expect(frontDesk?.permissions).not.toContain('payments:review');
   });
 });

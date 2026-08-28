@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
+import { ConfigService } from '@nestjs/config';
 import type { SessionContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
@@ -16,6 +17,7 @@ import {
   ReservationStatus,
 } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
+import type { Environment } from '../config/environment.schema';
 import { GuestProfilesService } from '../guests/guest-profiles.service';
 import {
   calculatePaymentSummary,
@@ -123,6 +125,7 @@ export class ReservationsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly guestProfiles: GuestProfilesService,
+    private readonly config: ConfigService<Environment, true>,
   ) {}
 
   async checkPackageAvailability(
@@ -181,6 +184,21 @@ export class ReservationsService {
           startDate,
           dto.guestCount,
         );
+        const depositPercentage = this.config.getOrThrow(
+          'RESERVATION_DEPOSIT_PERCENTAGE',
+          { infer: true },
+        );
+        const paymentWindowHours = this.config.getOrThrow(
+          'RESERVATION_PAYMENT_WINDOW_HOURS',
+          { infer: true },
+        );
+        const requiredDepositAmount = pricing.totalAmount
+          .mul(depositPercentage)
+          .div(100)
+          .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        const paymentDeadline = new Date(
+          Date.now() + paymentWindowHours * 60 * 60 * 1000,
+        );
         const guestProfile = await this.guestProfiles.findOrCreateForBooking(
           transaction,
           {
@@ -214,6 +232,9 @@ export class ReservationsService {
             packageSubtotal: pricing.packageSubtotal,
             entranceSubtotal: pricing.entranceSubtotal,
             totalAmount: pricing.totalAmount,
+            depositPercentage,
+            requiredDepositAmount,
+            paymentDeadline,
             inclusions: {
               create: packageRecord.inclusions.map(({ text, position }) => ({
                 text,

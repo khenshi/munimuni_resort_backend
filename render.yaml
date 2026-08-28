@@ -28,6 +28,10 @@ services:
         value: '60000'
       - key: THROTTLE_LIMIT
         value: '100'
+      - key: RESERVATION_DEPOSIT_PERCENTAGE
+        value: '50'
+      - key: RESERVATION_PAYMENT_WINDOW_HOURS
+        value: '24'
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY

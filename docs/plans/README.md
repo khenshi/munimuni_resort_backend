@@ -15,7 +15,10 @@ implemented yet. These documents may change as resort workflows become clearer.
 
 ## Current sequence
 
-The next milestone has not been selected yet.
+1. [Milestone 14: Reservation Deposits and Payment Proofs](./14-reservation-deposits-and-payment-proofs.md)
+
+This milestone adds deposit-based confirmation, pending-booking expiration,
+private customer payment proofs, staff review, and automatic unit assignment.
 
 ## Completed plan records
 

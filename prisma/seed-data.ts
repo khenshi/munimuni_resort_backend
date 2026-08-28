@@ -107,6 +107,10 @@ export const permissions = [
     key: 'payments:refund',
     description: 'Record reservation payment refunds',
   },
+  {
+    key: 'payments:review',
+    description: 'Review private customer payment submissions',
+  },
 ] as const;
 
 export const roles = [
@@ -145,6 +149,7 @@ export const roles = [
       'payments:create',
       'payments:void',
       'payments:refund',
+      'payments:review',
     ],
   },
   {
@@ -170,6 +175,7 @@ export const roles = [
       'payments:create',
       'payments:void',
       'payments:refund',
+      'payments:review',
     ],
   },
   {

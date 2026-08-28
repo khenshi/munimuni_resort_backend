@@ -92,10 +92,12 @@ const ALLOWED_STATUS_TRANSITIONS: Record<
     ReservationStatus.CONFIRMED,
     ReservationStatus.REJECTED,
     ReservationStatus.CANCELLED,
+    ReservationStatus.EXPIRED,
   ],
   CONFIRMED: [ReservationStatus.CANCELLED],
   REJECTED: [],
   CANCELLED: [],
+  EXPIRED: [],
 };
 
 @Injectable()
@@ -196,7 +198,11 @@ export class ReservationManagementService {
 
       const after = await transaction.reservation.update({
         where: { id },
-        data: { status: dto.status },
+        data: {
+          status: dto.status,
+          confirmedAt:
+            dto.status === ReservationStatus.CONFIRMED ? new Date() : undefined,
+        },
         select: staffReservationSelect,
       });
       if (

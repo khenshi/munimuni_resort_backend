@@ -30,6 +30,17 @@ describe('validateEnvironment', () => {
     ]);
     expect(environment.SWAGGER_ENABLED).toBe(false);
     expect(environment.API_PREFIX).toBe('api/v1');
+    expect(environment.RESERVATION_DEPOSIT_PERCENTAGE).toBe(50);
+    expect(environment.RESERVATION_PAYMENT_WINDOW_HOURS).toBe(24);
+  });
+
+  it('rejects an invalid reservation deposit policy', () => {
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        RESERVATION_DEPOSIT_PERCENTAGE: '101',
+      }),
+    ).toThrow('RESERVATION_DEPOSIT_PERCENTAGE');
   });
 
   it('rejects a missing runtime database URL', () => {

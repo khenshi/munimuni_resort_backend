@@ -3,6 +3,7 @@ import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { GuestProfilesService } from '../guests/guest-profiles.service';
+import { ConfigService } from '@nestjs/config';
 import { ReservationsService } from './reservations.service';
 
 describe('ReservationsService availability', () => {
@@ -19,10 +20,16 @@ describe('ReservationsService availability', () => {
   };
   const audit = { record: jest.fn() };
   const guestProfiles = { findOrCreateForBooking: jest.fn() };
+  const config = {
+    getOrThrow: jest.fn((key: string) =>
+      key === 'RESERVATION_DEPOSIT_PERCENTAGE' ? 50 : 24,
+    ),
+  };
   const service = new ReservationsService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
     guestProfiles as unknown as GuestProfilesService,
+    config as unknown as ConfigService,
   );
 
   beforeEach(() => {
@@ -219,7 +226,10 @@ describe('ReservationsService availability', () => {
       entrancePricePerGuest: new Prisma.Decimal('300.00'),
       entranceSubtotal: new Prisma.Decimal('1200.00'),
       totalAmount: new Prisma.Decimal('1200.00'),
+      depositPercentage: 50,
+      requiredDepositAmount: new Prisma.Decimal('600.00'),
     });
+    expect(createdData?.paymentDeadline).toBeInstanceOf(Date);
     expect(result.bookingReference).toMatch(/^MUNI-[A-F0-9]{16}$/);
     expect(result.occupantRegistration).toEqual({
       expectedCount: 4,
