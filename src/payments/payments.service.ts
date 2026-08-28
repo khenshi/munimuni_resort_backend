@@ -12,8 +12,11 @@ import { ReservationStatus } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   PaymentHistoryResponseDto,
+  PaymentMutationResponseDto,
+  RecordRefundDto,
   RecordPaymentDto,
   RecordPaymentResponseDto,
+  VoidFinancialRecordDto,
 } from './dto/payments.dto';
 
 const staffSelect = {
@@ -25,6 +28,7 @@ const staffSelect = {
 
 const refundSelect = {
   id: true,
+  paymentId: true,
   reference: true,
   amount: true,
   method: true,
@@ -35,6 +39,7 @@ const refundSelect = {
   voidedAt: true,
   voidReason: true,
   voidedBy: { select: staffSelect },
+  idempotencyFingerprint: true,
   createdAt: true,
 } satisfies Prisma.PaymentRefundSelect;
 
@@ -71,12 +76,15 @@ const reservationFinancialSelect = {
 } satisfies Prisma.ReservationSelect;
 
 type PaymentRecord = Prisma.PaymentGetPayload<{ select: typeof paymentSelect }>;
+type RefundRecord = Prisma.PaymentRefundGetPayload<{
+  select: typeof refundSelect;
+}>;
 type FinancialReservation = Prisma.ReservationGetPayload<{
   select: typeof reservationFinancialSelect;
 }>;
 type PaymentDatabase = Pick<
   Prisma.TransactionClient,
-  'reservation' | 'payment' | '$queryRaw' | 'auditLog'
+  'reservation' | 'payment' | 'paymentRefund' | '$queryRaw' | 'auditLog'
 >;
 
 interface DecimalSummary {
@@ -206,6 +214,266 @@ export class PaymentsService {
     }
   }
 
+  async voidPayment(
+    actor: AccessTokenPayload,
+    paymentId: string,
+    dto: VoidFinancialRecordDto,
+    context: SessionContext,
+  ): Promise<PaymentMutationResponseDto> {
+    const owner = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      select: { reservationId: true },
+    });
+    if (!owner) throw new NotFoundException('Payment not found');
+
+    return this.prisma.$transaction(
+      async (transaction) => {
+        await this.lockReservation(transaction, owner.reservationId);
+        const reservation = await this.requireReservation(
+          transaction,
+          owner.reservationId,
+        );
+        const payment = reservation.payments.find(({ id }) => id === paymentId);
+        if (!payment) throw new NotFoundException('Payment not found');
+        if (payment.voidedAt) {
+          return this.toMutationResponse(reservation, payment);
+        }
+        if (payment.refunds.some(({ voidedAt }) => !voidedAt)) {
+          throw new ConflictException(
+            'Payment cannot be voided while it has active refunds',
+          );
+        }
+
+        const updated = await transaction.payment.update({
+          where: { id: paymentId },
+          data: {
+            voidedAt: new Date(),
+            voidedByUserId: actor.sub,
+            voidReason: dto.reason,
+          },
+          select: paymentSelect,
+        });
+        await this.audit.record(
+          {
+            actorUserId: actor.sub,
+            action: 'payment.voided',
+            targetType: 'PAYMENT',
+            targetId: paymentId,
+            details: {
+              reservationId: owner.reservationId,
+              reference: payment.reference,
+              amount: payment.amount.toFixed(2),
+              reasonProvided: true,
+            },
+            context,
+          },
+          transaction,
+        );
+        return this.toMutationResponse(
+          {
+            ...reservation,
+            payments: reservation.payments.map((entry) =>
+              entry.id === paymentId ? updated : entry,
+            ),
+          },
+          updated,
+        );
+      },
+      { timeout: 10_000 },
+    );
+  }
+
+  async recordRefund(
+    actor: AccessTokenPayload,
+    paymentId: string,
+    dto: RecordRefundDto,
+    context: SessionContext,
+  ): Promise<PaymentMutationResponseDto> {
+    const owner = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      select: { reservationId: true },
+    });
+    if (!owner) throw new NotFoundException('Payment not found');
+    const fingerprint = this.refundFingerprint(paymentId, dto);
+
+    try {
+      return await this.prisma.$transaction(
+        async (transaction) => {
+          await this.lockReservation(transaction, owner.reservationId);
+          if (dto.idempotencyKey) {
+            const existing = await transaction.paymentRefund.findUnique({
+              where: { idempotencyKey: dto.idempotencyKey },
+              select: refundSelect,
+            });
+            if (existing) {
+              return this.resolveExistingRefund(
+                transaction,
+                existing,
+                paymentId,
+                owner.reservationId,
+                fingerprint,
+              );
+            }
+          }
+
+          const reservation = await this.requireReservation(
+            transaction,
+            owner.reservationId,
+          );
+          const payment = reservation.payments.find(
+            ({ id }) => id === paymentId,
+          );
+          if (!payment) throw new NotFoundException('Payment not found');
+          if (payment.voidedAt) {
+            throw new BadRequestException('Voided payments cannot be refunded');
+          }
+          const activeRefunds = payment.refunds.reduce(
+            (sum, refund) => (refund.voidedAt ? sum : sum.add(refund.amount)),
+            new Prisma.Decimal(0),
+          );
+          const refundable = payment.amount.sub(activeRefunds);
+          const amount = new Prisma.Decimal(dto.amount);
+          if (amount.greaterThan(refundable)) {
+            throw new ConflictException(
+              'Refund exceeds the payment refundable amount',
+            );
+          }
+
+          const refund = await transaction.paymentRefund.create({
+            data: {
+              reference: this.generateRefundReference(),
+              paymentId,
+              amount,
+              method: dto.method,
+              externalReference: dto.externalReference ?? null,
+              reason: dto.reason,
+              refundedAt: new Date(dto.refundedAt),
+              recordedByUserId: actor.sub,
+              idempotencyKey: dto.idempotencyKey,
+              idempotencyFingerprint: dto.idempotencyKey
+                ? fingerprint
+                : undefined,
+            },
+            select: refundSelect,
+          });
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'payment.refund_recorded',
+              targetType: 'PAYMENT_REFUND',
+              targetId: refund.id,
+              details: {
+                paymentId,
+                reference: refund.reference,
+                amount: refund.amount.toFixed(2),
+                method: refund.method,
+                reasonProvided: true,
+              },
+              context,
+            },
+            transaction,
+          );
+          const updatedPayment = {
+            ...payment,
+            refunds: [...payment.refunds, refund],
+          };
+          return this.toMutationResponse(
+            {
+              ...reservation,
+              payments: reservation.payments.map((entry) =>
+                entry.id === paymentId ? updatedPayment : entry,
+              ),
+            },
+            updatedPayment,
+          );
+        },
+        { timeout: 10_000 },
+      );
+    } catch (error: unknown) {
+      return this.resolveConcurrentRefundIdempotency(
+        error,
+        dto.idempotencyKey,
+        paymentId,
+        owner.reservationId,
+        fingerprint,
+      );
+    }
+  }
+
+  async voidRefund(
+    actor: AccessTokenPayload,
+    refundId: string,
+    dto: VoidFinancialRecordDto,
+    context: SessionContext,
+  ): Promise<PaymentMutationResponseDto> {
+    const owner = await this.prisma.paymentRefund.findUnique({
+      where: { id: refundId },
+      select: { paymentId: true, payment: { select: { reservationId: true } } },
+    });
+    if (!owner) throw new NotFoundException('Refund not found');
+
+    return this.prisma.$transaction(
+      async (transaction) => {
+        await this.lockReservation(transaction, owner.payment.reservationId);
+        const reservation = await this.requireReservation(
+          transaction,
+          owner.payment.reservationId,
+        );
+        const payment = reservation.payments.find(
+          ({ id }) => id === owner.paymentId,
+        );
+        const refund = payment?.refunds.find(({ id }) => id === refundId);
+        if (!payment || !refund)
+          throw new NotFoundException('Refund not found');
+        if (refund.voidedAt) {
+          return this.toMutationResponse(reservation, payment);
+        }
+
+        const updatedRefund = await transaction.paymentRefund.update({
+          where: { id: refundId },
+          data: {
+            voidedAt: new Date(),
+            voidedByUserId: actor.sub,
+            voidReason: dto.reason,
+          },
+          select: refundSelect,
+        });
+        await this.audit.record(
+          {
+            actorUserId: actor.sub,
+            action: 'payment.refund_voided',
+            targetType: 'PAYMENT_REFUND',
+            targetId: refundId,
+            details: {
+              paymentId: payment.id,
+              reference: refund.reference,
+              amount: refund.amount.toFixed(2),
+              reasonProvided: true,
+            },
+            context,
+          },
+          transaction,
+        );
+        const updatedPayment = {
+          ...payment,
+          refunds: payment.refunds.map((entry) =>
+            entry.id === refundId ? updatedRefund : entry,
+          ),
+        };
+        return this.toMutationResponse(
+          {
+            ...reservation,
+            payments: reservation.payments.map((entry) =>
+              entry.id === payment.id ? updatedPayment : entry,
+            ),
+          },
+          updatedPayment,
+        );
+      },
+      { timeout: 10_000 },
+    );
+  }
+
   private async resolveConcurrentIdempotency(
     error: unknown,
     idempotencyKey: string | undefined,
@@ -224,6 +492,49 @@ export class PaymentsService {
       reservationId,
       fingerprint,
     );
+  }
+
+  private async resolveConcurrentRefundIdempotency(
+    error: unknown,
+    idempotencyKey: string | undefined,
+    paymentId: string,
+    reservationId: string,
+    fingerprint: string,
+  ): Promise<PaymentMutationResponseDto> {
+    if (!idempotencyKey || !this.isUniqueConstraintError(error)) throw error;
+    const existing = await this.prisma.paymentRefund.findUnique({
+      where: { idempotencyKey },
+      select: refundSelect,
+    });
+    if (!existing) throw error;
+    return this.resolveExistingRefund(
+      this.prisma,
+      existing,
+      paymentId,
+      reservationId,
+      fingerprint,
+    );
+  }
+
+  private async resolveExistingRefund(
+    database: PaymentDatabase,
+    existing: RefundRecord,
+    paymentId: string,
+    reservationId: string,
+    fingerprint: string,
+  ): Promise<PaymentMutationResponseDto> {
+    if (
+      existing.paymentId !== paymentId ||
+      existing.idempotencyFingerprint !== fingerprint
+    ) {
+      throw new ConflictException(
+        'Idempotency key was already used for a different refund request',
+      );
+    }
+    const reservation = await this.requireReservation(database, reservationId);
+    const payment = reservation.payments.find(({ id }) => id === paymentId);
+    if (!payment) throw new NotFoundException('Payment not found');
+    return this.toMutationResponse(reservation, payment);
   }
 
   private async resolveExisting(
@@ -255,6 +566,15 @@ export class PaymentsService {
       where: { id: reservationId },
       select: reservationFinancialSelect,
     });
+  }
+
+  private async requireReservation(
+    database: PaymentDatabase,
+    reservationId: string,
+  ): Promise<FinancialReservation> {
+    const reservation = await this.findReservation(database, reservationId);
+    if (!reservation) throw new NotFoundException('Reservation not found');
+    return reservation;
   }
 
   private calculateSummary(reservation: FinancialReservation): DecimalSummary {
@@ -324,6 +644,18 @@ export class PaymentsService {
     };
   }
 
+  private toMutationResponse(
+    reservation: FinancialReservation,
+    payment: PaymentRecord,
+  ): PaymentMutationResponseDto {
+    return {
+      payment: this.toPaymentResponse(payment),
+      paymentSummary: this.toSummaryResponse(
+        this.calculateSummary(reservation),
+      ),
+    };
+  }
+
   private toSummaryResponse(summary: DecimalSummary) {
     return {
       paidAmount: summary.paidAmount.toFixed(2),
@@ -380,8 +712,27 @@ export class PaymentsService {
       .digest('hex');
   }
 
+  private refundFingerprint(paymentId: string, dto: RecordRefundDto): string {
+    return createHash('sha256')
+      .update(
+        JSON.stringify({
+          paymentId,
+          amount: dto.amount,
+          method: dto.method,
+          externalReference: dto.externalReference ?? null,
+          reason: dto.reason,
+          refundedAt: dto.refundedAt,
+        }),
+      )
+      .digest('hex');
+  }
+
   private generateReference(): string {
     return `PAY-${randomBytes(8).toString('hex').toUpperCase()}`;
+  }
+
+  private generateRefundReference(): string {
+    return `REF-${randomBytes(8).toString('hex').toUpperCase()}`;
   }
 
   private async lockReservation(

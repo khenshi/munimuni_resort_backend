@@ -73,6 +73,10 @@ const paymentSummary = z.object({
   balanceDue: money,
   state: z.enum(['UNPAID', 'PARTIALLY_PAID', 'PAID', 'REFUNDED']),
 });
+const paymentMutationResponse = z.object({
+  payment: paymentResponse,
+  paymentSummary,
+});
 
 export class PaymentReservationIdParamsDto extends createZodDto(
   z.object({ id }),
@@ -85,6 +89,25 @@ export class RecordPaymentDto extends createZodDto(
     externalReference: optionalText(150),
     note: optionalText(500),
     receivedAt: transactionTime,
+    idempotencyKey: z.uuid().optional(),
+  }),
+) {}
+
+export class FinancialRecordIdParamsDto extends createZodDto(
+  z.object({ id }),
+) {}
+
+export class VoidFinancialRecordDto extends createZodDto(
+  z.object({ reason: z.string().trim().min(1).max(500) }),
+) {}
+
+export class RecordRefundDto extends createZodDto(
+  z.object({
+    amount: positiveMoney,
+    method: paymentMethod,
+    externalReference: optionalText(150),
+    reason: z.string().trim().min(1).max(500),
+    refundedAt: transactionTime,
     idempotencyKey: z.uuid().optional(),
   }),
 ) {}
@@ -102,5 +125,9 @@ export class PaymentHistoryResponseDto extends createZodDto(
 ) {}
 
 export class RecordPaymentResponseDto extends createZodDto(
-  z.object({ payment: paymentResponse, paymentSummary }),
+  paymentMutationResponse,
+) {}
+
+export class PaymentMutationResponseDto extends createZodDto(
+  paymentMutationResponse,
 ) {}

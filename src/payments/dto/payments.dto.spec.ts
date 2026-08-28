@@ -1,4 +1,8 @@
-import { RecordPaymentDto } from './payments.dto';
+import {
+  RecordPaymentDto,
+  RecordRefundDto,
+  VoidFinancialRecordDto,
+} from './payments.dto';
 
 describe('payment DTOs', () => {
   it('normalizes timestamps and optional text', () => {
@@ -42,5 +46,26 @@ describe('payment DTOs', () => {
     ).toThrow(
       'Transaction time cannot be more than five minutes in the future',
     );
+  });
+
+  it('normalizes refund input and requires void reasons', () => {
+    expect(
+      RecordRefundDto.schema.parse({
+        amount: '500.00',
+        method: 'CASH',
+        externalReference: '  ',
+        reason: ' Guest-count adjustment ',
+        refundedAt: '2026-01-03T09:30:00+08:00',
+      }),
+    ).toEqual({
+      amount: '500.00',
+      method: 'CASH',
+      externalReference: null,
+      reason: 'Guest-count adjustment',
+      refundedAt: '2026-01-03T01:30:00.000Z',
+    });
+    expect(() =>
+      VoidFinancialRecordDto.schema.parse({ reason: '   ' }),
+    ).toThrow();
   });
 });

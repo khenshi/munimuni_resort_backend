@@ -41,3 +41,65 @@ export const PAYMENT_HISTORY_EXAMPLE = {
   paymentSummary: PAYMENT_SUMMARY_EXAMPLE,
   payments: [PAYMENT_EXAMPLE],
 };
+
+export const REFUND_EXAMPLE = {
+  ...PAYMENT_EXAMPLE,
+  refunds: [
+    {
+      id: '4337e393-0511-430b-b4cf-e9a290e00471',
+      reference: 'REF-B1C2D3E4F5A60718',
+      amount: '500.00',
+      method: 'E_WALLET',
+      externalReference: 'GCASH-REFUND-123456789',
+      reason: 'Guest-count adjustment',
+      refundedAt: '2026-08-28T03:00:00.000Z',
+      recordedBy: PAYMENT_EXAMPLE.recordedBy,
+      voidedAt: null,
+      voidReason: null,
+      voidedBy: null,
+      createdAt: '2026-08-28T03:01:00.000Z',
+    },
+  ],
+};
+
+export const REFUND_MUTATION_EXAMPLE = {
+  payment: REFUND_EXAMPLE,
+  paymentSummary: {
+    paidAmount: '2000.00',
+    refundedAmount: '500.00',
+    netPaidAmount: '1500.00',
+    balanceDue: '4100.00',
+    state: 'PARTIALLY_PAID',
+  },
+};
+
+export const VOID_PAYMENT_EXAMPLE = {
+  payment: {
+    ...PAYMENT_EXAMPLE,
+    voidedAt: '2026-08-28T04:00:00.000Z',
+    voidReason: 'Duplicate entry',
+    voidedBy: PAYMENT_EXAMPLE.recordedBy,
+  },
+  paymentSummary: {
+    paidAmount: '0.00',
+    refundedAmount: '0.00',
+    netPaidAmount: '0.00',
+    balanceDue: '5600.00',
+    state: 'UNPAID',
+  },
+};
+
+export const VOID_REFUND_EXAMPLE = {
+  payment: {
+    ...REFUND_EXAMPLE,
+    refunds: [
+      {
+        ...REFUND_EXAMPLE.refunds[0],
+        voidedAt: '2026-08-28T04:30:00.000Z',
+        voidReason: 'Incorrect refund entry',
+        voidedBy: PAYMENT_EXAMPLE.recordedBy,
+      },
+    ],
+  },
+  paymentSummary: PAYMENT_SUMMARY_EXAMPLE,
+};

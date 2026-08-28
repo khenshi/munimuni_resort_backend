@@ -119,6 +119,9 @@ describe('Swagger response examples (e2e)', () => {
     const paymentHistory =
       paths['/api/v1/reservations/{id}/payments']?.get?.responses?.['200']
         ?.content?.['application/json'];
+    const refundPayment =
+      paths['/api/v1/payments/{id}/refunds']?.post?.responses?.['201']
+        ?.content?.['application/json'];
 
     expect(login?.schema).toBeDefined();
     expect(login?.examples?.success?.value).toEqual(AUTH_RESPONSE_EXAMPLE);
@@ -177,6 +180,7 @@ describe('Swagger response examples (e2e)', () => {
     expect(paymentHistory?.examples?.success?.value).toEqual(
       PAYMENT_HISTORY_EXAMPLE,
     );
+    expect(refundPayment?.schema).toBeDefined();
 
     const imageRoutes = [
       {

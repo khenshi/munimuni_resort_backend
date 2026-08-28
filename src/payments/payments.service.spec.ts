@@ -37,6 +37,23 @@ const paymentRecord = (overrides: Record<string, unknown> = {}) => ({
   createdAt: new Date('2026-01-02T01:31:00.000Z'),
   ...overrides,
 });
+const refundRecord = (overrides: Record<string, unknown> = {}) => ({
+  id: '4337e393-0511-430b-b4cf-e9a290e00471',
+  paymentId: paymentRecord().id,
+  reference: 'REF-B1C2D3E4F5A60718',
+  amount: new Prisma.Decimal('500.00'),
+  method: 'E_WALLET',
+  externalReference: 'GCASH-REFUND-123456789',
+  reason: 'Guest-count adjustment',
+  refundedAt: new Date('2026-01-03T01:30:00.000Z'),
+  recordedBy: staff,
+  voidedAt: null,
+  voidReason: null,
+  voidedBy: null,
+  idempotencyFingerprint: null,
+  createdAt: new Date('2026-01-03T01:31:00.000Z'),
+  ...overrides,
+});
 const reservationRecord = (overrides: Record<string, unknown> = {}) => ({
   id: reservationId,
   bookingReference: 'MUNI-A1B2C3D4E5F60708',
@@ -49,7 +66,16 @@ const reservationRecord = (overrides: Record<string, unknown> = {}) => ({
 describe('PaymentsService', () => {
   const database = {
     reservation: { findUnique: jest.fn() },
-    payment: { findUnique: jest.fn(), create: jest.fn() },
+    payment: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    paymentRefund: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
     auditLog: { create: jest.fn() },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
@@ -215,5 +241,174 @@ describe('PaymentsService', () => {
       service.record(actor, reservationId, dto, {}),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(database.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('voids a payment without active refunds and restores the balance', async () => {
+    const payment = paymentRecord();
+    const voided = paymentRecord({
+      voidedAt: new Date('2026-01-04T01:30:00.000Z'),
+      voidReason: 'Duplicate entry',
+      voidedBy: staff,
+    });
+    database.payment.findUnique.mockResolvedValue({ reservationId });
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({ payments: [payment] }),
+    );
+    database.payment.update.mockResolvedValue(voided);
+
+    const result = await service.voidPayment(
+      actor,
+      payment.id,
+      { reason: 'Duplicate entry' },
+      {},
+    );
+
+    expect(result.paymentSummary).toEqual({
+      paidAmount: '0.00',
+      refundedAmount: '0.00',
+      netPaidAmount: '0.00',
+      balanceDue: '5600.00',
+      state: 'UNPAID',
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'payment.voided',
+        details: {
+          reservationId,
+          reference: payment.reference,
+          amount: '2000.00',
+          reasonProvided: true,
+        },
+      }),
+      database,
+    );
+    expect(JSON.stringify(audit.record.mock.calls)).not.toContain(
+      'Duplicate entry',
+    );
+  });
+
+  it('does not void a payment with an active refund', async () => {
+    const payment = paymentRecord({ refunds: [refundRecord()] });
+    database.payment.findUnique.mockResolvedValue({ reservationId });
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({ payments: [payment] }),
+    );
+
+    await expect(
+      service.voidPayment(actor, payment.id, { reason: 'Mistake' }, {}),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(database.payment.update).not.toHaveBeenCalled();
+  });
+
+  it('records a partial refund and increases the balance', async () => {
+    const payment = paymentRecord();
+    const refund = refundRecord();
+    database.payment.findUnique.mockResolvedValue({ reservationId });
+    database.paymentRefund.findUnique.mockResolvedValue(null);
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({ payments: [payment] }),
+    );
+    database.paymentRefund.create.mockResolvedValue(refund);
+
+    const result = await service.recordRefund(
+      actor,
+      payment.id,
+      {
+        amount: '500.00',
+        method: 'E_WALLET',
+        externalReference: 'GCASH-REFUND-123456789',
+        reason: 'Guest-count adjustment',
+        refundedAt: '2026-01-03T01:30:00.000Z',
+        idempotencyKey: 'c3ab3bd0-b136-45d3-a97c-d25c32cc7469',
+      },
+      {},
+    );
+
+    expect(result.paymentSummary).toEqual(
+      expect.objectContaining({
+        refundedAmount: '500.00',
+        netPaidAmount: '1500.00',
+        balanceDue: '4100.00',
+      }),
+    );
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'payment.refund_recorded',
+        details: {
+          paymentId: payment.id,
+          reference: refund.reference,
+          amount: '500.00',
+          method: 'E_WALLET',
+          reasonProvided: true,
+        },
+      }),
+      database,
+    );
+    expect(JSON.stringify(audit.record.mock.calls)).not.toContain(
+      'Guest-count adjustment',
+    );
+    expect(JSON.stringify(audit.record.mock.calls)).not.toContain(
+      'GCASH-REFUND',
+    );
+  });
+
+  it('prevents refunds above the payment refundable amount', async () => {
+    const payment = paymentRecord({ refunds: [refundRecord()] });
+    database.payment.findUnique.mockResolvedValue({ reservationId });
+    database.paymentRefund.findUnique.mockResolvedValue(null);
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({ payments: [payment] }),
+    );
+
+    await expect(
+      service.recordRefund(
+        actor,
+        payment.id,
+        {
+          amount: '1600.00',
+          method: 'CASH',
+          reason: 'Cancellation',
+          refundedAt: '2026-01-03T01:30:00.000Z',
+        },
+        {},
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('voids a refund and restores its amount to net paid', async () => {
+    const refund = refundRecord();
+    const payment = paymentRecord({ refunds: [refund] });
+    const voidedRefund = refundRecord({
+      voidedAt: new Date('2026-01-04T01:30:00.000Z'),
+      voidReason: 'Wrong refund entry',
+      voidedBy: staff,
+    });
+    database.paymentRefund.findUnique.mockResolvedValue({
+      paymentId: payment.id,
+      payment: { reservationId },
+    });
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({ payments: [payment] }),
+    );
+    database.paymentRefund.update.mockResolvedValue(voidedRefund);
+
+    const result = await service.voidRefund(
+      actor,
+      refund.id,
+      { reason: 'Wrong refund entry' },
+      {},
+    );
+
+    expect(result.paymentSummary).toEqual(
+      expect.objectContaining({
+        refundedAmount: '0.00',
+        netPaidAmount: '2000.00',
+        balanceDue: '3600.00',
+      }),
+    );
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'payment.refund_voided' }),
+      database,
+    );
   });
 });
