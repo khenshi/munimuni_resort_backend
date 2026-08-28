@@ -10,6 +10,7 @@ import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { ReservationStatus } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
+import { ReservationConfirmationService } from '../reservations/reservation-confirmation.service';
 import {
   PaymentHistoryResponseDto,
   PaymentMutationResponseDto,
@@ -96,6 +97,7 @@ export class PaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly confirmation: ReservationConfirmationService,
   ) {}
 
   async findHistory(reservationId: string): Promise<PaymentHistoryResponseDto> {
@@ -187,6 +189,12 @@ export class PaymentsService {
             },
             transaction,
           );
+          await this.confirmation.evaluate(
+            transaction,
+            reservationId,
+            actor,
+            context,
+          );
 
           return {
             payment: this.toPaymentResponse(payment),
@@ -264,6 +272,12 @@ export class PaymentsService {
             context,
           },
           transaction,
+        );
+        await this.confirmation.evaluate(
+          transaction,
+          owner.reservationId,
+          actor,
+          context,
         );
         return this.toMutationResponse(
           {
@@ -369,6 +383,12 @@ export class PaymentsService {
             },
             transaction,
           );
+          await this.confirmation.evaluate(
+            transaction,
+            owner.reservationId,
+            actor,
+            context,
+          );
           const updatedPayment = {
             ...payment,
             refunds: [...payment.refunds, refund],
@@ -449,6 +469,12 @@ export class PaymentsService {
             context,
           },
           transaction,
+        );
+        await this.confirmation.evaluate(
+          transaction,
+          owner.payment.reservationId,
+          actor,
+          context,
         );
         const updatedPayment = {
           ...payment,

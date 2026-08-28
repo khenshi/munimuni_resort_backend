@@ -3,6 +3,7 @@ import { Prisma } from '../generated/prisma/client';
 import { MediaService } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaymentSubmissionReviewService } from './payment-submission-review.service';
+import { ReservationConfirmationService } from '../reservations/reservation-confirmation.service';
 
 const submissionId = '24fd28c6-cb3f-42f3-a5cc-40a565d139b2';
 const reservationId = 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80';
@@ -53,10 +54,12 @@ describe('PaymentSubmissionReviewService', () => {
   };
   const media = { createAuthenticatedImageUrl: jest.fn() };
   const audit = { record: jest.fn() };
+  const confirmation = { evaluate: jest.fn() };
   const service = new PaymentSubmissionReviewService(
     database as unknown as PrismaService,
     media as unknown as MediaService,
     audit as unknown as AuditService,
+    confirmation as unknown as ReservationConfirmationService,
   );
   const actor = {
     sub: reviewerId,
@@ -69,6 +72,7 @@ describe('PaymentSubmissionReviewService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    confirmation.evaluate.mockResolvedValue({ state: 'CONFIRMED' });
     database.$transaction.mockImplementation(
       (operation: (transaction: typeof database) => unknown) =>
         Promise.resolve(operation(database)),
@@ -141,6 +145,12 @@ describe('PaymentSubmissionReviewService', () => {
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'payment_submission.approved' }),
       database,
+    );
+    expect(confirmation.evaluate).toHaveBeenCalledWith(
+      database,
+      reservationId,
+      actor,
+      { ipAddress: '127.0.0.1' },
     );
     expect(result.paymentId).toBe(reviewRecord.paymentId);
   });

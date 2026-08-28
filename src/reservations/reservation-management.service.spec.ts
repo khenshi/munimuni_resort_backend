@@ -4,6 +4,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReservationManagementService } from './reservation-management.service';
 import { ReservationExpirationService } from './reservation-expiration.service';
+import { ReservationConfirmationService } from './reservation-confirmation.service';
 
 const actor = {
   sub: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
@@ -73,14 +74,17 @@ describe('ReservationManagementService', () => {
   };
   const audit = { record: jest.fn() };
   const expiration = { expireDue: jest.fn(), expireOne: jest.fn() };
+  const confirmation = { evaluate: jest.fn() };
   const service = new ReservationManagementService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
     expiration as unknown as ReservationExpirationService,
+    confirmation as unknown as ReservationConfirmationService,
   );
 
   beforeEach(() => {
     jest.clearAllMocks();
+    confirmation.evaluate.mockResolvedValue({ state: 'CONFIRMED' });
     database.$transaction.mockImplementation((operation: unknown) => {
       if (typeof operation === 'function') {
         return Promise.resolve(
@@ -161,7 +165,7 @@ describe('ReservationManagementService', () => {
     expect(result).not.toHaveProperty('payments');
   });
 
-  it('confirms a pending reservation and audits the transition', async () => {
+  it('delegates confirmation so required units are assigned first', async () => {
     const paidReservation = {
       ...reservationRecord('PENDING'),
       payments: [
@@ -172,10 +176,9 @@ describe('ReservationManagementService', () => {
         },
       ],
     };
-    database.reservation.findUnique.mockResolvedValue(paidReservation);
-    database.reservation.update.mockResolvedValue(
-      reservationRecord('CONFIRMED'),
-    );
+    database.reservation.findUnique
+      .mockResolvedValueOnce(paidReservation)
+      .mockResolvedValueOnce(reservationRecord('CONFIRMED'));
 
     const result = await service.updateStatus(
       actor,
@@ -186,16 +189,16 @@ describe('ReservationManagementService', () => {
 
     expect(result.status).toBe('CONFIRMED');
     expect(database.$queryRaw).toHaveBeenCalledTimes(1);
-    expect(audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'RESERVATION_STATUS_UPDATED',
-        details: { before: 'PENDING', after: 'CONFIRMED' },
-      }),
+    expect(confirmation.evaluate).toHaveBeenCalledWith(
       database,
+      paidReservation.id,
+      actor,
+      context,
     );
   });
 
   it('rejects confirmation before the required deposit is verified', async () => {
+    confirmation.evaluate.mockResolvedValue({ state: 'NOT_ELIGIBLE' });
     database.reservation.findUnique.mockResolvedValue(
       reservationRecord('PENDING'),
     );
@@ -299,7 +302,7 @@ describe('ReservationManagementService', () => {
           accommodationTypeId,
           accommodationTypeName: 'Deluxe Room',
           maxGuestsPerUnit: 4,
-          quantity: 2,
+          quantity: 1,
           unitAssignments: [],
         },
       ],
@@ -373,5 +376,35 @@ describe('ReservationManagementService', () => {
         },
       ],
     });
+  });
+
+  it('does not leave a confirmed overnight reservation partly assigned', async () => {
+    const before = {
+      ...reservationRecord('CONFIRMED'),
+      packageType: 'OVERNIGHT',
+      accommodationRequirements: [
+        {
+          id: '2a760a4f-cff0-4e12-8f3f-20398889ded4',
+          accommodationTypeId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+          accommodationTypeName: 'Deluxe Room',
+          maxGuestsPerUnit: 4,
+          quantity: 1,
+          unitAssignments: [],
+        },
+      ],
+    };
+    database.reservation.findUnique.mockResolvedValue(before);
+
+    await expect(
+      service.replaceAssignments(
+        actor,
+        before.id,
+        { assignments: [] },
+        context,
+      ),
+    ).rejects.toThrow('keep every required unit assigned');
+    expect(
+      database.reservationUnitAssignment.deleteMany,
+    ).not.toHaveBeenCalled();
   });
 });

@@ -43,6 +43,8 @@ export const AUDIT_ACTIONS = [
   'RESERVATION_UNITS_ASSIGNED',
   'reservation.expired',
   'reservation.payment_deadline_extended',
+  'reservation.auto_confirmation_blocked',
+  'reservation.auto_confirmed',
   'guest.profile_created',
   'guest.profile_updated',
   'reservation.occupants_replaced',

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
 import { MediaModule } from '../media/media.module';
+import { ReservationsModule } from '../reservations/reservations.module';
 import { PaymentsController } from './payments.controller';
 import {
   PaymentActionsController,
@@ -13,7 +14,7 @@ import { PaymentSubmissionReviewController } from './payment-submission-review.c
 import { PaymentSubmissionReviewService } from './payment-submission-review.service';
 
 @Module({
-  imports: [AuditModule, MediaModule],
+  imports: [AuditModule, MediaModule, ReservationsModule],
   controllers: [
     PaymentsController,
     PaymentActionsController,

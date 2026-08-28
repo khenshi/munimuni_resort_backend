@@ -9,6 +9,7 @@ import {
 } from './reservations.controller';
 import { ReservationsService } from './reservations.service';
 import { ReservationExpirationService } from './reservation-expiration.service';
+import { ReservationConfirmationService } from './reservation-confirmation.service';
 
 @Module({
   imports: [AuditModule, GuestsModule],
@@ -21,6 +22,8 @@ import { ReservationExpirationService } from './reservation-expiration.service';
     ReservationsService,
     ReservationManagementService,
     ReservationExpirationService,
+    ReservationConfirmationService,
   ],
+  exports: [ReservationConfirmationService],
 })
 export class ReservationsModule {}

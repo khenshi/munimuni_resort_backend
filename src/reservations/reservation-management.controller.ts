@@ -84,6 +84,7 @@ export class ReservationManagementController {
   @ApiOperation({ summary: 'Apply an allowed reservation status transition' })
   @ApiValidationError()
   @ApiNotFoundError('Reservation not found')
+  @ApiConflictError('No matching accommodation units are available')
   @ApiSuccessExample(StaffReservationResponseDto, STAFF_RESERVATION_EXAMPLE)
   @ZodResponse({ status: HttpStatus.OK, type: StaffReservationResponseDto })
   updateStatus(

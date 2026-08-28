@@ -28,6 +28,7 @@ import {
   UpdateReservationStatusDto,
 } from './dto/reservations.dto';
 import { ReservationExpirationService } from './reservation-expiration.service';
+import { ReservationConfirmationService } from './reservation-confirmation.service';
 
 const staffReservationSelect = {
   id: true,
@@ -111,6 +112,7 @@ export class ReservationManagementService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly expiration: ReservationExpirationService,
+    private readonly confirmation: ReservationConfirmationService,
   ) {}
 
   async findAll(
@@ -205,20 +207,34 @@ export class ReservationManagementService {
         );
       }
       if (dto.status === ReservationStatus.CONFIRMED) {
-        const summary = calculatePaymentSummary(before);
-        if (summary.netPaidAmount.lessThan(before.requiredDepositAmount)) {
+        const outcome = await this.confirmation.evaluate(
+          transaction,
+          id,
+          actor,
+          context,
+        );
+        if (outcome.state === 'NOT_ELIGIBLE') {
           throw new BadRequestException(
             'The required deposit must be verified before confirmation',
           );
         }
+        if (outcome.state === 'AWAITING_UNIT_ASSIGNMENT') {
+          throw new ConflictException(
+            `No available units for: ${outcome.accommodationTypeNames.join(', ')}`,
+          );
+        }
+        const confirmed = await transaction.reservation.findUnique({
+          where: { id },
+          select: staffReservationSelect,
+        });
+        if (!confirmed) throw new NotFoundException('Reservation not found');
+        return this.toResponse(confirmed);
       }
 
       const after = await transaction.reservation.update({
         where: { id },
         data: {
           status: dto.status,
-          confirmedAt:
-            dto.status === ReservationStatus.CONFIRMED ? new Date() : undefined,
         },
         select: staffReservationSelect,
       });
@@ -393,6 +409,20 @@ export class ReservationManagementService {
             return unitIds.map((unitId) => ({ requirement, unitId }));
           },
         );
+        if (
+          before.status === ReservationStatus.CONFIRMED &&
+          before.accommodationRequirements.some((requirement) => {
+            const requested = dto.assignments.find(
+              ({ accommodationTypeId }) =>
+                accommodationTypeId === requirement.accommodationTypeId,
+            );
+            return (requested?.unitIds.length ?? 0) !== requirement.quantity;
+          })
+        ) {
+          throw new BadRequestException(
+            'Confirmed reservations must keep every required unit assigned',
+          );
+        }
         const unitIds = requestedUnits.map(({ unitId }) => unitId);
         const units = await transaction.accommodationUnit.findMany({
           where: { id: { in: unitIds } },
@@ -463,6 +493,9 @@ export class ReservationManagementService {
               blocksAvailability: true,
             })),
           });
+        }
+        if (before.status === ReservationStatus.PENDING) {
+          await this.confirmation.evaluate(transaction, id, actor, context);
         }
         const after = await transaction.reservation.findUnique({
           where: { id },

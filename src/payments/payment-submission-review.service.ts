@@ -11,6 +11,7 @@ import { Prisma } from '../generated/prisma/client';
 import { ReservationStatus } from '../generated/prisma/enums';
 import { MediaService } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ReservationConfirmationService } from '../reservations/reservation-confirmation.service';
 import { calculatePaymentSummary } from './payment-summary';
 import {
   ListPaymentSubmissionsQueryDto,
@@ -88,6 +89,7 @@ export class PaymentSubmissionReviewService {
     private readonly prisma: PrismaService,
     private readonly media: MediaService,
     private readonly audit: AuditService,
+    private readonly confirmation: ReservationConfirmationService,
   ) {}
 
   async findAll(
@@ -201,6 +203,12 @@ export class PaymentSubmissionReviewService {
             context,
           },
           transaction,
+        );
+        await this.confirmation.evaluate(
+          transaction,
+          submission.reservationId,
+          actor,
+          context,
         );
       },
       { timeout: 10_000 },
