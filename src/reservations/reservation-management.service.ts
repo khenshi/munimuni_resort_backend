@@ -14,6 +14,11 @@ import {
 } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  calculatePaymentSummary,
+  paymentSummaryPaymentsSelect,
+  toPaymentSummaryResponse,
+} from '../payments/payment-summary';
+import {
   ListReservationsQueryDto,
   ReplaceReservationAssignmentsDto,
   StaffReservationListResponseDto,
@@ -69,6 +74,7 @@ const staffReservationSelect = {
     },
     orderBy: { accommodationTypeName: 'asc' as const },
   },
+  payments: { select: paymentSummaryPaymentsSelect },
   _count: { select: { occupants: true } },
   createdAt: true,
   updatedAt: true,
@@ -483,6 +489,7 @@ export class ReservationManagementService {
         entranceSubtotal: record.entranceSubtotal.toFixed(2),
         totalAmount: record.totalAmount.toFixed(2),
       },
+      paymentSummary: toPaymentSummaryResponse(calculatePaymentSummary(record)),
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
     };

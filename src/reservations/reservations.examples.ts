@@ -54,6 +54,13 @@ export const PUBLIC_RESERVATION_EXAMPLE = {
     entranceSubtotal: '1200.00',
     totalAmount: '1200.00',
   },
+  paymentSummary: {
+    paidAmount: '0.00',
+    refundedAmount: '0.00',
+    netPaidAmount: '0.00',
+    balanceDue: '1200.00',
+    state: 'UNPAID',
+  },
   createdAt: '2026-08-25T08:00:00.000Z',
 };
 

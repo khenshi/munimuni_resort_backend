@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { guestPhoneInputSchema } from '../../guests/guest-normalization';
+import { paymentSummarySchema } from '../../payments/dto/payments.dto';
 
 const id = z.uuid();
 const date = z.iso.date();
@@ -79,6 +80,7 @@ const publicReservationResponse = z.object({
     entranceSubtotal: money,
     totalAmount: money,
   }),
+  paymentSummary: paymentSummarySchema,
   createdAt: z.iso.datetime(),
 });
 

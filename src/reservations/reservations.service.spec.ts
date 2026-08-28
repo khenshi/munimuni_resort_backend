@@ -192,6 +192,7 @@ describe('ReservationsService availability', () => {
           totalAmount: data.totalAmount,
           inclusions: [],
           accommodationRequirements: [],
+          payments: [],
           _count: { occupants: 0 },
           createdAt: new Date('2026-08-25T08:00:00.000Z'),
         };
@@ -240,6 +241,13 @@ describe('ReservationsService availability', () => {
       packageSubtotal: '0.00',
       entranceSubtotal: '1200.00',
       totalAmount: '1200.00',
+    });
+    expect(result.paymentSummary).toEqual({
+      paidAmount: '0.00',
+      refundedAmount: '0.00',
+      netPaidAmount: '0.00',
+      balanceDue: '1200.00',
+      state: 'UNPAID',
     });
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({

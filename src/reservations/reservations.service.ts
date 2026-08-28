@@ -18,6 +18,11 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { GuestProfilesService } from '../guests/guest-profiles.service';
 import {
+  calculatePaymentSummary,
+  paymentSummaryPaymentsSelect,
+  toPaymentSummaryResponse,
+} from '../payments/payment-summary';
+import {
   CheckPackageAvailabilityQueryDto,
   CreatePublicReservationDto,
   LookupPublicReservationDto,
@@ -99,6 +104,7 @@ const reservationSelect = {
     },
     orderBy: { accommodationTypeName: 'asc' as const },
   },
+  payments: { select: paymentSummaryPaymentsSelect },
   _count: { select: { occupants: true } },
   createdAt: true,
 } satisfies Prisma.ReservationSelect;
@@ -569,6 +575,7 @@ export class ReservationsService {
         entranceSubtotal: record.entranceSubtotal.toFixed(2),
         totalAmount: record.totalAmount.toFixed(2),
       },
+      paymentSummary: toPaymentSummaryResponse(calculatePaymentSummary(record)),
       createdAt: record.createdAt.toISOString(),
     };
   }

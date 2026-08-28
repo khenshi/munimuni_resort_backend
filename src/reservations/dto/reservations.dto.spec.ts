@@ -1,8 +1,10 @@
 import {
   CreatePublicReservationDto,
   LookupPublicReservationDto,
+  PublicReservationResponseDto,
   ReplaceReservationAssignmentsDto,
 } from './reservations.dto';
+import { PUBLIC_RESERVATION_EXAMPLE } from '../reservations.examples';
 
 describe('Reservation DTOs', () => {
   it('normalizes public reservation contact details', () => {
@@ -51,6 +53,18 @@ describe('Reservation DTOs', () => {
       bookingReference: 'MUNI-ABCD1234EF567890',
       email: 'maria@example.com',
     });
+  });
+
+  it('keeps public financial output limited to the payment summary', () => {
+    const result = PublicReservationResponseDto.schema.parse({
+      ...PUBLIC_RESERVATION_EXAMPLE,
+      payments: [{ externalReference: 'PRIVATE-REFERENCE' }],
+    });
+
+    expect(result.paymentSummary).toEqual(
+      PUBLIC_RESERVATION_EXAMPLE.paymentSummary,
+    );
+    expect(result).not.toHaveProperty('payments');
   });
 
   it('rejects assigning the same physical unit more than once', () => {

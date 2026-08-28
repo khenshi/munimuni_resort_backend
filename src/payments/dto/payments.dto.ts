@@ -66,7 +66,7 @@ const paymentResponse = z
     createdAt: z.iso.datetime(),
   })
   .extend(voidMetadata.shape);
-const paymentSummary = z.object({
+export const paymentSummarySchema = z.object({
   paidAmount: money,
   refundedAmount: money,
   netPaidAmount: money,
@@ -75,7 +75,7 @@ const paymentSummary = z.object({
 });
 const paymentMutationResponse = z.object({
   payment: paymentResponse,
-  paymentSummary,
+  paymentSummary: paymentSummarySchema,
 });
 
 export class PaymentReservationIdParamsDto extends createZodDto(
@@ -119,7 +119,7 @@ export class PaymentHistoryResponseDto extends createZodDto(
       bookingReference: z.string(),
       totalAmount: money,
     }),
-    paymentSummary,
+    paymentSummary: paymentSummarySchema,
     payments: z.array(paymentResponse),
   }),
 ) {}

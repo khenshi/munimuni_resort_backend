@@ -43,6 +43,7 @@ const reservationRecord = (
   totalAmount: new Prisma.Decimal('1200.00'),
   inclusions: [],
   accommodationRequirements: [],
+  payments: [],
   _count: { occupants: 2 },
   createdAt: new Date('2026-08-25T08:00:00.000Z'),
   updatedAt: new Date('2026-08-25T08:15:00.000Z'),
@@ -113,8 +114,39 @@ describe('ReservationManagementService', () => {
           registeredCount: 2,
           complete: false,
         },
+        paymentSummary: {
+          paidAmount: '0.00',
+          refundedAmount: '0.00',
+          netPaidAmount: '0.00',
+          balanceDue: '1200.00',
+          state: 'UNPAID',
+        },
       }),
     );
+  });
+
+  it('includes a derived payment summary without transaction details', async () => {
+    database.reservation.findUnique.mockResolvedValue({
+      ...reservationRecord('CONFIRMED'),
+      payments: [
+        {
+          amount: new Prisma.Decimal('800.00'),
+          voidedAt: null,
+          refunds: [{ amount: new Prisma.Decimal('100.00'), voidedAt: null }],
+        },
+      ],
+    });
+
+    const result = await service.findOne(reservationRecord('CONFIRMED').id);
+
+    expect(result.paymentSummary).toEqual({
+      paidAmount: '800.00',
+      refundedAmount: '100.00',
+      netPaidAmount: '700.00',
+      balanceDue: '500.00',
+      state: 'PARTIALLY_PAID',
+    });
+    expect(result).not.toHaveProperty('payments');
   });
 
   it('confirms a pending reservation and audits the transition', async () => {

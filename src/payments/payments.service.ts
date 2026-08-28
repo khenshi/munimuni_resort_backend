@@ -18,6 +18,10 @@ import {
   RecordPaymentResponseDto,
   VoidFinancialRecordDto,
 } from './dto/payments.dto';
+import {
+  calculatePaymentSummary,
+  toPaymentSummaryResponse,
+} from './payment-summary';
 
 const staffSelect = {
   id: true,
@@ -87,14 +91,6 @@ type PaymentDatabase = Pick<
   'reservation' | 'payment' | 'paymentRefund' | '$queryRaw' | 'auditLog'
 >;
 
-interface DecimalSummary {
-  paidAmount: Prisma.Decimal;
-  refundedAmount: Prisma.Decimal;
-  netPaidAmount: Prisma.Decimal;
-  balanceDue: Prisma.Decimal;
-  state: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'REFUNDED';
-}
-
 @Injectable()
 export class PaymentsService {
   constructor(
@@ -150,7 +146,7 @@ export class PaymentsService {
             );
           }
 
-          const before = this.calculateSummary(reservation);
+          const before = calculatePaymentSummary(reservation);
           const amount = new Prisma.Decimal(dto.amount);
           if (amount.greaterThan(before.balanceDue)) {
             throw new ConflictException(
@@ -194,8 +190,8 @@ export class PaymentsService {
 
           return {
             payment: this.toPaymentResponse(payment),
-            paymentSummary: this.toSummaryResponse(
-              this.calculateSummary({
+            paymentSummary: toPaymentSummaryResponse(
+              calculatePaymentSummary({
                 ...reservation,
                 payments: [...reservation.payments, payment],
               }),
@@ -555,8 +551,8 @@ export class PaymentsService {
     if (!reservation) throw new NotFoundException('Reservation not found');
     return {
       payment: this.toPaymentResponse(existing),
-      paymentSummary: this.toSummaryResponse(
-        this.calculateSummary(reservation),
+      paymentSummary: toPaymentSummaryResponse(
+        calculatePaymentSummary(reservation),
       ),
     };
   }
@@ -577,55 +573,6 @@ export class PaymentsService {
     return reservation;
   }
 
-  private calculateSummary(reservation: FinancialReservation): DecimalSummary {
-    const zero = new Prisma.Decimal(0);
-    const paidAmount = reservation.payments.reduce(
-      (sum, payment) => (payment.voidedAt ? sum : sum.add(payment.amount)),
-      zero,
-    );
-    const refundedAmount = reservation.payments.reduce(
-      (paymentSum, payment) =>
-        paymentSum.add(
-          payment.refunds.reduce(
-            (refundSum, refund) =>
-              refund.voidedAt ? refundSum : refundSum.add(refund.amount),
-            zero,
-          ),
-        ),
-      zero,
-    );
-    const netPaidAmount = paidAmount.sub(refundedAmount);
-    const rawBalance = reservation.totalAmount.sub(netPaidAmount);
-    const balanceDue = rawBalance.greaterThan(zero) ? rawBalance : zero;
-    const state = this.paymentState(
-      reservation.totalAmount,
-      paidAmount,
-      refundedAmount,
-      netPaidAmount,
-    );
-    return {
-      paidAmount,
-      refundedAmount,
-      netPaidAmount,
-      balanceDue,
-      state,
-    };
-  }
-
-  private paymentState(
-    total: Prisma.Decimal,
-    paid: Prisma.Decimal,
-    refunded: Prisma.Decimal,
-    netPaid: Prisma.Decimal,
-  ): DecimalSummary['state'] {
-    if (netPaid.isZero()) {
-      return paid.greaterThan(0) && refunded.greaterThan(0)
-        ? 'REFUNDED'
-        : 'UNPAID';
-    }
-    return netPaid.equals(total) ? 'PAID' : 'PARTIALLY_PAID';
-  }
-
   private toHistoryResponse(
     reservation: FinancialReservation,
   ): PaymentHistoryResponseDto {
@@ -635,8 +582,8 @@ export class PaymentsService {
         bookingReference: reservation.bookingReference,
         totalAmount: reservation.totalAmount.toFixed(2),
       },
-      paymentSummary: this.toSummaryResponse(
-        this.calculateSummary(reservation),
+      paymentSummary: toPaymentSummaryResponse(
+        calculatePaymentSummary(reservation),
       ),
       payments: reservation.payments.map((payment) =>
         this.toPaymentResponse(payment),
@@ -650,19 +597,9 @@ export class PaymentsService {
   ): PaymentMutationResponseDto {
     return {
       payment: this.toPaymentResponse(payment),
-      paymentSummary: this.toSummaryResponse(
-        this.calculateSummary(reservation),
+      paymentSummary: toPaymentSummaryResponse(
+        calculatePaymentSummary(reservation),
       ),
-    };
-  }
-
-  private toSummaryResponse(summary: DecimalSummary) {
-    return {
-      paidAmount: summary.paidAmount.toFixed(2),
-      refundedAmount: summary.refundedAmount.toFixed(2),
-      netPaidAmount: summary.netPaidAmount.toFixed(2),
-      balanceDue: summary.balanceDue.toFixed(2),
-      state: summary.state,
     };
   }
 

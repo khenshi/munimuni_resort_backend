@@ -99,7 +99,11 @@ describe('Reservation routes (e2e)', () => {
         phone: '+63 917 123 4567',
       })
       .expect(201)
-      .expect(PUBLIC_RESERVATION_EXAMPLE);
+      .expect(PUBLIC_RESERVATION_EXAMPLE)
+      .expect(({ body }) => {
+        expect(body).toHaveProperty('paymentSummary');
+        expect(body).not.toHaveProperty('payments');
+      });
     const createCall = publicReservations.createPublic.mock
       .calls[0] as unknown as [CreatePublicReservationDto, SessionContext];
     expect(createCall[0]).toEqual(
