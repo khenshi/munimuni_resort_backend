@@ -19,6 +19,7 @@ import {
   toPaymentSummaryResponse,
 } from '../payments/payment-summary';
 import {
+  ExtendPaymentDeadlineDto,
   ListReservationsQueryDto,
   ReplaceReservationAssignmentsDto,
   StaffReservationListResponseDto,
@@ -26,6 +27,7 @@ import {
   UpdateReservationNotesDto,
   UpdateReservationStatusDto,
 } from './dto/reservations.dto';
+import { ReservationExpirationService } from './reservation-expiration.service';
 
 const staffReservationSelect = {
   id: true,
@@ -51,6 +53,9 @@ const staffReservationSelect = {
   packageSubtotal: true,
   entranceSubtotal: true,
   totalAmount: true,
+  depositPercentage: true,
+  requiredDepositAmount: true,
+  paymentDeadline: true,
   inclusions: {
     select: { text: true },
     orderBy: { position: 'asc' as const },
@@ -105,11 +110,13 @@ export class ReservationManagementService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly expiration: ReservationExpirationService,
   ) {}
 
   async findAll(
     query: ListReservationsQueryDto,
   ): Promise<StaffReservationListResponseDto> {
+    await this.expiration.expireDue();
     const where: Prisma.ReservationWhereInput = {
       status: query.status,
       packageType: query.type,
@@ -168,6 +175,7 @@ export class ReservationManagementService {
   }
 
   async findOne(id: string): Promise<StaffReservationResponseDto> {
+    await this.expiration.expireOne(id);
     const record = await this.prisma.reservation.findUnique({
       where: { id },
       select: staffReservationSelect,
@@ -182,6 +190,7 @@ export class ReservationManagementService {
     dto: UpdateReservationStatusDto,
     context: SessionContext,
   ): Promise<StaffReservationResponseDto> {
+    await this.expiration.expireOne(id);
     return this.prisma.$transaction(async (transaction) => {
       await this.lockReservation(transaction, id);
       const before = await transaction.reservation.findUnique({
@@ -194,6 +203,14 @@ export class ReservationManagementService {
         throw new BadRequestException(
           `Reservation cannot move from ${before.status} to ${dto.status}`,
         );
+      }
+      if (dto.status === ReservationStatus.CONFIRMED) {
+        const summary = calculatePaymentSummary(before);
+        if (summary.netPaidAmount.lessThan(before.requiredDepositAmount)) {
+          throw new BadRequestException(
+            'The required deposit must be verified before confirmation',
+          );
+        }
       }
 
       const after = await transaction.reservation.update({
@@ -260,6 +277,64 @@ export class ReservationManagementService {
           details: {
             changed: before.internalNotes !== after.internalNotes,
             cleared: after.internalNotes === null,
+          },
+          context,
+        },
+        transaction,
+      );
+      return this.toResponse(after);
+    });
+  }
+
+  async extendPaymentDeadline(
+    actor: AccessTokenPayload,
+    id: string,
+    dto: ExtendPaymentDeadlineDto,
+    context: SessionContext,
+  ): Promise<StaffReservationResponseDto> {
+    return this.prisma.$transaction(async (transaction) => {
+      await this.lockReservation(transaction, id);
+      const before = await transaction.reservation.findUnique({
+        where: { id },
+        select: staffReservationSelect,
+      });
+      if (!before) throw new NotFoundException('Reservation not found');
+      if (before.status !== ReservationStatus.PENDING) {
+        throw new BadRequestException(
+          'Only pending reservations can receive a payment extension',
+        );
+      }
+      const paymentDeadline = new Date(dto.paymentDeadline);
+      if (paymentDeadline <= new Date()) {
+        throw new BadRequestException(
+          'The new payment deadline must be in the future',
+        );
+      }
+      if (paymentDeadline <= before.paymentDeadline) {
+        throw new BadRequestException(
+          'The new payment deadline must be later than the current deadline',
+        );
+      }
+      if (paymentDeadline > new Date(Date.now() + 30 * 86_400_000)) {
+        throw new BadRequestException(
+          'The payment deadline cannot be extended beyond 30 days',
+        );
+      }
+      const after = await transaction.reservation.update({
+        where: { id },
+        data: { paymentDeadline },
+        select: staffReservationSelect,
+      });
+      await this.audit.record(
+        {
+          actorUserId: actor.sub,
+          action: 'reservation.payment_deadline_extended',
+          targetType: 'RESERVATION',
+          targetId: id,
+          details: {
+            before: before.paymentDeadline.toISOString(),
+            after: after.paymentDeadline.toISOString(),
+            reasonProvided: dto.reason.length > 0,
           },
           context,
         },
@@ -446,6 +521,7 @@ export class ReservationManagementService {
   private toResponse(
     record: StaffReservationRecord,
   ): StaffReservationResponseDto {
+    const paymentSummary = calculatePaymentSummary(record);
     return {
       id: record.id,
       bookingReference: record.bookingReference,
@@ -495,7 +571,15 @@ export class ReservationManagementService {
         entranceSubtotal: record.entranceSubtotal.toFixed(2),
         totalAmount: record.totalAmount.toFixed(2),
       },
-      paymentSummary: toPaymentSummaryResponse(calculatePaymentSummary(record)),
+      paymentSummary: toPaymentSummaryResponse(paymentSummary),
+      deposit: {
+        percentage: record.depositPercentage,
+        requiredAmount: record.requiredDepositAmount.toFixed(2),
+        paymentDeadline: record.paymentDeadline.toISOString(),
+        satisfied: paymentSummary.netPaidAmount.greaterThanOrEqualTo(
+          record.requiredDepositAmount,
+        ),
+      },
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
     };

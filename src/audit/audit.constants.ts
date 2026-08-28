@@ -41,6 +41,8 @@ export const AUDIT_ACTIONS = [
   'RESERVATION_STATUS_UPDATED',
   'RESERVATION_NOTES_UPDATED',
   'RESERVATION_UNITS_ASSIGNED',
+  'reservation.expired',
+  'reservation.payment_deadline_extended',
   'guest.profile_created',
   'guest.profile_updated',
   'reservation.occupants_replaced',

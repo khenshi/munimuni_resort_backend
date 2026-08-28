@@ -31,6 +31,7 @@ import {
   PackageAvailabilityResponseDto,
   PublicReservationResponseDto,
 } from './dto/reservations.dto';
+import { ReservationExpirationService } from './reservation-expiration.service';
 
 const DAY_TOUR_DAILY_CAPACITY = 100;
 const BLOCKING_STATUSES = [
@@ -93,6 +94,9 @@ const reservationSelect = {
   packageSubtotal: true,
   entranceSubtotal: true,
   totalAmount: true,
+  depositPercentage: true,
+  requiredDepositAmount: true,
+  paymentDeadline: true,
   inclusions: {
     select: { text: true },
     orderBy: { position: 'asc' as const },
@@ -126,12 +130,14 @@ export class ReservationsService {
     private readonly audit: AuditService,
     private readonly guestProfiles: GuestProfilesService,
     private readonly config: ConfigService<Environment, true>,
+    private readonly expiration: ReservationExpirationService,
   ) {}
 
   async checkPackageAvailability(
     slug: string,
     query: CheckPackageAvailabilityQueryDto,
   ): Promise<PackageAvailabilityResponseDto> {
+    await this.expiration.expireDue();
     const packageRecord = await this.prisma.package.findFirst({
       where: { slug, status: PackageStatus.ACTIVE },
       select: reservationPackageSelect,
@@ -152,6 +158,7 @@ export class ReservationsService {
     dto: CreatePublicReservationDto,
     context: SessionContext,
   ): Promise<PublicReservationResponseDto> {
+    await this.expiration.expireDue();
     return this.prisma.$transaction(
       async (transaction) => {
         const packageRecord = await transaction.package.findFirst({
@@ -280,7 +287,16 @@ export class ReservationsService {
   async lookupPublic(
     dto: LookupPublicReservationDto,
   ): Promise<PublicReservationResponseDto> {
-    const record = await this.prisma.reservation.findFirst({
+    let record = await this.prisma.reservation.findFirst({
+      where: {
+        bookingReference: dto.bookingReference,
+        contactEmail: dto.email,
+      },
+      select: reservationSelect,
+    });
+    if (!record) throw new NotFoundException('Reservation not found');
+    await this.expiration.expireOne(record.id);
+    record = await this.prisma.reservation.findFirst({
       where: {
         bookingReference: dto.bookingReference,
         contactEmail: dto.email,
@@ -559,6 +575,7 @@ export class ReservationsService {
   private toPublicResponse(
     record: ReservationRecord,
   ): PublicReservationResponseDto {
+    const paymentSummary = calculatePaymentSummary(record);
     return {
       bookingReference: record.bookingReference,
       status: record.status,
@@ -596,7 +613,15 @@ export class ReservationsService {
         entranceSubtotal: record.entranceSubtotal.toFixed(2),
         totalAmount: record.totalAmount.toFixed(2),
       },
-      paymentSummary: toPaymentSummaryResponse(calculatePaymentSummary(record)),
+      paymentSummary: toPaymentSummaryResponse(paymentSummary),
+      deposit: {
+        percentage: record.depositPercentage,
+        requiredAmount: record.requiredDepositAmount.toFixed(2),
+        paymentDeadline: record.paymentDeadline.toISOString(),
+        satisfied: paymentSummary.netPaidAmount.greaterThanOrEqualTo(
+          record.requiredDepositAmount,
+        ),
+      },
       createdAt: record.createdAt.toISOString(),
     };
   }

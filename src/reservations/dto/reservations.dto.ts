@@ -40,6 +40,12 @@ const occupantRegistrationSummary = z.object({
   registeredCount: z.number().int().nonnegative(),
   complete: z.boolean(),
 });
+const depositSummary = z.object({
+  percentage: z.number().int().min(1).max(100),
+  requiredAmount: money,
+  paymentDeadline: z.iso.datetime(),
+  satisfied: z.boolean(),
+});
 
 const publicReservationResponse = z.object({
   bookingReference: bookingReferenceValue,
@@ -82,6 +88,7 @@ const publicReservationResponse = z.object({
     totalAmount: money,
   }),
   paymentSummary: paymentSummarySchema,
+  deposit: depositSummary,
   createdAt: z.iso.datetime(),
 });
 
@@ -198,6 +205,15 @@ export class UpdateReservationStatusDto extends createZodDto(
 
 export class UpdateReservationNotesDto extends createZodDto(
   z.object({ internalNotes: z.string().trim().max(2000).nullable() }),
+) {}
+
+export class ExtendPaymentDeadlineDto extends createZodDto(
+  z.object({
+    paymentDeadline: z.iso
+      .datetime({ offset: true })
+      .transform((value) => new Date(value).toISOString()),
+    reason: z.string().trim().min(1).max(500),
+  }),
 ) {}
 
 export class ReplaceReservationAssignmentsDto extends createZodDto(

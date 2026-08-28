@@ -61,6 +61,12 @@ export const PUBLIC_RESERVATION_EXAMPLE = {
     balanceDue: '1200.00',
     state: 'UNPAID',
   },
+  deposit: {
+    percentage: 50,
+    requiredAmount: '600.00',
+    paymentDeadline: '2026-08-26T08:00:00.000Z',
+    satisfied: false,
+  },
   createdAt: '2026-08-25T08:00:00.000Z',
 };
 

@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { GuestProfilesService } from '../guests/guest-profiles.service';
 import { ConfigService } from '@nestjs/config';
 import { ReservationsService } from './reservations.service';
+import { ReservationExpirationService } from './reservation-expiration.service';
 
 describe('ReservationsService availability', () => {
   const database = {
@@ -25,11 +26,13 @@ describe('ReservationsService availability', () => {
       key === 'RESERVATION_DEPOSIT_PERCENTAGE' ? 50 : 24,
     ),
   };
+  const expiration = { expireDue: jest.fn(), expireOne: jest.fn() };
   const service = new ReservationsService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
     guestProfiles as unknown as GuestProfilesService,
     config as unknown as ConfigService,
+    expiration as unknown as ReservationExpirationService,
   );
 
   beforeEach(() => {
@@ -197,6 +200,9 @@ describe('ReservationsService availability', () => {
           packageSubtotal: data.packageSubtotal,
           entranceSubtotal: data.entranceSubtotal,
           totalAmount: data.totalAmount,
+          depositPercentage: data.depositPercentage,
+          requiredDepositAmount: data.requiredDepositAmount,
+          paymentDeadline: data.paymentDeadline,
           inclusions: [],
           accommodationRequirements: [],
           payments: [],
@@ -259,6 +265,14 @@ describe('ReservationsService availability', () => {
       balanceDue: '1200.00',
       state: 'UNPAID',
     });
+    expect(result.deposit).toEqual(
+      expect.objectContaining({
+        percentage: 50,
+        requiredAmount: '600.00',
+        satisfied: false,
+      }),
+    );
+    expect(typeof result.deposit.paymentDeadline).toBe('string');
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'RESERVATION_CREATED',
