@@ -110,6 +110,24 @@ describe('ReservationConfirmationService', () => {
     expect(transaction.accommodationUnit.findMany).not.toHaveBeenCalled();
   });
 
+  it('assigns a cottage before confirming a funded day tour package', async () => {
+    transaction.reservation.findUnique.mockResolvedValue(
+      reservation({ packageType: 'DAY_TOUR' }),
+    );
+
+    await expect(
+      service.evaluate(
+        transaction as unknown as Prisma.TransactionClient,
+        reservationId,
+        actor,
+        {},
+      ),
+    ).resolves.toEqual({ state: 'CONFIRMED' });
+
+    expect(transaction.accommodationUnit.findMany).toHaveBeenCalledTimes(1);
+    expect(transaction.reservationUnitAssignment.createMany).toHaveBeenCalled();
+  });
+
   it('preserves an existing valid manual assignment', async () => {
     const unitId = 'b0c88b2c-4478-45a8-b504-f90f0969a5e1';
     transaction.reservation.findUnique.mockResolvedValue(

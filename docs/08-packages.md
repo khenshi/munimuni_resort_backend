@@ -13,7 +13,7 @@ units or implementing reservations prematurely.
 - Uses `weekdayPricePerGuest` from Monday through Friday.
 - Uses `weekendPricePerGuest` on Saturday and Sunday.
 - Does not use `basePrice`; its price is calculated per guest.
-- Has no accommodation requirements.
+- May optionally require day-use accommodations such as cottages.
 - Does not use `includedGuests`.
 - Does not use `maxGuests`; reservations share the resort-wide day-tour limit.
 - May have an empty inclusion list.
@@ -27,7 +27,7 @@ units or implementing reservations prematurely.
   price when a reservation is priced.
 - Has no separate `maxGuests`; all its guests count toward the shared daily
   day-tour capacity.
-- Has no accommodation requirements.
+- May optionally require day-use accommodations such as cottages.
 
 ### Overnight package
 
@@ -43,10 +43,10 @@ JSON so clients do not introduce floating-point rounding errors.
 
 ## Lifecycle and rules
 
-Packages use `DRAFT`, `ACTIVE`, and `INACTIVE`. An active overnight package
-requires every accommodation type to be active and to have at least the required
-quantity of active physical units. Accommodation inventory cannot be made
-unavailable while an active package depends on it.
+Packages use `DRAFT`, `ACTIVE`, and `INACTIVE`. Any active package with
+accommodation requirements requires every type to be active and to have at
+least the required quantity of active physical units. Accommodation inventory
+cannot be made unavailable while an active package depends on it.
 
 An overnight package's maximum guest count cannot exceed the combined
 accommodation capacity. The same accommodation type cannot appear twice in one

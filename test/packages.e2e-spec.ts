@@ -114,6 +114,32 @@ describe('Staff package routes (e2e)', () => {
     });
   });
 
+  it('accepts accommodation requirements for a fixed day tour', async () => {
+    const token = await accessToken(tokens, ['packages:create']);
+    const accommodationTypeId = 'ce56cc18-9272-490c-900a-c459db55fef5';
+    await request(app.getHttpServer())
+      .post('/api/v1/packages')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Family Cottage Day Tour',
+        slug: 'family-cottage-day-tour',
+        type: 'DAY_TOUR',
+        pricingMode: 'FIXED',
+        basePrice: '3500.00',
+        includedGuests: 10,
+        requirements: [{ accommodationTypeId, quantity: 1 }],
+        inclusions: ['Use of one cottage'],
+      })
+      .expect(201);
+
+    expect(createdDto).toEqual(
+      expect.objectContaining({
+        requirements: [{ accommodationTypeId, quantity: 1 }],
+        inclusions: ['Use of one cottage'],
+      }),
+    );
+  });
+
   it('rejects invalid overnight composition before the service', async () => {
     const token = await accessToken(tokens, ['packages:create']);
     await request(app.getHttpServer())

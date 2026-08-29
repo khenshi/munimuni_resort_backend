@@ -3,9 +3,9 @@ import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { GuestProfilesService } from '../guests/guest-profiles.service';
-import { ConfigService } from '@nestjs/config';
 import { ReservationsService } from './reservations.service';
 import { ReservationExpirationService } from './reservation-expiration.service';
+import { SettingsService } from '../settings/settings.service';
 
 describe('ReservationsService availability', () => {
   const database = {
@@ -21,17 +21,19 @@ describe('ReservationsService availability', () => {
   };
   const audit = { record: jest.fn() };
   const guestProfiles = { findOrCreateForBooking: jest.fn() };
-  const config = {
-    getOrThrow: jest.fn((key: string) =>
-      key === 'RESERVATION_DEPOSIT_PERCENTAGE' ? 50 : 24,
-    ),
+  const settings = {
+    get: jest.fn().mockResolvedValue({
+      dayTourDailyCapacity: 100,
+      reservationDepositPercentage: 50,
+      reservationPaymentWindowHours: 24,
+    }),
   };
   const expiration = { expireDue: jest.fn(), expireOne: jest.fn() };
   const service = new ReservationsService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
     guestProfiles as unknown as GuestProfilesService,
-    config as unknown as ConfigService,
+    settings as unknown as SettingsService,
     expiration as unknown as ReservationExpirationService,
   );
 
@@ -136,6 +138,47 @@ describe('ReservationsService availability', () => {
       },
       _sum: { quantity: true },
     });
+  });
+
+  it('checks both shared capacity and cottages for a day tour', async () => {
+    database.package.findFirst.mockResolvedValue({
+      id: '1dd95db8-50b9-439d-b42a-78d29ba7412b',
+      slug: 'family-cottage-day-tour',
+      type: 'DAY_TOUR',
+      maxGuests: null,
+      requirements: [
+        {
+          quantity: 1,
+          accommodationType: {
+            id: 'ce56cc18-9272-490c-900a-c459db55fef5',
+            name: 'Day Cottage',
+            _count: { units: 2 },
+          },
+        },
+      ],
+    });
+    database.reservation.aggregate.mockResolvedValue({
+      _sum: { guestCount: 40 },
+    });
+    database.reservationAccommodationRequirement.groupBy.mockResolvedValue([
+      {
+        accommodationTypeId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+        _sum: { quantity: 2 },
+      },
+    ]);
+
+    const result = await service.checkPackageAvailability(
+      'family-cottage-day-tour',
+      { startDate: '2026-09-05', guestCount: 10 },
+    );
+
+    expect(result.dayTourCapacity).toEqual({
+      limit: 100,
+      reserved: 40,
+      remaining: 60,
+    });
+    expect(result.available).toBe(false);
+    expect(result.unavailableReasons).toEqual(['ACCOMMODATION_UNAVAILABLE']);
   });
 
   it('requires an end date for an overnight package', async () => {

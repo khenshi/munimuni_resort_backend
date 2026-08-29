@@ -2,10 +2,11 @@
 
 Last reconciled: August 29, 2026
 
-This document tracks frontend usage of the backend routes documented in
-`frontend-integration-guide.md`. A route is **connected** only when production
-frontend code calls it and exposes an honest user workflow. Route visibility
-and actions remain permission-driven, and the backend remains authoritative.
+This document tracks established frontend usage across the complete backend.
+`frontend-integration-guide.md` now contains only the newest integration
+changes. A route is **connected** only when production frontend code calls it
+and exposes an honest user workflow. Route visibility and actions remain
+permission-driven, and the backend remains authoritative.
 
 All browser API requests use the same-origin `/api/backend` proxy. The Next.js
 server forwards them to the server-only `BACKEND_API_URL`.
@@ -183,6 +184,13 @@ payment-deadline, and guest-profile rules as public creation. It requires
 | ------ | ------------------------- | ------------------------------------------ |
 | `GET`  | `/permissions`            | Permission catalog is not loaded by the UI |
 | `PUT`  | `/roles/:key/permissions` | Role permission editing is not wired       |
+
+### Resort settings
+
+| Method  | API route   | Current frontend status           |
+| ------- | ----------- | --------------------------------- |
+| `GET`   | `/settings` | Settings screen is not connected  |
+| `PATCH` | `/settings` | Settings editing is not connected |
 
 Swagger routes (`GET /docs` and `GET /docs-json`) are development references,
 not application workflows.

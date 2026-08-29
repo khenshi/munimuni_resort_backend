@@ -4,7 +4,6 @@ import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import {
   AccommodationUnitStatus,
-  PackageType,
   ReservationStatus,
 } from '../generated/prisma/enums';
 import {
@@ -72,7 +71,7 @@ export class ReservationConfirmationService {
       return { state: 'NOT_ELIGIBLE' };
     }
 
-    if (reservation.packageType !== PackageType.DAY_TOUR) {
+    if (reservation.accommodationRequirements.length > 0) {
       const assignment = await this.assignMissingUnits(
         transaction,
         reservation,

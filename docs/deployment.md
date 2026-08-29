@@ -45,7 +45,7 @@ backups, or business data on the Render instance.
 4. Review `git diff` for secrets. Never commit `.env` or copy connection URLs
    into documentation, issues, screenshots, or chat messages.
 
-Production must report all seventeen committed repository migrations as applied,
+Production must report all eighteen committed repository migrations as applied,
 including reservation deposits, private payment submissions, and the review
 permission. Do not seed on every application startup or ordinary deployment.
 
@@ -83,10 +83,9 @@ Use `.env.production.example` as the checklist, not as a file to upload.
 - `CLOUDINARY_API_KEY`: production Cloudinary API key
 - `CLOUDINARY_API_SECRET`: production Cloudinary API secret; server-only
 
-Keep `RESERVATION_DEPOSIT_PERCENTAGE=50` and
-`RESERVATION_PAYMENT_WINDOW_HOURS=24` unless the resort approves a policy
-change. These values affect only newly created reservations because every
-booking stores its own snapshot.
+Deposit percentage and payment-window policy are managed through the protected
+resort settings API after deployment. These values affect only newly created
+reservations because every booking stores its own snapshot.
 
 Render can generate the JWT secrets from the Blueprint. Do not replace both
 with the same value. Configure all three Cloudinary values directly in Render

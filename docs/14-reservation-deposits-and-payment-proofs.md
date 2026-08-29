@@ -11,9 +11,9 @@ reservation when its accommodation requirements can be assigned safely.
 
 New reservations begin as `PENDING` and snapshot:
 
-- `depositPercentage` from `RESERVATION_DEPOSIT_PERCENTAGE` (default `50`)
+- `depositPercentage` from resort settings (initially `50`)
 - `requiredDepositAmount`, rounded to two decimal places
-- `paymentDeadline` from `RESERVATION_PAYMENT_WINDOW_HOURS` (default `24`)
+- `paymentDeadline` from resort settings (initially `24` hours)
 
 An unpaid pending reservation becomes `EXPIRED` after its deadline and stops
 consuming availability. A proof submitted on time pauses expiration while its

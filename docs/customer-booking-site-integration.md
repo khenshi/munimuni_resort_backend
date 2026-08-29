@@ -119,6 +119,7 @@ Use `available` as the booking decision. Possible `unavailableReasons` are:
 - `GUEST_LIMIT_EXCEEDED`
 - `DAY_TOUR_CAPACITY_EXCEEDED`
 - `ACCOMMODATION_UNAVAILABLE`
+- `ACCOMMODATION_UNAVAILABLE`
 
 Availability is a current snapshot, not a hold. Reservation creation checks it
 again transactionally, so the create request can still return `409`.
@@ -126,7 +127,8 @@ again transactionally, so the create request can still return `409`.
 Date rules:
 
 - Send dates as `YYYY-MM-DD`.
-- Day tours send only `startDate`.
+- Day tours send only `startDate`. A day tour with cottage requirements can
+  return both shared `dayTourCapacity` and `accommodationCapacity` details.
 - Overnight bookings require `endDate` after `startDate`.
 - Overnight `endDate` is the exclusive checkout date.
 

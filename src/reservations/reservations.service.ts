@@ -5,7 +5,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { ConfigService } from '@nestjs/config';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
@@ -17,8 +16,8 @@ import {
   ReservationStatus,
 } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
-import type { Environment } from '../config/environment.schema';
 import { GuestProfilesService } from '../guests/guest-profiles.service';
+import { SettingsService } from '../settings/settings.service';
 import {
   calculatePaymentSummary,
   paymentSummaryPaymentsSelect,
@@ -33,7 +32,6 @@ import {
 } from './dto/reservations.dto';
 import { ReservationExpirationService } from './reservation-expiration.service';
 
-const DAY_TOUR_DAILY_CAPACITY = 100;
 const BLOCKING_STATUSES = [
   ReservationStatus.PENDING,
   ReservationStatus.CONFIRMED,
@@ -129,7 +127,7 @@ export class ReservationsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly guestProfiles: GuestProfilesService,
-    private readonly config: ConfigService<Environment, true>,
+    private readonly settings: SettingsService,
     private readonly expiration: ReservationExpirationService,
   ) {}
 
@@ -145,12 +143,14 @@ export class ReservationsService {
     if (!packageRecord) throw new NotFoundException('Package not found');
 
     const { startDate, endDate } = this.resolveDates(packageRecord, query);
+    const settings = await this.settings.get();
     return this.calculateAvailability(
       this.prisma,
       packageRecord,
       startDate,
       endDate,
       query.guestCount,
+      settings.dayTourDailyCapacity,
     );
   }
 
@@ -186,6 +186,7 @@ export class ReservationsService {
         if (!packageRecord) throw new NotFoundException('Package not found');
 
         const { startDate, endDate } = this.resolveDates(packageRecord, dto);
+        const settings = await this.settings.get(transaction);
         await this.lockAvailability(transaction, packageRecord, startDate);
         const availability = await this.calculateAvailability(
           transaction,
@@ -193,6 +194,7 @@ export class ReservationsService {
           startDate,
           endDate,
           dto.guestCount,
+          settings.dayTourDailyCapacity,
         );
         if (!availability.available) {
           throw new ConflictException({
@@ -209,14 +211,8 @@ export class ReservationsService {
           startDate,
           dto.guestCount,
         );
-        const depositPercentage = this.config.getOrThrow(
-          'RESERVATION_DEPOSIT_PERCENTAGE',
-          { infer: true },
-        );
-        const paymentWindowHours = this.config.getOrThrow(
-          'RESERVATION_PAYMENT_WINDOW_HOURS',
-          { infer: true },
-        );
+        const depositPercentage = settings.reservationDepositPercentage;
+        const paymentWindowHours = settings.reservationPaymentWindowHours;
         const requiredDepositAmount = pricing.totalAmount
           .mul(depositPercentage)
           .div(100)
@@ -348,15 +344,13 @@ export class ReservationsService {
     packageRecord: ReservationPackage,
     startDate: Date,
   ): Promise<void> {
-    const keys =
-      packageRecord.type === PackageType.DAY_TOUR
-        ? [`day-tour:${this.toDateString(startDate)}`]
-        : packageRecord.requirements
-            .map(
-              ({ accommodationType }) =>
-                `accommodation-type:${accommodationType.id}`,
-            )
-            .sort();
+    const keys = packageRecord.requirements.map(
+      ({ accommodationType }) => `accommodation-type:${accommodationType.id}`,
+    );
+    if (packageRecord.type === PackageType.DAY_TOUR) {
+      keys.push(`day-tour:${this.toDateString(startDate)}`);
+    }
+    keys.sort();
     for (const key of keys) {
       await transaction.$queryRaw(
         Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`,
@@ -370,6 +364,7 @@ export class ReservationsService {
     startDate: Date,
     endDate: Date,
     guestCount: number,
+    dayTourDailyCapacity: number,
   ): Promise<PackageAvailabilityResponseDto> {
     if (packageRecord.type === PackageType.DAY_TOUR) {
       return this.checkDayTourAvailability(
@@ -378,6 +373,7 @@ export class ReservationsService {
         startDate,
         endDate,
         guestCount,
+        dayTourDailyCapacity,
       );
     }
     return this.checkOvernightAvailability(
@@ -395,6 +391,7 @@ export class ReservationsService {
     startDate: Date,
     endDate: Date,
     guestCount: number,
+    dayTourDailyCapacity: number,
   ): Promise<PackageAvailabilityResponseDto> {
     const totals = await database.reservation.aggregate({
       where: {
@@ -405,8 +402,26 @@ export class ReservationsService {
       _sum: { guestCount: true },
     });
     const reserved = totals._sum.guestCount ?? 0;
-    const remaining = Math.max(DAY_TOUR_DAILY_CAPACITY - reserved, 0);
-    const available = guestCount <= remaining;
+    const remaining = Math.max(dayTourDailyCapacity - reserved, 0);
+    const accommodationCapacity = await this.accommodationCapacity(
+      database,
+      packageRecord,
+      startDate,
+      endDate,
+    );
+    const unavailableReasons: Array<
+      'DAY_TOUR_CAPACITY_EXCEEDED' | 'ACCOMMODATION_UNAVAILABLE'
+    > = [];
+    if (guestCount > remaining) {
+      unavailableReasons.push('DAY_TOUR_CAPACITY_EXCEEDED');
+    }
+    if (
+      accommodationCapacity.some(
+        ({ requiredUnits, availableUnits }) => availableUnits < requiredUnits,
+      )
+    ) {
+      unavailableReasons.push('ACCOMMODATION_UNAVAILABLE');
+    }
 
     return {
       package: {
@@ -417,14 +432,14 @@ export class ReservationsService {
       startDate: this.toDateString(startDate),
       endDate: this.toDateString(endDate),
       requestedGuests: guestCount,
-      available,
-      unavailableReasons: available ? [] : ['DAY_TOUR_CAPACITY_EXCEEDED'],
+      available: unavailableReasons.length === 0,
+      unavailableReasons,
       dayTourCapacity: {
-        limit: DAY_TOUR_DAILY_CAPACITY,
+        limit: dayTourDailyCapacity,
         reserved,
         remaining,
       },
-      accommodationCapacity: [],
+      accommodationCapacity,
     };
   }
 
@@ -435,42 +450,11 @@ export class ReservationsService {
     endDate: Date,
     guestCount: number,
   ): Promise<PackageAvailabilityResponseDto> {
-    const requirementTotals =
-      await database.reservationAccommodationRequirement.groupBy({
-        by: ['accommodationTypeId'],
-        where: {
-          accommodationTypeId: {
-            in: packageRecord.requirements.map(
-              ({ accommodationType }) => accommodationType.id,
-            ),
-          },
-          reservation: {
-            status: { in: BLOCKING_STATUSES },
-            startDate: { lt: endDate },
-            endDate: { gt: startDate },
-          },
-        },
-        _sum: { quantity: true },
-      });
-    const accommodationCapacity = packageRecord.requirements.map(
-      ({ accommodationType, quantity }) => {
-        const reservedUnits =
-          requirementTotals.find(
-            ({ accommodationTypeId }) =>
-              accommodationTypeId === accommodationType.id,
-          )?._sum.quantity ?? 0;
-        return {
-          accommodationTypeId: accommodationType.id,
-          accommodationTypeName: accommodationType.name,
-          requiredUnits: quantity,
-          activeUnits: accommodationType._count.units,
-          reservedUnits,
-          availableUnits: Math.max(
-            accommodationType._count.units - reservedUnits,
-            0,
-          ),
-        };
-      },
+    const accommodationCapacity = await this.accommodationCapacity(
+      database,
+      packageRecord,
+      startDate,
+      endDate,
     );
     const unavailableReasons: Array<
       'GUEST_LIMIT_EXCEEDED' | 'ACCOMMODATION_UNAVAILABLE'
@@ -503,6 +487,50 @@ export class ReservationsService {
       dayTourCapacity: null,
       accommodationCapacity,
     };
+  }
+
+  private async accommodationCapacity(
+    database: ReservationDatabase,
+    packageRecord: ReservationPackage,
+    startDate: Date,
+    endDate: Date,
+  ): Promise<PackageAvailabilityResponseDto['accommodationCapacity']> {
+    if (packageRecord.requirements.length === 0) return [];
+    const requirementTotals =
+      await database.reservationAccommodationRequirement.groupBy({
+        by: ['accommodationTypeId'],
+        where: {
+          accommodationTypeId: {
+            in: packageRecord.requirements.map(
+              ({ accommodationType }) => accommodationType.id,
+            ),
+          },
+          reservation: {
+            status: { in: BLOCKING_STATUSES },
+            startDate: { lt: endDate },
+            endDate: { gt: startDate },
+          },
+        },
+        _sum: { quantity: true },
+      });
+    return packageRecord.requirements.map(({ accommodationType, quantity }) => {
+      const reservedUnits =
+        requirementTotals.find(
+          ({ accommodationTypeId }) =>
+            accommodationTypeId === accommodationType.id,
+        )?._sum.quantity ?? 0;
+      return {
+        accommodationTypeId: accommodationType.id,
+        accommodationTypeName: accommodationType.name,
+        requiredUnits: quantity,
+        activeUnits: accommodationType._count.units,
+        reservedUnits,
+        availableUnits: Math.max(
+          accommodationType._count.units - reservedUnits,
+          0,
+        ),
+      };
+    });
   }
 
   private async calculatePricing(

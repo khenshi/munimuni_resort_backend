@@ -9,7 +9,6 @@ import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import {
   AccommodationUnitStatus,
-  PackageType,
   ReservationStatus,
 } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
@@ -382,15 +381,6 @@ export class ReservationManagementService {
             'Units can only be assigned to pending or confirmed reservations',
           );
         }
-        if (
-          before.packageType === PackageType.DAY_TOUR &&
-          dto.assignments.length > 0
-        ) {
-          throw new BadRequestException(
-            'Day-tour reservations do not use accommodation units',
-          );
-        }
-
         const requestedUnits = dto.assignments.flatMap(
           ({ accommodationTypeId, unitIds }) => {
             const requirement = before.accommodationRequirements.find(

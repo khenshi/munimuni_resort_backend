@@ -24,16 +24,18 @@ access logs. Both normalized email and booking reference must match.
 
 ## Capacity and pricing
 
-- All pending and confirmed day-tour reservations consume one shared capacity
-  of 100 people per date.
+- All pending and confirmed day-tour reservations consume the shared capacity
+  configured in resort settings (initially 100 people per date).
 - Basic Day Tour charges every guest the weekday price Monday through Friday or
   weekend price Saturday and Sunday.
 - Fixed day-tour packages include their "good for X" guest count. Extra guests
   pay that date's Basic Day Tour entrance price.
+- Day tours with cottage requirements check and reserve both shared guest
+  capacity and overlapping accommodation-unit capacity for their service day.
 - Overnight guests do not pay entrance fees and do not consume day-tour
   capacity.
-- Overnight availability uses snapshotted accommodation-type quantities and
-  overlapping reservation dates.
+- Accommodation-equipped day tours and overnight stays use snapshotted
+  accommodation-type quantities and overlapping reservation dates.
 - Reservation dates use an inclusive `startDate` and exclusive `endDate`.
 - All applied prices and totals are immutable reservation snapshots represented
   as decimal strings in API responses.

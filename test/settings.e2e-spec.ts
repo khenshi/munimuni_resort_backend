@@ -1,0 +1,86 @@
+import { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Test, TestingModule } from '@nestjs/testing';
+import request from 'supertest';
+import { App } from 'supertest/types';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/app.setup';
+import { TokenService } from '../src/auth/services/token.service';
+import { SettingsService } from '../src/settings/settings.service';
+
+const response = {
+  dayTourDailyCapacity: 100,
+  reservationDepositPercentage: 50,
+  reservationPaymentWindowHours: 24,
+  updatedAt: '2026-08-29T00:00:00.000Z',
+};
+
+describe('Resort settings routes (e2e)', () => {
+  let app: INestApplication<App>;
+  let tokens: TokenService;
+  const settings = { findOne: jest.fn(), update: jest.fn() };
+
+  beforeAll(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(SettingsService)
+      .useValue(settings)
+      .compile();
+    app = moduleFixture.createNestApplication();
+    configureApp(app, app.get(ConfigService));
+    tokens = app.get(TokenService);
+    await app.init();
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    settings.findOne.mockResolvedValue(response);
+    settings.update.mockResolvedValue({
+      ...response,
+      dayTourDailyCapacity: 150,
+    });
+  });
+
+  const token = (permissions: string[]) =>
+    tokens.signAccessToken({
+      sub: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+      sid: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+      type: 'access',
+      role: 'ADMIN',
+      mustChangePassword: false,
+      permissions,
+    });
+
+  it('protects read and update with separate permissions', async () => {
+    await request(app.getHttpServer()).get('/api/v1/settings').expect(401);
+    const readToken = await token(['settings:read']);
+    await request(app.getHttpServer())
+      .patch('/api/v1/settings')
+      .set('Authorization', `Bearer ${readToken}`)
+      .send({ dayTourDailyCapacity: 150 })
+      .expect(403);
+  });
+
+  it('reads and validates updates', async () => {
+    const accessToken = await token(['settings:read', 'settings:update']);
+    await request(app.getHttpServer())
+      .get('/api/v1/settings')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200)
+      .expect(response);
+    await request(app.getHttpServer())
+      .patch('/api/v1/settings')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ dayTourDailyCapacity: 0 })
+      .expect(400);
+    await request(app.getHttpServer())
+      .patch('/api/v1/settings')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ dayTourDailyCapacity: 150 })
+      .expect(200)
+      .expect({ ...response, dayTourDailyCapacity: 150 });
+  });
+
+  afterAll(async () => app.close());
+});

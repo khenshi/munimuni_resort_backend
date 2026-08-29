@@ -36,6 +36,14 @@ export const permissions = [
     description: 'View security and administrative audit logs',
   },
   {
+    key: 'settings:read',
+    description: 'View resort operational settings',
+  },
+  {
+    key: 'settings:update',
+    description: 'Update resort operational settings',
+  },
+  {
     key: 'accommodations:read',
     description: 'View accommodation types, units, and amenities',
   },
@@ -135,6 +143,8 @@ export const roles = [
       'users:suspend',
       'users:reset-password',
       'roles:read',
+      'settings:read',
+      'settings:update',
       'accommodations:read',
       'accommodations:create',
       'accommodations:update',

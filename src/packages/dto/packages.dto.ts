@@ -78,13 +78,6 @@ const validatePackageRules = (
         message: 'Day-tour packages use the shared daily capacity',
       });
     }
-    if (data.requirements.length > 0) {
-      context.addIssue({
-        code: 'custom',
-        path: ['requirements'],
-        message: 'Day-tour packages cannot contain accommodation requirements',
-      });
-    }
     if (data.pricingMode === 'PER_PERSON') {
       if (data.basePrice !== null && data.basePrice !== undefined) {
         context.addIssue({

@@ -385,11 +385,6 @@ export class PackagesService {
           'Day-tour packages use the shared daily capacity',
         );
       }
-      if (requirements.length > 0) {
-        throw new BadRequestException(
-          'Day-tour packages cannot contain accommodation requirements',
-        );
-      }
       if (pricingMode === PackagePricingMode.PER_PERSON) {
         if (basePrice !== null) {
           throw new BadRequestException(
@@ -423,33 +418,38 @@ export class PackagesService {
           );
         }
       }
-      return;
+    } else {
+      if (basePrice === null) {
+        throw new BadRequestException(
+          'Overnight packages require a base price',
+        );
+      }
+      if (pricingMode !== PackagePricingMode.FIXED) {
+        throw new BadRequestException('Overnight packages use fixed pricing');
+      }
+      if (includedGuests !== null) {
+        throw new BadRequestException(
+          'Overnight guests do not pay an entrance fee',
+        );
+      }
+      if (maxGuests === null) {
+        throw new BadRequestException(
+          'Overnight packages require a maximum guest count',
+        );
+      }
+      if (weekdayPricePerGuest !== null || weekendPricePerGuest !== null) {
+        throw new BadRequestException(
+          'Overnight packages do not charge entrance prices',
+        );
+      }
+      if (requirements.length === 0) {
+        throw new BadRequestException(
+          'Overnight packages require accommodation',
+        );
+      }
     }
 
-    if (basePrice === null) {
-      throw new BadRequestException('Overnight packages require a base price');
-    }
-    if (pricingMode !== PackagePricingMode.FIXED) {
-      throw new BadRequestException('Overnight packages use fixed pricing');
-    }
-    if (includedGuests !== null) {
-      throw new BadRequestException(
-        'Overnight guests do not pay an entrance fee',
-      );
-    }
-    if (maxGuests === null) {
-      throw new BadRequestException(
-        'Overnight packages require a maximum guest count',
-      );
-    }
-    if (weekdayPricePerGuest !== null || weekendPricePerGuest !== null) {
-      throw new BadRequestException(
-        'Overnight packages do not charge entrance prices',
-      );
-    }
-    if (requirements.length === 0) {
-      throw new BadRequestException('Overnight packages require accommodation');
-    }
+    if (requirements.length === 0) return;
 
     const accommodationTypes = await transaction.accommodationType.findMany({
       where: {
@@ -490,7 +490,7 @@ export class PackagesService {
         );
       }
     }
-    if (maxGuests > totalCapacity) {
+    if (maxGuests !== null && maxGuests > totalCapacity) {
       throw new BadRequestException(
         'Maximum guests exceed accommodation capacity',
       );

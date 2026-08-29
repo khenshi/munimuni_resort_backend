@@ -173,6 +173,16 @@ The request body matches public reservation creation, but requires a staff JWT.
 It reuses the same availability, pricing, deposit, deadline, and contact guest
 profile workflow, while attributing the creation audit event to the staff user.
 
+## Resort operational settings
+
+| Method  | Route       | Permission        | Success                |
+| ------- | ----------- | ----------------- | ---------------------- |
+| `GET`   | `/settings` | `settings:read`   | `200` current settings |
+| `PATCH` | `/settings` | `settings:update` | `200` updated settings |
+
+The singleton settings resource controls shared day-tour capacity and the
+deposit/deadline snapshots used for newly created reservations.
+
 ## Payments and reservation balances
 
 | Method | Route                              | Permission        | Success                  |
