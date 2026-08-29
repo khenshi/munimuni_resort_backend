@@ -109,7 +109,7 @@ export class OccupantsService {
   ): Promise<OccupantRegistrationResponseDto> {
     return this.prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw(
-        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation-occupants:${reservationId}`}, 0))`,
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation-occupants:${reservationId}`}, 0))::text AS lock`,
       );
       const before = await transaction.reservation.findUnique({
         where: { id: reservationId },

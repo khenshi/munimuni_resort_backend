@@ -48,10 +48,10 @@ export class ReservationExpirationService {
   async expireOne(id: string): Promise<boolean> {
     return this.prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw(
-        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation:${id}`}, 0))`,
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation:${id}`}, 0))::text AS lock`,
       );
       await transaction.$queryRaw(
-        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation-payments:${id}`}, 0))`,
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation-payments:${id}`}, 0))::text AS lock`,
       );
       const reservation = await transaction.reservation.findUnique({
         where: { id },

@@ -317,7 +317,7 @@ export class PaymentSubmissionReviewService {
     reservationId: string,
   ): Promise<unknown> {
     return transaction.$queryRaw(
-      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation-payments:${reservationId}`}, 0))`,
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation-payments:${reservationId}`}, 0))::text AS lock`,
     );
   }
 }

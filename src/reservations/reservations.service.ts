@@ -353,7 +353,7 @@ export class ReservationsService {
     keys.sort();
     for (const key of keys) {
       await transaction.$queryRaw(
-        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`,
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text AS lock`,
       );
     }
   }

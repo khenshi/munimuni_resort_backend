@@ -269,6 +269,9 @@ describe('ReservationsService availability', () => {
     );
 
     expect(database.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(database.$queryRaw.mock.calls)).toContain(
+      '::text AS lock',
+    );
     expect(createdData).toMatchObject({
       guestProfileId: '8fec9ab6-14e6-4b1a-8192-bd797693369e',
       chargedEntranceGuestCount: 4,

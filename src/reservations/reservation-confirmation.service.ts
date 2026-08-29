@@ -238,7 +238,7 @@ export class ReservationConfirmationService {
     reservationId: string,
   ): Promise<void> {
     await transaction.$queryRaw(
-      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation:${reservationId}`}, 0))`,
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation:${reservationId}`}, 0))::text AS lock`,
     );
   }
 
@@ -247,7 +247,7 @@ export class ReservationConfirmationService {
     unitId: string,
   ): Promise<void> {
     await transaction.$queryRaw(
-      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-unit:${unitId}`}, 0))`,
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-unit:${unitId}`}, 0))::text AS lock`,
     );
   }
 }

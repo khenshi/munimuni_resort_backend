@@ -100,7 +100,7 @@ export class PaymentSubmissionsService {
     try {
       const created = await this.prisma.$transaction(async (transaction) => {
         await transaction.$queryRaw(
-          Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation-payments:${reservation.id}`}, 0))`,
+          Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation-payments:${reservation.id}`}, 0))::text AS lock`,
         );
         const current = await transaction.reservation.findUnique({
           where: { id: reservation.id },
