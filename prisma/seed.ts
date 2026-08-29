@@ -4,6 +4,7 @@ import { argon2id, hash } from 'argon2';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { validateBootstrapEnvironment } from '../src/config/bootstrap-environment.schema';
 import { permissions, roles } from './seed-data';
+import { seedDemoData } from './demo-seed';
 
 const environment = validateBootstrapEnvironment(process.env);
 const adapter = new PrismaNeon({ connectionString: environment.DIRECT_URL });
@@ -107,9 +108,10 @@ function getRequiredMapValue(
 }
 
 seedIdentityData()
+  .then(() => seedDemoData(prisma))
   .then(async () => {
     await prisma.$disconnect();
-    process.stdout.write('Identity seed completed successfully.\n');
+    process.stdout.write('Identity and demo seed completed successfully.\n');
   })
   .catch(async (error: unknown) => {
     await prisma.$disconnect();
