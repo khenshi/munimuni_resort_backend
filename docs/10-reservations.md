@@ -42,11 +42,18 @@ access logs. Both normalized email and booking reference must match.
 
 | Method  | Route                           | Permission            |
 | ------- | ------------------------------- | --------------------- |
+| `POST`  | `/reservations`                 | `reservations:create` |
 | `GET`   | `/reservations`                 | `reservations:read`   |
 | `GET`   | `/reservations/:id`             | `reservations:read`   |
 | `PATCH` | `/reservations/:id/status`      | `reservations:update` |
 | `PATCH` | `/reservations/:id/notes`       | `reservations:update` |
 | `PUT`   | `/reservations/:id/assignments` | `reservations:assign` |
+
+Staff creation accepts the public creation request shape and runs the same
+transactional availability, pricing, deposit, deadline, and guest-profile
+logic. Its `201` response is the full staff detail shape, and its audit event is
+attributed to the authenticated staff user. Superadmin, Admin, Manager, and
+Front Desk receive `reservations:create` by default.
 
 Status transitions are deliberately limited:
 

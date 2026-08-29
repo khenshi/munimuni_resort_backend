@@ -45,7 +45,7 @@ backups, or business data on the Render instance.
 4. Review `git diff` for secrets. Never commit `.env` or copy connection URLs
    into documentation, issues, screenshots, or chat messages.
 
-Production must report all sixteen committed repository migrations as applied,
+Production must report all seventeen committed repository migrations as applied,
 including reservation deposits, private payment submissions, and the review
 permission. Do not seed on every application startup or ordinary deployment.
 

@@ -27,6 +27,7 @@ import {
 import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
 import {
   ListReservationsQueryDto,
+  CreatePublicReservationDto,
   ExtendPaymentDeadlineDto,
   ReplaceReservationAssignmentsDto,
   ReservationIdParamsDto,
@@ -36,6 +37,7 @@ import {
   UpdateReservationStatusDto,
 } from './dto/reservations.dto';
 import { ReservationManagementService } from './reservation-management.service';
+import { ReservationsService } from './reservations.service';
 import {
   STAFF_RESERVATION_EXAMPLE,
   STAFF_RESERVATION_LIST_EXAMPLE,
@@ -46,7 +48,38 @@ import {
 @ApiProtectedErrors()
 @Controller('reservations')
 export class ReservationManagementController {
-  constructor(private readonly reservations: ReservationManagementService) {}
+  constructor(
+    private readonly reservations: ReservationManagementService,
+    private readonly booking: ReservationsService,
+  ) {}
+
+  @Post()
+  @RequirePermissions('reservations:create')
+  @ApiOperation({ summary: 'Create a reservation on behalf of a customer' })
+  @ApiValidationError()
+  @ApiNotFoundError('Package not found')
+  @ApiConflictError('The package is unavailable or pricing is incomplete')
+  @ApiSuccessExample(
+    StaffReservationResponseDto,
+    STAFF_RESERVATION_EXAMPLE,
+    HttpStatus.CREATED,
+  )
+  @ZodResponse({
+    status: HttpStatus.CREATED,
+    type: StaffReservationResponseDto,
+  })
+  async create(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Body() dto: CreatePublicReservationDto,
+    @Req() request: Request,
+  ): Promise<StaffReservationResponseDto> {
+    const id = await this.booking.createStaff(
+      actor,
+      dto,
+      this.context(request),
+    );
+    return this.reservations.findOne(id);
+  }
 
   @Get()
   @RequirePermissions('reservations:read')

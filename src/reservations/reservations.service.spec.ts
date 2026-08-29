@@ -280,6 +280,35 @@ describe('ReservationsService availability', () => {
       }),
       database,
     );
+
+    const staffId = await service.createStaff(
+      {
+        sub: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+        sid: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+        type: 'access',
+        role: 'FRONT_DESK',
+        permissions: ['reservations:create'],
+        mustChangePassword: false,
+      },
+      {
+        packageId: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+        startDate: '2026-09-05',
+        guestCount: 4,
+        firstName: 'Maria',
+        lastName: 'Santos',
+        email: 'maria@example.com',
+        phone: '+639171234567',
+      },
+      { ipAddress: '127.0.0.1' },
+    );
+    expect(staffId).toBe('ae453ebd-aec4-46bb-8329-b8d1b8b7fa80');
+    expect(audit.record).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        actorUserId: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+        action: 'RESERVATION_CREATED',
+      }),
+      database,
+    );
   });
 
   it('looks up a reservation using both reference and normalized email', async () => {

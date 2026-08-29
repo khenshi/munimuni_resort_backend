@@ -29,6 +29,7 @@ describe('Reservation routes (e2e)', () => {
   const publicReservations = {
     checkPackageAvailability: jest.fn(),
     createPublic: jest.fn(),
+    createStaff: jest.fn(),
     lookupPublic: jest.fn(),
   };
   const management = {
@@ -62,6 +63,9 @@ describe('Reservation routes (e2e)', () => {
     );
     publicReservations.createPublic.mockResolvedValue(
       PUBLIC_RESERVATION_EXAMPLE,
+    );
+    publicReservations.createStaff.mockResolvedValue(
+      STAFF_RESERVATION_EXAMPLE.id,
     );
     publicReservations.lookupPublic.mockResolvedValue(
       PUBLIC_RESERVATION_EXAMPLE,
@@ -172,6 +176,51 @@ describe('Reservation routes (e2e)', () => {
       .send({ assignments: [] })
       .expect(200);
     expect(management.replaceAssignments).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates a staff-attributed reservation with create permission', async () => {
+    const readToken = await accessToken(tokens, ['reservations:read']);
+    await request(app.getHttpServer())
+      .post('/api/v1/reservations')
+      .set('Authorization', `Bearer ${readToken}`)
+      .send({
+        packageId: PUBLIC_RESERVATION_EXAMPLE.package.id,
+        startDate: '2026-09-05',
+        guestCount: 4,
+        firstName: 'Maria',
+        lastName: 'Santos',
+        email: 'maria@example.com',
+        phone: '+639171234567',
+      })
+      .expect(403);
+
+    const createToken = await accessToken(tokens, ['reservations:create']);
+    await request(app.getHttpServer())
+      .post('/api/v1/reservations')
+      .set('Authorization', `Bearer ${createToken}`)
+      .send({
+        packageId: PUBLIC_RESERVATION_EXAMPLE.package.id,
+        startDate: '2026-09-05',
+        guestCount: 4,
+        firstName: ' Maria ',
+        lastName: ' Santos ',
+        email: 'MARIA@EXAMPLE.COM',
+        phone: '+63 917 123 4567',
+      })
+      .expect(201)
+      .expect(STAFF_RESERVATION_EXAMPLE);
+
+    expect(publicReservations.createStaff).toHaveBeenCalledWith(
+      expect.objectContaining({ permissions: ['reservations:create'] }),
+      expect.objectContaining({
+        firstName: 'Maria',
+        email: 'maria@example.com',
+      }),
+      expect.any(Object),
+    );
+    expect(management.findOne).toHaveBeenCalledWith(
+      STAFF_RESERVATION_EXAMPLE.id,
+    );
   });
 
   it('rejects duplicate unit assignments before calling the service', async () => {

@@ -5,6 +5,12 @@ Authentication, refresh-token handling, staff administration, role permissions,
 and audit logs are established behavior. For the separate customer application,
 use [Customer Booking Site Integration](./customer-booking-site-integration.md).
 
+For the admin application's actual connection state, use
+[`ROUTE_INTEGRATION_STATUS.md`](./ROUTE_INTEGRATION_STATUS.md). This guide
+documents every backend capability available to that frontend; a documented
+route is not necessarily connected until it appears in that file's connected
+section.
+
 ## Current integration target
 
 The currently supported operational domains are:
@@ -57,6 +63,7 @@ All paths below are relative to the configured base URL, which normally ends in
 | `equipment:create`      | Create categories, types, and assets        |
 | `equipment:update`      | Edit inventory and equipment-type galleries |
 | `reservations:read`     | View reservation lists and details          |
+| `reservations:create`   | Create reservations for customers           |
 | `reservations:update`   | Change statuses and staff-only notes        |
 | `reservations:assign`   | Assign physical units to overnight bookings |
 | `guests:read`           | View guest profiles and occupant lists      |
@@ -709,12 +716,30 @@ requests per minute.
 
 | Method  | Route                                | Permission            | Purpose                |
 | ------- | ------------------------------------ | --------------------- | ---------------------- |
+| `POST`  | `/reservations`                      | `reservations:create` | Create for a customer  |
 | `GET`   | `/reservations`                      | `reservations:read`   | Search and list        |
 | `GET`   | `/reservations/:id`                  | `reservations:read`   | View full details      |
 | `PATCH` | `/reservations/:id/status`           | `reservations:update` | Change status          |
 | `PATCH` | `/reservations/:id/notes`            | `reservations:update` | Replace staff notes    |
 | `PUT`   | `/reservations/:id/assignments`      | `reservations:assign` | Replace assigned units |
 | `POST`  | `/reservations/:id/payment-deadline` | `payments:review`     | Extend deadline        |
+
+### Create a reservation as staff
+
+Send the same request body documented under **Create a reservation** to:
+
+```http
+POST /reservations
+Authorization: Bearer <access-token>
+```
+
+The backend—not the frontend—calculates availability, prices, the 50% deposit,
+and the payment deadline. The reservation starts as `PENDING`, links or creates
+the contact guest profile, and records the authenticated staff member in the
+audit event. A successful `201` returns the complete staff reservation shape
+used by `GET /reservations/:id`, so the UI can navigate directly to its detail
+screen. Handle `400`, `404`, and `409` using the same field and availability
+rules as public creation, and handle `403` when `reservations:create` is absent.
 
 The list accepts `search`, `status`, `type`, `from`, `to`, `page`, and `limit`.
 Search covers the booking reference, package, contact name, email, and phone.
@@ -744,8 +769,9 @@ public creation and lookup responses. Clear notes by sending:
 { "internalNotes": null }
 ```
 
-Default role definitions give reservation read/update access to Admin, Manager,
-and Front Desk. Always use the signed-in user's current permissions because a
+Default role definitions give reservation create/read/update access to Admin,
+Manager, and Front Desk. Superadmin also receives the permission catalog by
+default. Always use the signed-in user's current permissions because a
 Superadmin can customize these assignments.
 
 ### Physical unit assignment

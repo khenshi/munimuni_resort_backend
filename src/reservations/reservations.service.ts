@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
-import type { SessionContext } from '../auth/auth.types';
+import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import {
@@ -158,6 +158,24 @@ export class ReservationsService {
     dto: CreatePublicReservationDto,
     context: SessionContext,
   ): Promise<PublicReservationResponseDto> {
+    const created = await this.createReservation(dto, context);
+    return created.response;
+  }
+
+  async createStaff(
+    actor: AccessTokenPayload,
+    dto: CreatePublicReservationDto,
+    context: SessionContext,
+  ): Promise<string> {
+    const created = await this.createReservation(dto, context, actor.sub);
+    return created.id;
+  }
+
+  private async createReservation(
+    dto: CreatePublicReservationDto,
+    context: SessionContext,
+    actorUserId?: string,
+  ): Promise<{ id: string; response: PublicReservationResponseDto }> {
     await this.expiration.expireDue();
     return this.prisma.$transaction(
       async (transaction) => {
@@ -263,6 +281,7 @@ export class ReservationsService {
         });
         await this.audit.record(
           {
+            actorUserId,
             action: 'RESERVATION_CREATED',
             targetType: 'RESERVATION',
             targetId: record.id,
@@ -278,7 +297,7 @@ export class ReservationsService {
           },
           transaction,
         );
-        return this.toPublicResponse(record);
+        return { id: record.id, response: this.toPublicResponse(record) };
       },
       { timeout: 10_000 },
     );

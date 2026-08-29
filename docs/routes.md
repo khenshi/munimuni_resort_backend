@@ -163,6 +163,16 @@ Reservation creation, public lookup, and staff reservation list/detail
 responses contain only `occupantRegistration` counts. Names, birth dates,
 emails, and phone numbers are returned only by the dedicated occupant routes.
 
+## Staff reservation creation
+
+| Method | Route           | Permission            | Success                      |
+| ------ | --------------- | --------------------- | ---------------------------- |
+| `POST` | `/reservations` | `reservations:create` | `201` full staff reservation |
+
+The request body matches public reservation creation, but requires a staff JWT.
+It reuses the same availability, pricing, deposit, deadline, and contact guest
+profile workflow, while attributing the creation audit event to the staff user.
+
 ## Payments and reservation balances
 
 | Method | Route                              | Permission        | Success                  |
