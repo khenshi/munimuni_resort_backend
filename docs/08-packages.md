@@ -32,9 +32,10 @@ units or implementing reservations prematurely.
 ### Overnight package
 
 - Uses `OVERNIGHT` and `FIXED`.
-- `basePrice` is the fixed package price.
+- `basePrice` is the fixed price per night. A reservation multiplies it by the
+  number of nights between check-in and the exclusive checkout date.
 - Does not use `includedGuests`; entrance is free for every overnight guest.
-- Requires `maxGuests` as the package's overnight capacity.
+- Requires `maxGuests` from 1 through 100 as the package's overnight capacity.
 - Requires one or more accommodation-type quantities.
 - Never references specific physical units.
 

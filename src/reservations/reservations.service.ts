@@ -29,6 +29,8 @@ import {
   LookupPublicReservationDto,
   PackageAvailabilityResponseDto,
   PublicReservationResponseDto,
+  PublicReservationQuoteResponseDto,
+  QuotePublicReservationDto,
 } from './dto/reservations.dto';
 import { ReservationExpirationService } from './reservation-expiration.service';
 
@@ -162,6 +164,79 @@ export class ReservationsService {
     return created.response;
   }
 
+  async quotePublic(
+    dto: QuotePublicReservationDto,
+  ): Promise<PublicReservationQuoteResponseDto> {
+    await this.expiration.expireDue();
+    const packageRecord = await this.prisma.package.findFirst({
+      where: { id: dto.packageId, status: PackageStatus.ACTIVE },
+      select: reservationPackageSelect,
+    });
+    if (!packageRecord) throw new NotFoundException('Package not found');
+
+    const { startDate, endDate } = this.resolveDates(packageRecord, dto);
+    const settings = await this.settings.get();
+    const availability = await this.calculateAvailability(
+      this.prisma,
+      packageRecord,
+      startDate,
+      endDate,
+      dto.guestCount,
+      settings.dayTourDailyCapacity,
+    );
+    const pricing = await this.calculatePricing(
+      this.prisma,
+      packageRecord,
+      startDate,
+      endDate,
+      dto.guestCount,
+    );
+    const requiredDepositAmount = pricing.totalAmount
+      .mul(settings.reservationDepositPercentage)
+      .div(100)
+      .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+    return {
+      package: {
+        id: packageRecord.id,
+        name: packageRecord.name,
+        type: packageRecord.type,
+        pricingMode: packageRecord.pricingMode,
+      },
+      stay: {
+        startDate: this.toDateString(startDate),
+        endDate: this.toDateString(endDate),
+        guestCount: dto.guestCount,
+        numberOfNights: this.numberOfNights(
+          packageRecord.type,
+          startDate,
+          endDate,
+        ),
+      },
+      availability: {
+        available: availability.available,
+        unavailableReasons: availability.unavailableReasons,
+        dayTourCapacity: availability.dayTourCapacity,
+        accommodationCapacity: availability.accommodationCapacity,
+      },
+      pricing: {
+        basePricePerNight:
+          packageRecord.type === PackageType.OVERNIGHT
+            ? (pricing.packageBasePrice?.toFixed(2) ?? null)
+            : null,
+        chargedEntranceGuestCount: pricing.chargedEntranceGuestCount,
+        packageSubtotal: pricing.packageSubtotal.toFixed(2),
+        entranceSubtotal: pricing.entranceSubtotal.toFixed(2),
+        totalAmount: pricing.totalAmount.toFixed(2),
+      },
+      deposit: {
+        percentage: settings.reservationDepositPercentage,
+        requiredAmount: requiredDepositAmount.toFixed(2),
+        paymentWindowHours: settings.reservationPaymentWindowHours,
+      },
+    };
+  }
+
   async createStaff(
     actor: AccessTokenPayload,
     dto: CreatePublicReservationDto,
@@ -209,6 +284,7 @@ export class ReservationsService {
           transaction,
           packageRecord,
           startDate,
+          endDate,
           dto.guestCount,
         );
         const depositPercentage = settings.reservationDepositPercentage;
@@ -537,6 +613,7 @@ export class ReservationsService {
     database: ReservationDatabase,
     packageRecord: ReservationPackage,
     startDate: Date,
+    endDate: Date,
     guestCount: number,
   ): Promise<{
     packageBasePrice: Prisma.Decimal | null;
@@ -551,13 +628,16 @@ export class ReservationsService {
       if (!packageRecord.basePrice) {
         throw new ConflictException('Package pricing is incomplete');
       }
+      const packageSubtotal = packageRecord.basePrice.mul(
+        this.numberOfNights(packageRecord.type, startDate, endDate),
+      );
       return {
         packageBasePrice: packageRecord.basePrice,
         entrancePricePerGuest: null,
         chargedEntranceGuestCount: 0,
-        packageSubtotal: packageRecord.basePrice,
+        packageSubtotal,
         entranceSubtotal: zero,
-        totalAmount: packageRecord.basePrice,
+        totalAmount: packageSubtotal,
       };
     }
 
@@ -641,6 +721,11 @@ export class ReservationsService {
         startDate: this.toDateString(record.startDate),
         endDate: this.toDateString(record.endDate),
         guestCount: record.guestCount,
+        numberOfNights: this.numberOfNights(
+          record.packageType,
+          record.startDate,
+          record.endDate,
+        ),
       },
       contact: {
         firstName: record.contactFirstName,
@@ -671,6 +756,15 @@ export class ReservationsService {
       },
       createdAt: record.createdAt.toISOString(),
     };
+  }
+
+  private numberOfNights(
+    packageType: PackageType,
+    startDate: Date,
+    endDate: Date,
+  ): number {
+    if (packageType === PackageType.DAY_TOUR) return 0;
+    return Math.round((endDate.getTime() - startDate.getTime()) / 86_400_000);
   }
 
   private generateBookingReference(): string {

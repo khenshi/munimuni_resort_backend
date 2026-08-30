@@ -37,7 +37,7 @@ const packageFields = z.object({
   weekdayPricePerGuest: money.nullable().optional(),
   weekendPricePerGuest: money.nullable().optional(),
   includedGuests: z.number().int().min(1).max(1000).nullable().optional(),
-  maxGuests: z.number().int().min(1).max(1000).nullable().optional(),
+  maxGuests: z.number().int().min(1).max(100).nullable().optional(),
   status: packageStatus,
   requirements: z.array(requirementInput).max(100),
   inclusions: z.array(z.string().trim().min(1).max(300)).max(100),

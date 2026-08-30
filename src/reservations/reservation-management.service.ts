@@ -9,6 +9,7 @@ import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import {
   AccommodationUnitStatus,
+  PackageType,
   ReservationStatus,
 } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
@@ -564,6 +565,13 @@ export class ReservationManagementService {
         startDate: this.toDateString(record.startDate),
         endDate: this.toDateString(record.endDate),
         guestCount: record.guestCount,
+        numberOfNights:
+          record.packageType === PackageType.OVERNIGHT
+            ? Math.round(
+                (record.endDate.getTime() - record.startDate.getTime()) /
+                  86_400_000,
+              )
+            : 0,
       },
       contact: {
         firstName: record.contactFirstName,

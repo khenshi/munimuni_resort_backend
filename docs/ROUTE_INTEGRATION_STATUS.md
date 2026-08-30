@@ -161,6 +161,7 @@ payment-deadline, and guest-profile rules as public creation. It requires
 | Method | API route                                         | Current frontend status                      |
 | ------ | ------------------------------------------------- | -------------------------------------------- |
 | `GET`  | `/public/packages/:slug/availability`             | Package detail shows an unavailable notice   |
+| `POST` | `/public/reservations/quote`                      | Live quote is not implemented                |
 | `POST` | `/public/reservations`                            | Reservation creation is not implemented      |
 | `POST` | `/public/reservations/lookup`                     | Public lookup is not implemented             |
 | `POST` | `/public/reservations/occupants/lookup`           | Public guest-list lookup is not implemented  |

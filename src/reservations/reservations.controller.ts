@@ -29,10 +29,13 @@ import {
   PackageAvailabilityParamsDto,
   PackageAvailabilityResponseDto,
   PublicReservationResponseDto,
+  PublicReservationQuoteResponseDto,
+  QuotePublicReservationDto,
 } from './dto/reservations.dto';
 import {
   PACKAGE_AVAILABILITY_EXAMPLE,
   PUBLIC_RESERVATION_EXAMPLE,
+  PUBLIC_RESERVATION_QUOTE_EXAMPLE,
 } from './reservations.examples';
 import { ReservationsService } from './reservations.service';
 
@@ -63,6 +66,29 @@ export class PublicReservationAvailabilityController {
 @Controller('public/reservations')
 export class PublicReservationsController {
   constructor(private readonly reservations: ReservationsService) {}
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post('quote')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Estimate availability and authoritative pricing' })
+  @ApiValidationError()
+  @ApiNotFoundError('Package not found')
+  @ApiConflictError('Package pricing is incomplete')
+  @ApiRateLimitError()
+  @ApiSuccessExample(
+    PublicReservationQuoteResponseDto,
+    PUBLIC_RESERVATION_QUOTE_EXAMPLE,
+  )
+  @ZodResponse({
+    status: HttpStatus.OK,
+    type: PublicReservationQuoteResponseDto,
+  })
+  quote(
+    @Body() dto: QuotePublicReservationDto,
+  ): Promise<PublicReservationQuoteResponseDto> {
+    return this.reservations.quotePublic(dto);
+  }
 
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })

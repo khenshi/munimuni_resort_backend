@@ -138,6 +138,16 @@ All errors use the standard API error body documented by Swagger.
 
 Provider response bodies and credentials are never returned to clients.
 
+## Public reservation quote
+
+| Access | Method | Route                        | Purpose                         |
+| ------ | ------ | ---------------------------- | ------------------------------- |
+| Public | `POST` | `/public/reservations/quote` | Availability and pricing preview |
+
+The quote is non-binding. Overnight pricing returns a per-night base rate and
+a package subtotal multiplied by `stay.numberOfNights`. Creating the
+reservation reruns the same rules transactionally.
+
 ## Guest profiles and reservation occupants
 
 Public guest-list routes require a matching booking reference and normalized

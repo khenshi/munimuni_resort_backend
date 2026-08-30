@@ -98,7 +98,8 @@ GET /public/packages/:slug
 ```
 
 Money fields are decimal strings. Basic day tours expose weekday and weekend
-per-person prices. Fixed day-tour and overnight packages expose `basePrice`.
+per-person prices. Fixed day tours expose a package `basePrice`; for overnight
+packages, `basePrice` is the price per night.
 
 ### 2. Check availability
 
@@ -132,7 +133,29 @@ Date rules:
 - Overnight bookings require `endDate` after `startDate`.
 - Overnight `endDate` is the exclusive checkout date.
 
-### 3. Create the reservation
+### 3. Request a quote
+
+```http
+POST /public/reservations/quote
+Content-Type: application/json
+```
+
+```json
+{
+  "packageId": "a909eb13-c9a5-40b3-9d59-e6ef42c1ef38",
+  "startDate": "2026-09-10",
+  "endDate": "2026-09-13",
+  "guestCount": 8
+}
+```
+
+The response contains current `availability`, server-calculated `pricing`, and
+the required `deposit`. For overnight packages, use `stay.numberOfNights`,
+`pricing.basePricePerNight`, and `pricing.packageSubtotal`. The quote creates no
+booking and holds no inventory. Debounce calls while dates or guest count are
+being edited; creation always rechecks the values transactionally.
+
+### 4. Create the reservation
 
 ```http
 POST /public/reservations
@@ -161,6 +184,8 @@ Persist or display these response values carefully:
 - `bookingReference`: required for every later public operation
 - `status`: initially `PENDING`
 - `pricing.totalAmount`: official booking total
+- `stay.numberOfNights`: `0` for day tours and the charged night count for
+  overnight stays
 - `deposit.requiredAmount`: amount needed for confirmation
 - `deposit.paymentDeadline`: server-generated deadline
 - `deposit.satisfied`: whether enough verified payment exists
@@ -170,7 +195,7 @@ Persist or display these response values carefully:
 Strongly prompt the customer to save or screenshot the booking reference. The
 backend does not yet email it automatically.
 
-### 4. Look up a reservation
+### 5. Look up a reservation
 
 ```http
 POST /public/reservations/lookup
@@ -198,7 +223,7 @@ Status meaning:
 | `CANCELLED` | Booking was cancelled                                            |
 | `EXPIRED`   | Payment window ended without an eligible pending proof/payment   |
 
-### 5. Register occupants
+### 6. Register occupants
 
 Retrieve the list:
 
@@ -235,7 +260,7 @@ be omitted or `null`. When `dateOfBirth` is supplied, `ADULT`/`MINOR` must match
 the guest's age on the reservation start date. Always send the complete desired
 list; this is replacement, not append. It cannot exceed `guestCount`.
 
-### 6. Submit payment proof
+### 7. Submit payment proof
 
 ```http
 POST /public/reservations/payment-submissions
@@ -270,7 +295,7 @@ Generate one UUID when submission begins. Reuse it only for the exact same
 retry after a timeout. Generate a new UUID if amount, method, reference, or file
 changes. `201` means submitted for review—not approved.
 
-### 7. Track payment-proof review
+### 8. Track payment-proof review
 
 ```http
 POST /public/reservations/payment-submissions/lookup

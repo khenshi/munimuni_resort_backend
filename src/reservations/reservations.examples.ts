@@ -17,6 +17,39 @@ export const PACKAGE_AVAILABILITY_EXAMPLE = {
   accommodationCapacity: [],
 };
 
+export const PUBLIC_RESERVATION_QUOTE_EXAMPLE = {
+  package: {
+    id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+    name: 'Family Overnight Escape',
+    type: 'OVERNIGHT',
+    pricingMode: 'FIXED',
+  },
+  stay: {
+    startDate: '2026-09-10',
+    endDate: '2026-09-13',
+    guestCount: 8,
+    numberOfNights: 3,
+  },
+  availability: {
+    available: true,
+    unavailableReasons: [],
+    dayTourCapacity: null,
+    accommodationCapacity: [],
+  },
+  pricing: {
+    basePricePerNight: '12500.00',
+    chargedEntranceGuestCount: 0,
+    packageSubtotal: '37500.00',
+    entranceSubtotal: '0.00',
+    totalAmount: '37500.00',
+  },
+  deposit: {
+    percentage: 50,
+    requiredAmount: '18750.00',
+    paymentWindowHours: 24,
+  },
+};
+
 export const PUBLIC_RESERVATION_EXAMPLE = {
   bookingReference: 'MUNI-A1B2C3D4E5F60708',
   status: 'PENDING',
@@ -35,6 +68,7 @@ export const PUBLIC_RESERVATION_EXAMPLE = {
     startDate: '2026-09-05',
     endDate: '2026-09-06',
     guestCount: 4,
+    numberOfNights: 0,
   },
   contact: {
     firstName: 'Maria',

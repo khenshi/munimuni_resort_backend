@@ -149,6 +149,17 @@ The settings form must load current values, show permission-allowed actions,
 submit only changed fields, map validation `errors[].path` to inputs, and replace
 local state with the successful backend response.
 
+## Overnight pricing and capacity
+
+- Treat an overnight package's `basePrice` as its price per night.
+- Restrict overnight `maxGuests` to 1–100 in the form; the backend enforces the
+  same limit.
+- Reservation responses expose `stay.numberOfNights`; their snapshotted
+  `pricing.packageSubtotal` already contains nightly rate × nights.
+- Do not multiply totals again in the admin frontend.
+- `POST /public/reservations/quote` is available for customer-side estimates.
+  It is public, non-binding, and does not create a hold.
+
 ## Connection checklist
 
 - Package form allows optional day-use accommodation requirements.
@@ -157,5 +168,6 @@ local state with the successful backend response.
 - Create forms use JSON creation followed by image uploads.
 - Image failures are retryable without creating duplicate records.
 - Settings screen uses backend values as authoritative.
+- Overnight forms label `basePrice` as “price per night” and cap guests at 100.
 - Update `ROUTE_INTEGRATION_STATUS.md` only after production frontend code calls
   each route and exposes a working user flow.

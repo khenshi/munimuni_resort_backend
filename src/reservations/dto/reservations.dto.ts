@@ -72,6 +72,7 @@ const publicReservationResponse = z.object({
     startDate: date,
     endDate: date,
     guestCount: z.number().int().positive(),
+    numberOfNights: z.number().int().nonnegative(),
   }),
   contact: z.object({
     firstName: z.string(),
@@ -110,6 +111,20 @@ export class CreatePublicReservationDto extends createZodDto(
       message: 'End date must be after start date',
     }),
 ) {}
+
+const quoteInput = z
+  .object({
+    packageId: id,
+    startDate: date,
+    endDate: date.optional(),
+    guestCount: z.number().int().min(1).max(1000),
+  })
+  .refine(({ startDate, endDate }) => !endDate || endDate > startDate, {
+    path: ['endDate'],
+    message: 'End date must be after start date',
+  });
+
+export class QuotePublicReservationDto extends createZodDto(quoteInput) {}
 
 export class LookupPublicReservationDto extends createZodDto(
   z.object({ bookingReference: bookingReferenceInput, email: emailInput }),
@@ -175,6 +190,56 @@ export class PackageAvailabilityResponseDto extends createZodDto(
         availableUnits: z.number().int().nonnegative(),
       }),
     ),
+  }),
+) {}
+
+export class PublicReservationQuoteResponseDto extends createZodDto(
+  z.object({
+    package: z.object({
+      id,
+      name: z.string(),
+      type: packageType,
+      pricingMode,
+    }),
+    stay: z.object({
+      startDate: date,
+      endDate: date,
+      guestCount: z.number().int().positive(),
+      numberOfNights: z.number().int().nonnegative(),
+    }),
+    availability: z.object({
+      available: z.boolean(),
+      unavailableReasons: z.array(availabilityReason),
+      dayTourCapacity: z
+        .object({
+          limit: z.number().int().positive(),
+          reserved: z.number().int().nonnegative(),
+          remaining: z.number().int().nonnegative(),
+        })
+        .nullable(),
+      accommodationCapacity: z.array(
+        z.object({
+          accommodationTypeId: id,
+          accommodationTypeName: z.string(),
+          requiredUnits: z.number().int().positive(),
+          activeUnits: z.number().int().nonnegative(),
+          reservedUnits: z.number().int().nonnegative(),
+          availableUnits: z.number().int().nonnegative(),
+        }),
+      ),
+    }),
+    pricing: z.object({
+      basePricePerNight: money.nullable(),
+      chargedEntranceGuestCount: z.number().int().nonnegative(),
+      packageSubtotal: money,
+      entranceSubtotal: money,
+      totalAmount: money,
+    }),
+    deposit: z.object({
+      percentage: z.number().int().min(1).max(100),
+      requiredAmount: money,
+      paymentWindowHours: z.number().int().positive(),
+    }),
   }),
 ) {}
 

@@ -11,6 +11,7 @@ assign physical accommodation units safely.
 | Method | Route                                 | Purpose                         |
 | ------ | ------------------------------------- | ------------------------------- |
 | `GET`  | `/public/packages/:slug/availability` | Check date and guest capacity   |
+| `POST` | `/public/reservations/quote`          | Preview availability and price  |
 | `POST` | `/public/reservations`                | Create a pending reservation    |
 | `POST` | `/public/reservations/lookup`         | Retrieve by reference and email |
 
@@ -21,6 +22,9 @@ stored with a unique constraint.
 
 Lookup uses `POST` so customer email addresses do not appear in URLs or routine
 access logs. Both normalized email and booking reference must match.
+
+Quotes are non-binding and create no reservation or inventory hold. Creation
+reruns availability and pricing transactionally and remains authoritative.
 
 ## Capacity and pricing
 
@@ -34,6 +38,8 @@ access logs. Both normalized email and booking reference must match.
   capacity and overlapping accommodation-unit capacity for their service day.
 - Overnight guests do not pay entrance fees and do not consume day-tour
   capacity.
+- Overnight `basePrice` is a nightly rate. `packageSubtotal` is that snapshot
+  multiplied by `numberOfNights`; checkout remains exclusive.
 - Accommodation-equipped day tours and overnight stays use snapshotted
   accommodation-type quantities and overlapping reservation dates.
 - Reservation dates use an inclusive `startDate` and exclusive `endDate`.

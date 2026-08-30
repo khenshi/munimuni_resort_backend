@@ -18,6 +18,7 @@ import { ReservationManagementService } from '../src/reservations/reservation-ma
 import {
   PACKAGE_AVAILABILITY_EXAMPLE,
   PUBLIC_RESERVATION_EXAMPLE,
+  PUBLIC_RESERVATION_QUOTE_EXAMPLE,
   STAFF_RESERVATION_EXAMPLE,
   STAFF_RESERVATION_LIST_EXAMPLE,
 } from '../src/reservations/reservations.examples';
@@ -28,6 +29,7 @@ describe('Reservation routes (e2e)', () => {
   let tokens: TokenService;
   const publicReservations = {
     checkPackageAvailability: jest.fn(),
+    quotePublic: jest.fn(),
     createPublic: jest.fn(),
     createStaff: jest.fn(),
     lookupPublic: jest.fn(),
@@ -60,6 +62,9 @@ describe('Reservation routes (e2e)', () => {
     jest.clearAllMocks();
     publicReservations.checkPackageAvailability.mockResolvedValue(
       PACKAGE_AVAILABILITY_EXAMPLE,
+    );
+    publicReservations.quotePublic.mockResolvedValue(
+      PUBLIC_RESERVATION_QUOTE_EXAMPLE,
     );
     publicReservations.createPublic.mockResolvedValue(
       PUBLIC_RESERVATION_EXAMPLE,
@@ -134,6 +139,26 @@ describe('Reservation routes (e2e)', () => {
     expect(publicReservations.lookupPublic).toHaveBeenCalledWith({
       bookingReference: 'MUNI-A1B2C3D4E5F60708',
       email: 'maria@example.com',
+    });
+  });
+
+  it('exposes a validated public reservation quote', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/public/reservations/quote')
+      .send({
+        packageId: PUBLIC_RESERVATION_QUOTE_EXAMPLE.package.id,
+        startDate: '2026-09-10',
+        endDate: '2026-09-13',
+        guestCount: 8,
+      })
+      .expect(200)
+      .expect(PUBLIC_RESERVATION_QUOTE_EXAMPLE);
+
+    expect(publicReservations.quotePublic).toHaveBeenCalledWith({
+      packageId: PUBLIC_RESERVATION_QUOTE_EXAMPLE.package.id,
+      startDate: '2026-09-10',
+      endDate: '2026-09-13',
+      guestCount: 8,
     });
   });
 

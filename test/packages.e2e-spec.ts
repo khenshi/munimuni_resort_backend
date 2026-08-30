@@ -157,6 +157,23 @@ describe('Staff package routes (e2e)', () => {
     expect(packages.create).not.toHaveBeenCalled();
   });
 
+  it('rejects an overnight package capacity above 100', async () => {
+    const token = await accessToken(tokens, ['packages:create']);
+    await request(app.getHttpServer())
+      .post('/api/v1/packages')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Oversized Overnight',
+        slug: 'oversized-overnight',
+        type: 'OVERNIGHT',
+        pricingMode: 'FIXED',
+        basePrice: '5000.00',
+        maxGuests: 101,
+      })
+      .expect(400);
+    expect(packages.create).not.toHaveBeenCalled();
+  });
+
   it('exposes active packages without authentication', async () => {
     await request(app.getHttpServer())
       .get('/api/v1/public/packages?type=OVERNIGHT&page=1&limit=20')

@@ -198,6 +198,44 @@ describe('ReservationsService availability', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  it('quotes an overnight package per night', async () => {
+    database.package.findFirst.mockResolvedValue({
+      id: '1dd95db8-50b9-439d-b42a-78d29ba7412b',
+      name: 'Family Overnight',
+      slug: 'family-overnight',
+      type: 'OVERNIGHT',
+      pricingMode: 'FIXED',
+      basePrice: new Prisma.Decimal('12500.00'),
+      weekdayPricePerGuest: null,
+      weekendPricePerGuest: null,
+      includedGuests: null,
+      maxGuests: 8,
+      inclusions: [],
+      requirements: [],
+    });
+
+    const result = await service.quotePublic({
+      packageId: '1dd95db8-50b9-439d-b42a-78d29ba7412b',
+      startDate: '2026-09-10',
+      endDate: '2026-09-13',
+      guestCount: 8,
+    });
+
+    expect(result.stay.numberOfNights).toBe(3);
+    expect(result.pricing).toEqual({
+      basePricePerNight: '12500.00',
+      chargedEntranceGuestCount: 0,
+      packageSubtotal: '37500.00',
+      entranceSubtotal: '0.00',
+      totalAmount: '37500.00',
+    });
+    expect(result.deposit).toEqual({
+      percentage: 50,
+      requiredAmount: '18750.00',
+      paymentWindowHours: 24,
+    });
+  });
+
   it('creates a weekend Basic Day Tour with a locked price snapshot', async () => {
     let createdData: Record<string, unknown> | undefined;
     database.package.findFirst.mockResolvedValue({
