@@ -193,7 +193,4 @@ Before marking the production rollout healthy:
 
 ## Related documentation
 
-- [Implementation plan](./plans/11-media-and-profile-images.md)
-- [Frontend integration guide](./frontend-integration-guide.md)
-- [Route reference](./routes.md)
-- [Deployment guide](./deployment.md)
+- [Implementation plan](../plans/11-media-and-profile-images.md)

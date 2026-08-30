@@ -3,7 +3,7 @@
 ## Status
 
 Completed on 2026-08-25. See the final milestone documentation at
-[`docs/10-reservations.md`](../10-reservations.md).
+[`docs/completed/10-reservations.md`](../completed/10-reservations.md).
 
 ## Goal
 

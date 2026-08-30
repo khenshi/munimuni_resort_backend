@@ -1,11 +1,12 @@
-# compiled output
-/dist
-/node_modules
-/build
-/src/generated/prisma
+# Dependencies and generated/build output
+/node_modules/
+/dist/
+/build/
+/src/generated/prisma/
+*.tsbuildinfo
 
 # Logs
-logs
+/logs/
 *.log
 npm-debug.log*
 pnpm-debug.log*
@@ -15,13 +16,15 @@ lerna-debug.log*
 
 # OS
 .DS_Store
+Thumbs.db
 
 # Tests
-/coverage
-/.nyc_output
+/coverage/
+/.nyc_output/
 
 # IDEs and editors
 /.idea
+.fleet/
 .project
 .classpath
 .c9/
@@ -36,16 +39,37 @@ lerna-debug.log*
 !.vscode/launch.json
 !.vscode/extensions.json
 
-# dotenv environment variable files
+# Local environment and secret files; only sanitized templates are tracked.
 .env
-.env.development.local
-.env.test.local
-.env.production.local
-.env.local
+.env.*
+!.env.example
+!.env.production.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+
+# Local databases and exports
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.dump
+*.sql.gz
 
 # temp directory
-.temp
-.tmp
+/.temp/
+/.tmp/
+/.cache/
+.eslintcache
+
+# Machine-specific AI/editor state. Repository instructions live in AGENTS.md.
+/.agents/
+/.codex/
+/.claude/
+/.cursor/
 
 # Runtime data
 pids
@@ -55,5 +79,3 @@ pids
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
-
-.AGENT.md

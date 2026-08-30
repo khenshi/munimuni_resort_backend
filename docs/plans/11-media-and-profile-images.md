@@ -3,7 +3,7 @@
 ## Status
 
 Completed on 2026-08-27. See the final milestone documentation at
-[`docs/11-media-and-profile-images.md`](../11-media-and-profile-images.md).
+[`docs/completed/11-media-and-profile-images.md`](../completed/11-media-and-profile-images.md).
 
 ## Goal
 

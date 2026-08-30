@@ -1,8 +1,14 @@
-# AGENT.md
+# Legacy Agent Entry Point
+
+The canonical coding-agent instructions are in [`AGENTS.md`](./AGENTS.md).
+Read that file and `docs/PROJECT_STATE.md` before making changes.
+
+<!--
+The former long-form instructions are intentionally retained below temporarily
+for compatibility with tools that still discover AGENT.md. AGENTS.md is
+authoritative if anything differs.
 
 # Resort Management System
-
-This repository is built with the assistance of AI. All AI agents working on this repository **must follow the instructions below**. This is backend will be used by 2 frontends apps
 
 ---
 
@@ -353,3 +359,4 @@ The project is intentionally being developed in stages.
 **Never treat the full Resort Management System as the current implementation scope.**
 
 Work only on the module or milestone explicitly assigned by the user, complete it cleanly, document it, and then wait for the next assigned task.
+-->

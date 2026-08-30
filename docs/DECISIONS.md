@@ -1,0 +1,16 @@
+# Important Decisions
+
+| Decision | Reason | Consequence / trade-off |
+| --- | --- | --- |
+| Feature-based NestJS modules with thin controllers and service-owned rules | Keeps business areas readable and independently extensible | Cross-feature workflows require explicit service/module coordination |
+| Zod DTOs are the runtime, TypeScript, and Swagger contract source | Prevents validation/documentation drift | Do not introduce decorator-based validation libraries |
+| Neon PostgreSQL through Prisma; pooled runtime URL and direct migration URL | Fits serverless deployment while keeping reliable schema operations | Deployment must configure two URLs when it runs migrations |
+| Short access JWT plus rotating, hashed, database-backed refresh sessions | Keeps API authorization stateless while supporting logout, device revocation, and expiry | Refresh requests require cookies, trusted origins, and session storage |
+| Database-backed roles and permission catalog | Staff access can evolve without code-defined role checks | Permission keys remain code/seed-defined; Superadmin is protected |
+| Customers book without accounts; later access uses reference plus email | Reduces booking friction | Public lookup/update routes require throttling and minimal responses |
+| Reservation catalog prices, requirements, and deposit policy are snapshotted | Historical totals remain stable when catalog/settings change | Existing reservations are not automatically repriced |
+| Quotes are non-binding; creation rechecks under transaction locks | Allows live estimates without temporary inventory complexity | A quote can become unavailable before submission |
+| PostgreSQL constraints plus advisory locks protect capacity and assignments | Database remains the final concurrency authority | Neon adapter lock queries must return a serializable value (`::text AS lock`) |
+| Cloudinary stores image bytes; relational owner tables store metadata | Efficient delivery without database blobs and with real ownership constraints | Provider credentials and cleanup failures require careful handling |
+| Equipment supports `QUANTITY` and `INDIVIDUAL` tracking | Bulk items and uniquely identifiable assets need different stock behavior | Individual assets are managed separately and inherit type-level images |
+| Operational settings live in a singleton database record | Authorized staff can change capacity/deposit policy without deployment | Reservation policy values are copied at creation, not retroactively applied |
