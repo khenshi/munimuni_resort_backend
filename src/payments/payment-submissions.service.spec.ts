@@ -48,6 +48,7 @@ describe('PaymentSubmissionsService', () => {
   const file = { buffer: Buffer.from('proof') } as Express.Multer.File;
 
   beforeEach(() => {
+    jest.useFakeTimers({ now: new Date('2026-08-28T12:00:00.000Z') });
     jest.clearAllMocks();
     database.$transaction.mockImplementation(
       (operation: (transaction: typeof database) => unknown) =>
@@ -81,6 +82,8 @@ describe('PaymentSubmissionsService', () => {
       'https://signed.example/proof',
     );
   });
+
+  afterEach(() => jest.useRealTimers());
 
   it('stores an authenticated proof separately from verified payments', async () => {
     const result = await service.submit(

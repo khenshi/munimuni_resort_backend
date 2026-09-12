@@ -83,6 +83,7 @@ describe('ReservationManagementService', () => {
   );
 
   beforeEach(() => {
+    jest.useFakeTimers({ now: new Date('2026-08-28T12:00:00.000Z') });
     jest.clearAllMocks();
     confirmation.evaluate.mockResolvedValue({ state: 'CONFIRMED' });
     database.$transaction.mockImplementation((operation: unknown) => {
@@ -94,6 +95,8 @@ describe('ReservationManagementService', () => {
       return Promise.all(operation as Promise<unknown>[]);
     });
   });
+
+  afterEach(() => jest.useRealTimers());
 
   it('lists reservations with filters and pagination', async () => {
     database.reservation.findMany.mockResolvedValue([

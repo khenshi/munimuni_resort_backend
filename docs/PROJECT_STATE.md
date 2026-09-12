@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-08-31
+Last updated: 2026-09-12
 
 ## Implemented
 
@@ -19,15 +19,29 @@ Completed milestone details are under [`completed/`](./completed/).
 
 ## Current work
 
-Frontend integration stabilization before the next backend milestone. The admin
-frontend's individual-equipment validator currently expects inherited images at
-`equipmentType.images`; the backend contract returns them at asset-level
-`images`. The frontend validator/type must be corrected.
+Customer/admin frontend integration is complete according to the project owner.
+Milestone 15 scope is being defined in
+[`plans/15-check-in-active-stay-and-check-out.md`](./plans/15-check-in-active-stay-and-check-out.md).
+The owner requires complete guest lists for all check-ins and throughout active
+stays, prohibits room changes during stays, and requests admin-configurable
+overnight/day-tour arrival and departure times.
+
+First implement [payment-first reservations and proof-review holds](./plans/15a-full-payment-and-minute-booking-holds.md):
+checkout and proof are submitted together; no record or inventory hold exists
+before submission. Accepted proof acquires a review hold after price/availability
+checks; full verified payment creates a confirmed booking. No pre-submission
+minute countdown is assumed. Review-hold schema, reconciliation, and legacy
+contract rollout remain to finalize.
+
+Prerequisite Part 1 is ready for owner review: additive payment-review request
+persistence/migration and combined checkout/payment text validation are implemented.
+Lint, 38 unit suites (197 tests), build, and Prisma validation pass. Migration
+is not applied; existing booking routes still use the legacy flow. No commit
+has been made. Submission/holds, staff review/conversion, and legacy transition
+are the subsequent review parts.
 
 ## Known issues and attention
 
-- The `docs/completed/` reorganization is present in the working tree but must
-  be staged as renames/additions before pushing.
 - The demo seed uses a public, fixed development password. It must never be run
   against production or treated as a real credential.
 - Payment gateway processing, notifications, offline synchronization, and
@@ -35,7 +49,8 @@ frontend's individual-equipment validator currently expects inherited images at
 
 ## Next planned work
 
-1. Finish customer/admin frontend contract integration and update its route
-   status document.
-2. Plan and implement Milestone 15: check-in, active-stay, and check-out flow.
-3. Follow with reservation-linked/walk-in equipment rental operations.
+1. Review prerequisite Part 1, then commit only after owner approval.
+2. Implement combined submission/holds, staff conversion, and legacy transition
+   in separate review parts.
+3. Finalize configurable arrival/departure times and implement stay operations.
+4. Follow with reservation-linked/walk-in equipment rental operations.

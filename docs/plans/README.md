@@ -15,7 +15,14 @@ implemented yet. These documents may change as resort workflows become clearer.
 
 ## Current sequence
 
-The next milestone has not been approved yet.
+[Milestone 15: Check-in, Active Stay, and Check-out](./15-check-in-active-stay-and-check-out.md)
+is in scope definition. Frontend integration is complete. First implement the
+[payment-first reservation prerequisite](./15a-full-payment-and-minute-booking-holds.md);
+checkout and proof arrive together, then accepted proof holds inventory during
+review. No separate unpaid checkout record or minute countdown is planned.
+Review-hold design, reconciliation, and legacy rollout remain to finalize.
+Prerequisite Part 1 persistence/input contracts are ready for owner review;
+runtime submission and review routes are not yet implemented.
 
 ## Completed plan records
 
