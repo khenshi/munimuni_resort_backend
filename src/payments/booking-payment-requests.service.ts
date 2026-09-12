@@ -25,7 +25,7 @@ import {
   SubmitBookingPaymentRequestDto,
 } from './dto/booking-payment-requests.dto';
 
-const requestSelect = {
+export const bookingPaymentRequestSelect = {
   reference: true,
   status: true,
   conflict: true,
@@ -43,7 +43,7 @@ const requestSelect = {
   reservation: { select: { bookingReference: true } },
 } satisfies Prisma.BookingPaymentRequestSelect;
 export type RequestRecord = Prisma.BookingPaymentRequestGetPayload<{
-  select: typeof requestSelect;
+  select: typeof bookingPaymentRequestSelect;
 }>;
 
 @Injectable()
@@ -68,10 +68,10 @@ export class BookingPaymentRequestsService {
     const fingerprint = this.fingerprint(dto, file.buffer);
     const existing = await this.prisma.bookingPaymentRequest.findUnique({
       where: { idempotencyKey: dto.idempotencyKey },
-      select: requestSelect,
+      select: bookingPaymentRequestSelect,
     });
     if (existing)
-      return this.toResponse(this.resolveExisting(existing, fingerprint));
+      return this.toPublicResponse(this.resolveExisting(existing, fingerprint));
 
     // Upload/validation happens before transaction locks, never as evidence of
     // verified money. The private asset is cleaned up if persistence fails.
@@ -88,7 +88,7 @@ export class BookingPaymentRequestsService {
           const concurrent = await transaction.bookingPaymentRequest.findUnique(
             {
               where: { idempotencyKey: dto.idempotencyKey },
-              select: requestSelect,
+              select: bookingPaymentRequestSelect,
             },
           );
           if (concurrent)
@@ -164,7 +164,7 @@ export class BookingPaymentRequestsService {
                     }
                   : undefined,
             },
-            select: requestSelect,
+            select: bookingPaymentRequestSelect,
           });
           await this.audit.record(
             {
@@ -195,16 +195,18 @@ export class BookingPaymentRequestsService {
       ) {
         const winner = await this.prisma.bookingPaymentRequest.findUnique({
           where: { idempotencyKey: dto.idempotencyKey },
-          select: requestSelect,
+          select: bookingPaymentRequestSelect,
         });
         if (winner)
-          return this.toResponse(this.resolveExisting(winner, fingerprint));
+          return this.toPublicResponse(
+            this.resolveExisting(winner, fingerprint),
+          );
       }
       throw error;
     }
     if (result.reused) await this.cleanup(uploaded.publicId, id);
     // Signing failure must not delete proof that has already been committed.
-    return this.toResponse(result.record);
+    return this.toPublicResponse(result.record);
   }
 
   async lookup(
@@ -212,10 +214,10 @@ export class BookingPaymentRequestsService {
   ): Promise<BookingPaymentRequestResponseDto> {
     const record = await this.prisma.bookingPaymentRequest.findFirst({
       where: { reference: dto.reference, contactEmail: dto.email },
-      select: requestSelect,
+      select: bookingPaymentRequestSelect,
     });
     if (!record) throw new NotFoundException('Payment request not found');
-    return this.toResponse(record);
+    return this.toPublicResponse(record);
   }
 
   private async selectUnits(
@@ -305,7 +307,7 @@ export class BookingPaymentRequestsService {
       .digest('hex');
   }
 
-  private toResponse(record: RequestRecord): BookingPaymentRequestResponseDto {
+  toPublicResponse(record: RequestRecord): BookingPaymentRequestResponseDto {
     const snapshot = bookingPaymentSnapshotSchema.parse(record.bookingSnapshot);
     const booking = {
       package: snapshot.package,

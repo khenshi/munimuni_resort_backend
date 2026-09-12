@@ -57,6 +57,8 @@ export const AUDIT_ACTIONS = [
   'payment_submission.approved',
   'payment_submission.rejected',
   'booking_payment_request.submitted',
+  'booking_payment_request.approved',
+  'booking_payment_request.rejected',
 ] as const;
 
 export const AUDIT_TARGET_TYPES = [

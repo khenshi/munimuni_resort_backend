@@ -301,7 +301,8 @@ export class PaymentSubmissionReviewService {
         totalAmount: record.reservation.totalAmount.toFixed(2),
         requiredDepositAmount:
           record.reservation.requiredDepositAmount.toFixed(2),
-        paymentDeadline: record.reservation.paymentDeadline.toISOString(),
+        paymentDeadline:
+          record.reservation.paymentDeadline?.toISOString() ?? null,
       },
       reviewedBy: record.reviewedBy,
       paymentId: record.paymentId,

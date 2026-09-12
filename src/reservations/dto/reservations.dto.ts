@@ -43,7 +43,7 @@ const occupantRegistrationSummary = z.object({
 const depositSummary = z.object({
   percentage: z.number().int().min(1).max(100),
   requiredAmount: money,
-  paymentDeadline: z.iso.datetime(),
+  paymentDeadline: z.iso.datetime().nullable(),
   satisfied: z.boolean(),
 });
 

@@ -397,7 +397,7 @@ model Reservation {
   totalAmount               Decimal                               @map("total_amount") @db.Decimal(12, 2)
   depositPercentage         Int                                   @map("deposit_percentage") @db.SmallInt
   requiredDepositAmount     Decimal                               @map("required_deposit_amount") @db.Decimal(12, 2)
-  paymentDeadline           DateTime                              @map("payment_deadline") @db.Timestamptz(3)
+  paymentDeadline           DateTime?                             @map("payment_deadline") @db.Timestamptz(3)
   confirmedAt               DateTime?                             @map("confirmed_at") @db.Timestamptz(3)
   expiredAt                 DateTime?                             @map("expired_at") @db.Timestamptz(3)
   status                    ReservationStatus                     @default(PENDING)
@@ -418,8 +418,8 @@ model Reservation {
   @@map("reservations")
 }
 
-// Created only with a combined checkout/proof submission. Inventory holds are
-// implemented separately; this record is never an unpaid reservation.
+// Created only with a combined checkout/proof submission. Holds and conversion
+// never turn this review record into an unpaid reservation.
 model BookingPaymentRequest {
   id                     String                         @id @default(uuid()) @db.Uuid
   reference              String                         @unique @db.VarChar(32)
@@ -452,10 +452,13 @@ model BookingPaymentRequest {
   rejectionReason        String?                        @map("rejection_reason") @db.VarChar(500)
   reservationId          String?                        @unique @map("reservation_id") @db.Uuid
   reservation            Reservation?                   @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  paymentId              String?                        @unique @map("payment_id") @db.Uuid
+  payment                Payment?                       @relation(fields: [paymentId, reservationId], references: [id, reservationId], onDelete: Restrict, onUpdate: Cascade)
   unitHolds              ReservationUnitAssignment[]
   idempotencyKey         String                         @unique @map("idempotency_key") @db.Uuid
   idempotencyFingerprint String                         @map("idempotency_fingerprint") @db.VarChar(64)
 
+  @@unique([paymentId, reservationId])
   @@index([status, submittedAt])
   @@index([contactEmail, submittedAt])
   @@index([reviewedByUserId, reviewedAt])
@@ -463,27 +466,29 @@ model BookingPaymentRequest {
 }
 
 model Payment {
-  id                     String             @id @default(uuid()) @db.Uuid
-  reference              String             @unique @db.VarChar(32)
-  reservationId          String             @map("reservation_id") @db.Uuid
-  reservation            Reservation        @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  amount                 Decimal            @db.Decimal(12, 2)
+  id                     String                 @id @default(uuid()) @db.Uuid
+  reference              String                 @unique @db.VarChar(32)
+  reservationId          String                 @map("reservation_id") @db.Uuid
+  reservation            Reservation            @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  amount                 Decimal                @db.Decimal(12, 2)
   method                 PaymentMethod
-  externalReference      String?            @map("external_reference") @db.VarChar(150)
-  note                   String?            @db.VarChar(500)
-  receivedAt             DateTime           @map("received_at") @db.Timestamptz(3)
-  recordedByUserId       String             @map("recorded_by_user_id") @db.Uuid
-  recordedBy             User               @relation("PaymentRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  voidedAt               DateTime?          @map("voided_at") @db.Timestamptz(3)
-  voidedByUserId         String?            @map("voided_by_user_id") @db.Uuid
-  voidedBy               User?              @relation("PaymentVoider", fields: [voidedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  voidReason             String?            @map("void_reason") @db.VarChar(500)
-  idempotencyKey         String?            @unique @map("idempotency_key") @db.Uuid
-  idempotencyFingerprint String?            @map("idempotency_fingerprint") @db.VarChar(64)
+  externalReference      String?                @map("external_reference") @db.VarChar(150)
+  note                   String?                @db.VarChar(500)
+  receivedAt             DateTime               @map("received_at") @db.Timestamptz(3)
+  recordedByUserId       String                 @map("recorded_by_user_id") @db.Uuid
+  recordedBy             User                   @relation("PaymentRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  voidedAt               DateTime?              @map("voided_at") @db.Timestamptz(3)
+  voidedByUserId         String?                @map("voided_by_user_id") @db.Uuid
+  voidedBy               User?                  @relation("PaymentVoider", fields: [voidedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  voidReason             String?                @map("void_reason") @db.VarChar(500)
+  idempotencyKey         String?                @unique @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint String?                @map("idempotency_fingerprint") @db.VarChar(64)
   refunds                PaymentRefund[]
   submission             PaymentSubmission?
-  createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  bookingPaymentRequest  BookingPaymentRequest?
+  createdAt              DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  @@unique([id, reservationId])
   @@index([reservationId, receivedAt])
   @@index([recordedByUserId, createdAt])
   @@index([voidedByUserId])

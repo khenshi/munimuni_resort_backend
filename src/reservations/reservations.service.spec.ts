@@ -1,4 +1,6 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BOOKING_PAYMENT_REQUEST_EXAMPLE } from '../payments/booking-payment-requests.examples';
+import type { BookingPaymentSnapshot } from './booking-payment-snapshot';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -17,7 +19,11 @@ describe('ReservationsService availability', () => {
     },
     reservationAccommodationRequirement: { groupBy: jest.fn() },
     bookingPaymentRequest: { aggregate: jest.fn() },
-    reservationUnitAssignment: { findMany: jest.fn() },
+    reservationUnitAssignment: {
+      findMany: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
   };
@@ -52,6 +58,191 @@ describe('ReservationsService availability', () => {
     guestProfiles.findOrCreateForBooking.mockResolvedValue({
       id: '8fec9ab6-14e6-4b1a-8192-bd797693369e',
     });
+  });
+
+  const actor = {
+    sub: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+    sid: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+    type: 'access' as const,
+    role: 'ADMIN',
+    permissions: ['payments:review'],
+    mustChangePassword: false,
+  };
+  const requestId = 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80';
+  const typeId = 'ce56cc18-9272-490c-900a-c459db55fef5';
+  const requirementId = '8fec9ab6-14e6-4b1a-8192-bd797693369e';
+  const paidSnapshot: BookingPaymentSnapshot = {
+    version: 1,
+    ...BOOKING_PAYMENT_REQUEST_EXAMPLE.booking,
+    policy: { fullPaymentRequired: true, dayTourDailyCapacity: 100 },
+  };
+  const roomSnapshot: BookingPaymentSnapshot = {
+    ...paidSnapshot,
+    package: {
+      ...paidSnapshot.package,
+      name: 'Saved Room Package',
+      type: 'OVERNIGHT',
+      pricingMode: 'FIXED',
+      basePrice: '1200.00',
+      entrancePricePerGuest: null,
+      inclusions: [{ text: 'Saved inclusion', position: 0 }],
+      accommodationRequirements: [
+        {
+          accommodationTypeId: typeId,
+          accommodationTypeName: 'Saved Room',
+          maxGuestsPerUnit: 2,
+          quantity: 1,
+        },
+      ],
+    },
+    stay: { ...paidSnapshot.stay, numberOfNights: 1 },
+    pricing: {
+      chargedEntranceGuestCount: 0,
+      packageSubtotal: '1200.00',
+      entranceSubtotal: '0.00',
+      totalAmount: '1200.00',
+    },
+  };
+  const hold = {
+    id: '7df3616b-17ce-453b-8754-405011f62f5e',
+    accommodationUnitId: 'f20da8e0-24b0-4379-a13f-fdb3ac7fe607',
+    startDate: new Date('2026-10-01T00:00:00.000Z'),
+    endDate: new Date('2026-10-02T00:00:00.000Z'),
+    blocksAvailability: true,
+    accommodationUnit: { accommodationTypeId: typeId, status: 'ACTIVE' },
+  };
+
+  it('creates a fully paid day-tour booking with no fabricated payment deadline', async () => {
+    database.reservation.create.mockResolvedValue({
+      id: 'reservation-id',
+      bookingReference: 'MUNI-A1B2C3D4E5F60708',
+      accommodationRequirements: [],
+    });
+    await service.createFromReviewedPayment(
+      database as unknown as Prisma.TransactionClient,
+      requestId,
+      paidSnapshot,
+      actor,
+      {},
+    );
+    expect(database.reservation.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: 'CONFIRMED',
+          depositPercentage: 100,
+          requiredDepositAmount: '1200.00',
+          totalAmount: '1200.00',
+          paymentDeadline: null,
+        }) as unknown,
+      }),
+    );
+    expect(database.reservationUnitAssignment.update).not.toHaveBeenCalled();
+  });
+
+  it('transfers review-held rooms in place and preserves saved prices and inclusions', async () => {
+    database.reservationUnitAssignment.findMany.mockResolvedValue([hold]);
+    database.reservation.create.mockResolvedValue({
+      id: 'reservation-id',
+      bookingReference: 'MUNI-A1B2C3D4E5F60708',
+      accommodationRequirements: [
+        { id: requirementId, accommodationTypeId: typeId },
+      ],
+    });
+    await service.createFromReviewedPayment(
+      database as unknown as Prisma.TransactionClient,
+      requestId,
+      roomSnapshot,
+      actor,
+      {},
+    );
+    expect(database.reservation.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          packageName: 'Saved Room Package',
+          packageBasePrice: '1200.00',
+          totalAmount: '1200.00',
+          inclusions: { create: roomSnapshot.package.inclusions },
+          accommodationRequirements: {
+            create: roomSnapshot.package.accommodationRequirements,
+          },
+        }) as unknown,
+      }),
+    );
+    expect(database.reservationUnitAssignment.update).toHaveBeenCalledWith({
+      where: { id: hold.id },
+      data: {
+        bookingPaymentRequestId: null,
+        reservationRequirementId: requirementId,
+      },
+    });
+    expect(
+      database.reservationUnitAssignment.updateMany,
+    ).not.toHaveBeenCalled();
+    expect(database.package.findFirst).not.toHaveBeenCalled();
+    expect(settings.get).not.toHaveBeenCalled();
+    expect(guestProfiles.findOrCreateForBooking).toHaveBeenCalledWith(
+      database,
+      roomSnapshot.contact,
+      {},
+    );
+    expect(database.$queryRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    'missing',
+    'inactive',
+    'wrong dates',
+    'wrong type',
+    'unblocked',
+    'extra',
+  ])('rejects %s holds before guest/booking creation', async (condition) => {
+    const changed = { ...hold };
+    if (condition === 'inactive')
+      changed.accommodationUnit = {
+        ...hold.accommodationUnit,
+        status: 'MAINTENANCE',
+      };
+    if (condition === 'wrong dates')
+      changed.endDate = new Date('2026-10-03T00:00:00.000Z');
+    if (condition === 'wrong type')
+      changed.accommodationUnit = {
+        ...hold.accommodationUnit,
+        accommodationTypeId: 'another-type',
+      };
+    if (condition === 'unblocked') changed.blocksAvailability = false;
+    database.reservationUnitAssignment.findMany.mockResolvedValue(
+      condition === 'missing'
+        ? []
+        : condition === 'extra'
+          ? [hold, changed]
+          : [changed],
+    );
+    await expect(
+      service.createFromReviewedPayment(
+        database as unknown as Prisma.TransactionClient,
+        requestId,
+        roomSnapshot,
+        actor,
+        {},
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(database.reservation.create).not.toHaveBeenCalled();
+    expect(guestProfiles.findOrCreateForBooking).not.toHaveBeenCalled();
+    expect(database.reservationUnitAssignment.update).not.toHaveBeenCalled();
+  });
+
+  it('releases only the rejected request’s blocking rows while retaining assignment history', async () => {
+    database.reservationUnitAssignment.findMany.mockResolvedValue([hold]);
+    await service.releasePaymentRequestHolds(
+      database as unknown as Prisma.TransactionClient,
+      requestId,
+      roomSnapshot,
+    );
+    expect(database.reservationUnitAssignment.updateMany).toHaveBeenCalledWith({
+      where: { bookingPaymentRequestId: requestId, blocksAvailability: true },
+      data: { blocksAvailability: false },
+    });
+    expect(database.reservation.create).not.toHaveBeenCalled();
   });
 
   it('counts every blocking day-tour guest against the shared limit', async () => {

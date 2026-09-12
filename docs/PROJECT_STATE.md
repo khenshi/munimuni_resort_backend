@@ -33,17 +33,17 @@ checks; full verified payment creates a confirmed booking. No pre-submission
 minute countdown is assumed. Review-hold schema, reconciliation, and legacy
 contract rollout remain to finalize.
 
-Prerequisite Part 1 is approved and committed as `86f7491`. Part 2 combined
-checkout/proof submission and lookup, versioned snapshots, review-held capacity/
-units, and idempotent private-proof handling are implemented for owner review.
-Price/amount/inventory conflicts retain a reconciliation request without a hold.
-Migrations are not applied. Staff review/conversion is Part 3; existing booking
-routes and deposit settings still use the legacy flow until Part 4. Part 2 has
-not been committed.
+Prerequisite Parts 1 and 2 are approved and committed as `86f7491` and `6acd4b8`.
+Part 3 staff queue/detail, approval into one fully paid confirmed reservation,
+hold transfer, and rejection/release are implemented for owner review. Review
+uses existing `payments:review` authority. Paid-at-creation bookings have nullable
+payment deadlines; legacy pending deadlines remain intact. Part 3 is uncommitted.
 
-Part 2 verification passes: lint, formatting, build, Prisma validation, 39 unit
-suites (215 tests), and 20 E2E suites (85 tests). Tests use mocked persistence;
-live migration/constraint verification remains before database rollout.
+Part 3 verification passes: lint, formatting, build, Prisma validation, 40 unit
+suites (243 tests), and 21 E2E suites (91 tests). Migrations are not applied;
+tests use mocked persistence, and live constraint/concurrency verification remains
+before database rollout. Existing booking routes/deposit settings still use the
+legacy flow until Part 4. Reconciliation requests cannot directly be approved.
 
 ## Known issues and attention
 
@@ -54,8 +54,7 @@ live migration/constraint verification remains before database rollout.
 
 ## Next planned work
 
-1. Review prerequisite Part 2, then commit only after owner approval.
-2. Implement staff conversion/rejection and legacy transition in separate review
-   parts.
+1. Review prerequisite Part 3, then commit only after owner approval.
+2. Finalize and implement the legacy creation/settings transition as Part 4.
 3. Finalize configurable arrival/departure times and implement stay operations.
 4. Follow with reservation-linked/walk-in equipment rental operations.

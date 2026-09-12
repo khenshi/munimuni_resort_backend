@@ -76,3 +76,60 @@ export class BookingPaymentRequestResponseDto extends createZodDto(
     proof: z.object({ url: z.url(), expiresAt: z.iso.datetime() }),
   }),
 ) {}
+
+export class BookingPaymentRequestIdParamsDto extends createZodDto(
+  z.object({ id: z.uuid() }),
+) {}
+
+export class ListBookingPaymentRequestsQueryDto extends createZodDto(
+  z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    status: z
+      .enum([
+        'PENDING_REVIEW',
+        'REQUIRES_RECONCILIATION',
+        'APPROVED',
+        'REJECTED',
+      ])
+      .default('PENDING_REVIEW'),
+  }),
+) {}
+
+export class RejectBookingPaymentRequestDto extends createZodDto(
+  z.object({ reason: z.string().trim().min(1).max(500) }).strict(),
+) {}
+
+const staffRequest = BookingPaymentRequestResponseDto.schema.extend({
+  id: z.uuid(),
+  externalReference: z.string().nullable(),
+  reservationId: z.uuid().nullable(),
+  paymentId: z.uuid().nullable(),
+  reviewedBy: z
+    .object({
+      id: z.uuid(),
+      firstName: z.string(),
+      lastName: z.string(),
+      email: z.email(),
+    })
+    .nullable(),
+  heldUnits: z.array(
+    z.object({ id: z.uuid(), code: z.string(), accommodationTypeId: z.uuid() }),
+  ),
+});
+
+export class StaffBookingPaymentRequestResponseDto extends createZodDto(
+  staffRequest,
+) {}
+
+export class StaffBookingPaymentRequestListResponseDto extends createZodDto(
+  z.object({
+    data: z.array(staffRequest),
+    pagination: z.object({
+      page: z.number().int().positive(),
+      limit: z.number().int().positive(),
+      total: z.number().int().nonnegative(),
+      totalPages: z.number().int().nonnegative(),
+    }),
+  }),
+) {}

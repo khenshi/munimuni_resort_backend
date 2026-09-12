@@ -60,6 +60,7 @@ export class ReservationExpirationService {
       if (
         !reservation ||
         reservation.status !== ReservationStatus.PENDING ||
+        !reservation.paymentDeadline ||
         reservation.paymentDeadline > new Date() ||
         reservation.paymentSubmissions.length > 0 ||
         calculatePaymentSummary(reservation).netPaidAmount.greaterThanOrEqualTo(

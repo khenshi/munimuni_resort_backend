@@ -44,7 +44,7 @@ const reviewSubmission = submission.extend({
     contactEmail: z.email(),
     totalAmount: money,
     requiredDepositAmount: money,
-    paymentDeadline: z.iso.datetime(),
+    paymentDeadline: z.iso.datetime().nullable(),
   }),
   reviewedBy: staffSummary.nullable(),
   paymentId: z.uuid().nullable(),

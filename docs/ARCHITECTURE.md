@@ -29,8 +29,9 @@ CORS, and structured logging form the HTTP boundary.
 - `guests`: reusable guest profiles and reservation-specific occupants.
 - `payments`: append-style payment/refund ledger, balances, proof submissions,
   legacy proof review/deposit-driven confirmation, plus combined checkout/proof
-  requests and provisional review holds. New-request approval/conversion is
-  pending the next implementation part.
+  requests, provisional review holds, and staff approval/rejection. Approval
+  creates a fully paid confirmed reservation; legacy creation/settings cutover
+  is pending the next implementation part.
 - `health`, `config`, `prisma`, `common`: operational infrastructure.
 
 ## Data flow and relationships
@@ -47,6 +48,12 @@ CORS, and structured logging form the HTTP boundary.
   Review-held units use `ReservationUnitAssignment` with a payment-request owner;
   the same exclusion constraint protects both review holds and booked units.
   Price/amount/inventory conflicts retain proof for reconciliation without a hold.
+- Staff review uses `payments:review`. Approval preserves the request snapshot,
+  creates the reservation and verified payment, and changes held-unit ownership
+  in one transaction. Rejection releases blocking and retains proof/history.
+  Paid-at-creation reservations have no payment deadline; legacy pending bookings
+  retain their original deadlines. A composite foreign key links the approved
+  request's payment to the same reservation.
 - Equipment supports quantity-tracked stock or individually tracked assets;
   individual assets inherit their type gallery in API responses.
 - Money is persisted as PostgreSQL decimal and serialized as decimal strings.

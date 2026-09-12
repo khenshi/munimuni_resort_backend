@@ -96,6 +96,30 @@ describe('ReservationManagementService', () => {
     });
   });
 
+  it('serializes paid-at-creation bookings without a payment deadline', async () => {
+    database.reservation.findUnique.mockResolvedValue({
+      ...reservationRecord('CONFIRMED'),
+      paymentDeadline: null,
+      depositPercentage: 100,
+      requiredDepositAmount: new Prisma.Decimal('1200.00'),
+      payments: [
+        { amount: new Prisma.Decimal('1200.00'), voidedAt: null, refunds: [] },
+      ],
+    });
+    expect(
+      await service.findOne('ae453ebd-aec4-46bb-8329-b8d1b8b7fa80'),
+    ).toMatchObject({
+      status: 'CONFIRMED',
+      deposit: {
+        percentage: 100,
+        requiredAmount: '1200.00',
+        paymentDeadline: null,
+        satisfied: true,
+      },
+      paymentSummary: { balanceDue: '0.00', state: 'PAID' },
+    });
+  });
+
   afterEach(() => jest.useRealTimers());
 
   it('lists reservations with filters and pagination', async () => {

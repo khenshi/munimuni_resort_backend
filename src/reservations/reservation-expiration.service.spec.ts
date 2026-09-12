@@ -57,6 +57,10 @@ describe('ReservationExpirationService', () => {
 
   it.each([
     {
+      name: 'a paid-at-creation booking with no deadline',
+      overrides: { status: 'CONFIRMED', paymentDeadline: null },
+    },
+    {
       name: 'a proof awaiting review',
       overrides: { paymentSubmissions: [{ id: 'proof-id' }] },
     },

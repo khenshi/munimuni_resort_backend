@@ -223,6 +223,187 @@ export class ReservationsService {
     };
   }
 
+  async createFromReviewedPayment(
+    transaction: Prisma.TransactionClient,
+    requestId: string,
+    snapshot: BookingPaymentSnapshot,
+    actor: AccessTokenPayload,
+    context: SessionContext,
+  ): Promise<{ id: string; bookingReference: string }> {
+    const holds = await this.lockPaymentRequestHolds(
+      transaction,
+      requestId,
+      snapshot,
+    );
+    const requirements = snapshot.package.accommodationRequirements;
+    const expectedUnits = requirements.reduce(
+      (total, item) => total + item.quantity,
+      0,
+    );
+    if (
+      holds.length !== expectedUnits ||
+      holds.some(
+        (hold) =>
+          !hold.blocksAvailability ||
+          this.toDateString(hold.startDate) !== snapshot.stay.startDate ||
+          this.toDateString(hold.endDate) !== snapshot.stay.endDate ||
+          hold.accommodationUnit.status !== AccommodationUnitStatus.ACTIVE ||
+          !requirements.some(
+            (item) =>
+              item.accommodationTypeId ===
+              hold.accommodationUnit.accommodationTypeId,
+          ),
+      ) ||
+      requirements.some(
+        (item) =>
+          holds.filter(
+            (hold) =>
+              hold.accommodationUnit.accommodationTypeId ===
+              item.accommodationTypeId,
+          ).length !== item.quantity,
+      )
+    ) {
+      throw new ConflictException(
+        'The payment request no longer has valid held accommodation units',
+      );
+    }
+    const profile = await this.guestProfiles.findOrCreateForBooking(
+      transaction,
+      snapshot.contact,
+      context,
+    );
+    const record = await transaction.reservation.create({
+      data: {
+        bookingReference: this.generateBookingReference(),
+        guestProfileId: profile.id,
+        status: ReservationStatus.CONFIRMED,
+        confirmedAt: new Date(),
+        packageId: snapshot.package.id,
+        packageName: snapshot.package.name,
+        packageType: snapshot.package.type,
+        pricingMode: snapshot.package.pricingMode,
+        startDate: this.toDatabaseDate(snapshot.stay.startDate),
+        endDate: this.toDatabaseDate(snapshot.stay.endDate),
+        guestCount: snapshot.stay.guestCount,
+        contactFirstName: snapshot.contact.firstName,
+        contactLastName: snapshot.contact.lastName,
+        contactEmail: snapshot.contact.email,
+        contactPhone: snapshot.contact.phone,
+        specialRequests: snapshot.specialRequests,
+        packageBasePrice: snapshot.package.basePrice,
+        entrancePricePerGuest: snapshot.package.entrancePricePerGuest,
+        includedGuests: snapshot.package.includedGuests,
+        chargedEntranceGuestCount: snapshot.pricing.chargedEntranceGuestCount,
+        packageSubtotal: snapshot.pricing.packageSubtotal,
+        entranceSubtotal: snapshot.pricing.entranceSubtotal,
+        totalAmount: snapshot.pricing.totalAmount,
+        depositPercentage: 100,
+        requiredDepositAmount: snapshot.pricing.totalAmount,
+        paymentDeadline: null,
+        inclusions: { create: snapshot.package.inclusions },
+        accommodationRequirements: { create: requirements },
+      },
+      select: {
+        id: true,
+        bookingReference: true,
+        accommodationRequirements: {
+          select: { id: true, accommodationTypeId: true },
+        },
+      },
+    });
+    for (const hold of holds) {
+      const requirement = record.accommodationRequirements.find(
+        (item) =>
+          item.accommodationTypeId ===
+          hold.accommodationUnit.accommodationTypeId,
+      );
+      if (!requirement)
+        throw new ConflictException(
+          'Held unit has no saved reservation requirement',
+        );
+      // Change ownership in place. Dates/blocking remain unchanged, so there is
+      // no release/reacquire gap and the exclusion constraint stays effective.
+      await transaction.reservationUnitAssignment.update({
+        where: { id: hold.id },
+        data: {
+          bookingPaymentRequestId: null,
+          reservationRequirementId: requirement.id,
+        },
+      });
+    }
+    await this.audit.record(
+      {
+        actorUserId: actor.sub,
+        action: 'RESERVATION_CREATED',
+        targetType: 'RESERVATION',
+        targetId: record.id,
+        details: {
+          paymentRequestId: requestId,
+          packageId: snapshot.package.id,
+          packageType: snapshot.package.type,
+          startDate: snapshot.stay.startDate,
+          endDate: snapshot.stay.endDate,
+          guestCount: snapshot.stay.guestCount,
+          totalAmount: snapshot.pricing.totalAmount,
+          status: ReservationStatus.CONFIRMED,
+        },
+        context,
+      },
+      transaction,
+    );
+    return { id: record.id, bookingReference: record.bookingReference };
+  }
+
+  async releasePaymentRequestHolds(
+    transaction: Prisma.TransactionClient,
+    requestId: string,
+    snapshot: BookingPaymentSnapshot,
+  ): Promise<void> {
+    await this.lockPaymentRequestHolds(transaction, requestId, snapshot);
+    await transaction.reservationUnitAssignment.updateMany({
+      where: { bookingPaymentRequestId: requestId, blocksAvailability: true },
+      data: { blocksAvailability: false },
+    });
+  }
+
+  private async lockPaymentRequestHolds(
+    transaction: Prisma.TransactionClient,
+    requestId: string,
+    snapshot: BookingPaymentSnapshot,
+  ) {
+    await this.lockAvailability(
+      transaction,
+      {
+        type: snapshot.package.type,
+        requirements: snapshot.package.accommodationRequirements.map(
+          (item) => ({ accommodationType: { id: item.accommodationTypeId } }),
+        ),
+      },
+      this.toDatabaseDate(snapshot.stay.startDate),
+    );
+    const holds = await transaction.reservationUnitAssignment.findMany({
+      where: { bookingPaymentRequestId: requestId },
+      select: { id: true, accommodationUnitId: true },
+    });
+    for (const unitId of holds.map((hold) => hold.accommodationUnitId).sort()) {
+      await transaction.$queryRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-unit:${unitId}`}, 0))::text AS lock`,
+      );
+    }
+    return transaction.reservationUnitAssignment.findMany({
+      where: { bookingPaymentRequestId: requestId },
+      select: {
+        id: true,
+        blocksAvailability: true,
+        startDate: true,
+        endDate: true,
+        accommodationUnit: {
+          select: { accommodationTypeId: true, status: true },
+        },
+      },
+    });
+  }
+
   async checkPackageAvailability(
     slug: string,
     query: CheckPackageAvailabilityQueryDto,
@@ -507,7 +688,10 @@ export class ReservationsService {
 
   private async lockAvailability(
     transaction: ReservationDatabase,
-    packageRecord: ReservationPackage,
+    packageRecord: {
+      type: PackageType;
+      requirements: Array<{ accommodationType: { id: string } }>;
+    },
     startDate: Date,
   ): Promise<void> {
     const keys = packageRecord.requirements.map(
@@ -868,7 +1052,7 @@ export class ReservationsService {
       deposit: {
         percentage: record.depositPercentage,
         requiredAmount: record.requiredDepositAmount.toFixed(2),
-        paymentDeadline: record.paymentDeadline.toISOString(),
+        paymentDeadline: record.paymentDeadline?.toISOString() ?? null,
         satisfied: paymentSummary.netPaidAmount.greaterThanOrEqualTo(
           record.requiredDepositAmount,
         ),

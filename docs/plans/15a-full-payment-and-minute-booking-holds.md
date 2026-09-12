@@ -3,8 +3,8 @@
 ## Status
 
 Scope revised on 2026-09-12 following owner clarification. Implement this before
-stay operations. Part 1 is approved and committed as `86f7491`. Part 2 combined
-submission and review holds is implemented and awaiting owner review. Legacy
+stay operations. Parts 1 and 2 are approved and committed as `86f7491` and
+`6acd4b8`. Part 3 staff review/conversion is implemented and awaiting owner review. Legacy
 booking routes remain unchanged until Part 4.
 The filename is retained so existing plan links continue to work. Checkout and
 payment proof are submitted together; there is no separate checkout-initiation
@@ -115,12 +115,12 @@ the owner approves that part, then continue to the next part as authorized.
 1. **Persistence and input contract foundation — approved/committed.** Add
    `BookingPaymentRequest`, its additive migration, combined multipart text DTO,
    and request-reference lookup DTO. No endpoint or inventory hold is active yet.
-2. **Combined submission and review holds — ready for review.** Implement validated private file
+2. **Combined submission and review holds — approved/committed.** Implement validated private file
    handling, authoritative booking snapshots, price/availability reconciliation,
    shared day-tour/overnight inventory protection, idempotency, and public lookup.
-3. **Staff review and conversion.** Implement queue/detail/reject/approve;
+3. **Staff review and conversion — ready for review.** Implement queue/detail/reject/approve;
    approval atomically transfers holds into one fully paid confirmed reservation
-   and verified payment. Add review permissions and contract examples.
+   and verified payment. Reuse existing review permissions and add contract examples.
 4. **Legacy flow transition and integration.** Prevent new unpaid reservations,
    align staff paid-booking creation and settings, preserve historical booking/
    proof access, and document frontend migration and completed behavior.
@@ -196,7 +196,65 @@ the owner approves that part, then continue to the next part as authorized.
   (215 tests), and all 20 E2E suites (85 tests) pass. E2E required permission to
   bind local HTTP ports outside the filesystem sandbox. Tests use mocked
   persistence/providers; migrations and live PostgreSQL concurrency have not
-  been exercised against a database. No Part 2 commit or deployment occurred.
+  been exercised against a database. Owner approved and committed as `6acd4b8`;
+  no deployment or database migration application occurred.
+
+### Part 3 implementation details
+
+All new staff routes require `payments:review`, which the existing migration and
+seed already grant to Superadmin, Admin, and Manager. No new permission or Front
+Desk role grant is needed.
+
+| Method | Route relative to `/api/v1` | Behavior |
+| --- | --- | --- |
+| GET | `/booking-payment-requests` | Status-filtered paginated oldest-first queue |
+| GET | `/booking-payment-requests/:id` | Booking snapshot, signed proof, held units, reviewer and links |
+| POST | `/booking-payment-requests/:id/approve` | Attest full payment and convert accepted hold; returns 200 |
+| POST | `/booking-payment-requests/:id/reject` | Require trimmed nonempty `reason`, release hold; returns 200 |
+
+- Queue status defaults to `PENDING_REVIEW`; `REQUIRES_RECONCILIATION`, `APPROVED`,
+  and `REJECTED` are explicit alternatives. Detail/action IDs are UUIDs.
+- Approval accepts only `PENDING_REVIEW` without a conflict. It checks saved
+  booking identity/dates/contact/count/total against the request, and claimed/
+  quoted amounts against the full total. The action attests that staff verified
+  the full amount; no client timestamp, repricing, or replacement unit is accepted.
+- Request, capacity/type, and unit locks serialize actions and preserve the same
+  lock ordering used by submission. Every saved unit must still be active, held,
+  cover the original dates, match its requirement, and satisfy exact quantities.
+  Invalid holds return 409 before guest-profile or reservation creation.
+- Approval creates/links the contact profile, creates a `CONFIRMED` reservation
+  with saved inclusions/prices/policies/requirements, records one full verified
+  payment, and links the request to both. Assignment rows change owner in place;
+  no release/reacquire gap exists. All state, ledger, and audits commit together.
+- Approved requests have unique payment/reservation links. A composite foreign
+  key prevents linking a payment belonging to another reservation. Review-state
+  constraints require both links only after approval.
+- Paid-at-creation bookings retain truthful full-payment compatibility snapshots
+  (`depositPercentage=100`, `requiredDepositAmount=totalAmount`) and have
+  `paymentDeadline=null`. Reservation and legacy proof-review serializers/Swagger
+  schemas accept this null. Legacy pending bookings still require a real deadline
+  and retain existing deposit/expiration/extension rules until Part 4.
+- Approval retries return the original result without new money, booking, or
+  audit. Identical rejection retries preserve the original reviewer/time/reason;
+  opposing actions or changed reasons return 409. Post-commit signed-proof failure
+  can be retried without creating duplicate records.
+- Rejection is permitted for pending-review or reconciliation requests. It
+  releases only request-owned blocking rows and retains proof/assignment history.
+  No payment, reservation, automatic refund, or changed review reason is created.
+  Reconciliation requests are readable/rejectable but cannot be directly approved;
+  refund/alternative/partial-transfer resolution policy remains separate work.
+- Audits cover reservation creation, payment recording, and approved/rejected
+  review, omitting contact data, proof identifiers/URLs, external references,
+  and reason contents. Staff responses expose signed access and links rather
+  than raw provider metadata or request fingerprints.
+- Verification passes: lint, formatting, build, Prisma validation, 40 unit suites
+  (243 tests), and 21 E2E suites (91 tests). Tests cover conversion, preserved
+  snapshots, invalid holds, failures/retries, simulated racing review actions,
+  rejection release, permission/validation boundaries, examples, and null-deadline
+  serialization. Persistence/providers are mocked; migrations and PostgreSQL
+  lock/constraint behavior have not been verified against a live database.
+- Part 3 migration is not applied, and Part 3 has not been committed or deployed.
+  Legacy booking creation/settings cutover remains Part 4.
 
 ## Verification
 

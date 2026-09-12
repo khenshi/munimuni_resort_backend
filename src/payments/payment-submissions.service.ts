@@ -205,7 +205,7 @@ export class PaymentSubmissionsService {
 
   private assertAcceptingSubmissions(
     status: ReservationStatus,
-    paymentDeadline: Date,
+    paymentDeadline: Date | null,
   ): void {
     if (
       status !== ReservationStatus.PENDING &&
@@ -215,7 +215,10 @@ export class PaymentSubmissionsService {
         'This reservation cannot receive payment submissions',
       );
     }
-    if (status === ReservationStatus.PENDING && paymentDeadline <= new Date()) {
+    if (
+      status === ReservationStatus.PENDING &&
+      (!paymentDeadline || paymentDeadline <= new Date())
+    ) {
       throw new BadRequestException(
         'The reservation payment deadline has passed',
       );

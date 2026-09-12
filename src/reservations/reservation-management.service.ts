@@ -320,6 +320,11 @@ export class ReservationManagementService {
           'Only pending reservations can receive a payment extension',
         );
       }
+      if (!before.paymentDeadline) {
+        throw new ConflictException(
+          'This reservation has no payment deadline to extend',
+        );
+      }
       const paymentDeadline = new Date(dto.paymentDeadline);
       if (paymentDeadline <= new Date()) {
         throw new BadRequestException(
@@ -349,7 +354,7 @@ export class ReservationManagementService {
           targetId: id,
           details: {
             before: before.paymentDeadline.toISOString(),
-            after: after.paymentDeadline.toISOString(),
+            after: paymentDeadline.toISOString(),
             reasonProvided: dto.reason.length > 0,
           },
           context,
@@ -609,7 +614,7 @@ export class ReservationManagementService {
       deposit: {
         percentage: record.depositPercentage,
         requiredAmount: record.requiredDepositAmount.toFixed(2),
-        paymentDeadline: record.paymentDeadline.toISOString(),
+        paymentDeadline: record.paymentDeadline?.toISOString() ?? null,
         satisfied: paymentSummary.netPaidAmount.greaterThanOrEqualTo(
           record.requiredDepositAmount,
         ),
