@@ -71,8 +71,8 @@ Verification passes: lint, formatting, build, Prisma validation/schema diff,
 41 unit suites (264 tests), and 21 E2E suites (102 tests). Migrations remain
 unapplied; tests mock persistence, so live constraint/concurrency checks remain.
 
-Milestone 15 Part 3 readiness and check-in/out actions are implemented for owner
-review and uncommitted. Actions enforce saved Manila time/date limits, complete
+Milestone 15 Part 3 readiness and check-in/out actions are approved and committed
+as `f720f38`. Actions enforce saved Manila time/date limits, complete
 occupants, verified settlement, valid assignments and physical occupancy. Arrival
 creates current occupancy; departure clears only current occupancy, retaining
 scheduled assignment blocking and snapshots. Retries preserve timestamps/audits.
@@ -84,6 +84,12 @@ No new migration is required for Part 3. Verification passes: lint, formatting,
 build, Prisma validation, 43 unit suites (297 tests), and 22 E2E suites (107 tests).
 Persistence and concurrency are mocked; live database verification remains.
 
+Milestone 15 Part 4 overdue queue filtering and final frontend guidance are
+implemented and uncommitted for owner review. Both overdue values select active
+stays using saved Manila departure dates/clocks before pagination and counting.
+Verification passes: lint, build, formatting, 43 unit suites (301 tests), and
+22 E2E suites (108 tests). No migration is needed or applied.
+
 ## Known issues and attention
 
 - The demo seed uses a public, fixed development password. It must never be run
@@ -93,8 +99,8 @@ Persistence and concurrency are mocked; live database verification remains.
 
 ## Next planned work
 
-1. Review Milestone 15 Part 3, commit after owner approval, then add the overdue
-   list filter and finalize stay-workflow integration documentation.
+1. Review Milestone 15 Part 4 overdue filtering and integration documentation;
+   commit after owner approval.
 2. Coordinate frontend/backend cutover and verify migrations/concurrency before rollout.
 3. Complete stay milestone review and verification before deployment.
 4. Follow with reservation-linked/walk-in equipment rental operations.

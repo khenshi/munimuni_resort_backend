@@ -10,7 +10,7 @@ remain before deployment. The owner decisions below supersede earlier drafts.
 
 Implementation in progress, 2026-09-13. Parts 1 and 2 are approved and committed
 as `b47f646` and `6ab6626`. Part 3 readiness/actions and cooperating guards are
-implemented for owner review; list overdue filtering follows in Part 4. Frontend
+approved and committed as `f720f38`; Part 4 overdue filtering is ready for review. Frontend
 integration completion predates these new contracts. No deployment has occurred.
 
 Allow authorized front-desk staff to record arrival, identify guests currently
@@ -150,8 +150,7 @@ the database uniqueness guarantee is a requirement, not an optional UI check.
 ## Lifecycle API contract
 
 Paths are relative to `/api/v1`. Readiness/check-in/check-out are implemented
-in Part 3; existing list status filtering works, while an overdue list filter
-follows in Part 4.
+in Part 3; existing list status filtering works, and Part 4 adds the overdue list filter.
 
 | Method | Route | Permission | Purpose |
 | --- | --- | --- | --- |
@@ -165,7 +164,7 @@ updated staff reservation shape, including lifecycle timestamps and actor IDs.
 Readiness returns stable blocker codes and current registration/payment
 summaries; it is advisory and actions rerun all checks under lock.
 
-Use `status=CHECKED_IN` for the active-stay list. The next overdue list filter must match readiness: CHECKED_IN with server now
+Use `status=CHECKED_IN` for the active-stay list. The overdue list filter matches readiness: CHECKED_IN with server now
 on/after the saved scheduled departure instant (including same-day day tours
 after their departure clock). Preserve existing list date-filter
 semantics; introduce a new filter only if arrival/departure queues need it.
@@ -335,7 +334,7 @@ scheduled policy contracts without silently implementing attendance.
   Database persistence is mocked; migrations and live lock/constraint behavior
   are not exercised. Part 2 is approved and committed as `6ab6626`; migrations remain unapplied.
 
-## Part 3: transactional stay actions — ready for review
+## Part 3: transactional stay actions — approved
 
 - Implemented GET `/:id/stay-readiness`, POST `/:id/check-in`, and POST
   `/:id/check-out` under `/reservations`, with the permissions in the API table.
@@ -382,8 +381,8 @@ scheduled policy contracts without silently implementing attendance.
   departure release, shared locks, overdue accounting, guards and Swagger.
   Persistence is mocked; actual database constraints/rollback/concurrency still
   need nonproduction verification before rollout. No Part 3 migration is needed.
-- Part 3 is uncommitted for owner review. Part 4 will introduce paginated overdue
-  filtering and finalize frontend stay-workflow integration documentation.
+- Part 3 is approved and committed as `f720f38`. Part 4 introduces paginated overdue
+  filtering and finalizes frontend stay-workflow integration documentation.
 
 ## Decision log
 
@@ -399,3 +398,15 @@ scheduled policy contracts without silently implementing attendance.
 - Owner supplied time defaults: overnight arrival 14:00 and departure 12:00;
   day-tour arrival 08:00 and departure 17:00, all in Asia/Manila.
   Owner approved retaining saved times and enforcing both arrival/departure limits.
+
+### Part 4 — overdue staff queue (ready for owner review)
+
+Part 3 is approved and committed as `f720f38`. Part 4 extends the existing
+paginated staff list with strict `overdue=true|false`. Both select CHECKED_IN;
+conflicting explicit statuses fail validation. Saved Manila departure dates and
+clocks determine the database predicate before pagination/count, including
+same-day day tours. Other filters and ordering retain their semantics.
+
+The frontend transition guide now describes active, arrival and overdue queues,
+action eligibility and coordinated rollout. No migration is needed for Part 4.
+Live PostgreSQL constraints and concurrency remain a rollout prerequisite.

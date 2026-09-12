@@ -258,6 +258,10 @@ export class ListReservationsQueryDto extends createZodDto(
     .object({
       search: z.string().trim().min(1).max(150).optional(),
       status: reservationStatus.optional(),
+      overdue: z
+        .enum(['true', 'false'])
+        .transform((value) => value === 'true')
+        .optional(),
       type: packageType.optional(),
       from: date.optional(),
       to: date.optional(),
@@ -267,7 +271,15 @@ export class ListReservationsQueryDto extends createZodDto(
     .refine(({ from, to }) => !from || !to || from <= to, {
       path: ['to'],
       message: '`to` must be after or equal to `from`',
-    }),
+    })
+    .refine(
+      ({ overdue, status }) =>
+        overdue === undefined || !status || status === 'CHECKED_IN',
+      {
+        path: ['status'],
+        message: '`overdue` requires CHECKED_IN status',
+      },
+    ),
 ) {}
 
 export class UpdateReservationStatusDto extends createZodDto(

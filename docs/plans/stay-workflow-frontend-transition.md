@@ -7,7 +7,7 @@ All routes are under `/api/v1`; update frontends together with the backend rollo
 
 1. Use existing GET `/reservations` pagination/date/type filters for arrival and
    departure queues. `status=CHECKED_IN` gives the paginated active-stay list.
-   A paginated overdue filter is next; readiness already provides overdue status.
+   Use `overdue=true` for the paginated overdue queue (details below).
 2. GET `/reservations/:id/stay-readiness` requires `reservations:read`. Show
    saved scheduled times, guest registration/payment summaries and blocker codes.
    Readiness is advisory; actions rerun checks transactionally.
@@ -60,3 +60,21 @@ staff records departure. Current availability conservatively blocks those units
 for future requests; quotes do not hold inventory or predict actual departure.
 No automatic checkout, late fee, no-show, housekeeping, room move, extension or
 attendance correction route is introduced.
+
+## Staff queues and overdue filtering
+
+Use `GET /reservations?status=CHECKED_IN` for all active stays and
+`GET /reservations?overdue=true` for overdue departures. `overdue=false` selects
+active stays before their saved checkout time. Both values imply CHECKED_IN;
+an explicit different status returns 400. Only lowercase `true`/`false` are
+accepted. Existing search, type, page and limit filters can be combined.
+
+Overdue starts at the exact saved departure minute in Asia/Manila: overnight
+uses endDate, day tour uses startDate. The predicate is applied in the database
+before pagination and to the total count. No status changes automatically when
+a stay becomes overdue; staff still perform checkout to release physical units.
+
+For an arrivals queue use `status=CONFIRMED&from=YYYY-MM-DD&to=YYYY-MM-DD`.
+`from`/`to` always filter booked start dates, including on the active and overdue
+queues; they are not departure-date filters. Use readiness immediately before
+an action because occupancy, guests and settlement can change after listing.

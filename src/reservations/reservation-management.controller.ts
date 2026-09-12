@@ -67,7 +67,11 @@ export class ReservationManagementController {
 
   @Get()
   @RequirePermissions('reservations:read')
-  @ApiOperation({ summary: 'List and filter reservations for staff' })
+  @ApiOperation({
+    summary: 'List and filter reservations for staff',
+    description:
+      'overdue=true selects active stays at or after saved checkout; overdue=false selects active stays before checkout. Both require or imply CHECKED_IN. Times use Asia/Manila. from/to filter booked start dates.',
+  })
   @ApiValidationError()
   @ApiSuccessExample(
     StaffReservationListResponseDto,

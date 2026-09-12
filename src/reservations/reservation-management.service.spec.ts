@@ -125,6 +125,74 @@ describe('ReservationManagementService', () => {
 
   afterEach(() => jest.useRealTimers());
 
+  it.each([
+    ['2026-09-05T08:59:59.999Z', true, '16:59', 'lt', 'lte'],
+    ['2026-09-05T09:00:00.000Z', true, '17:00', 'lt', 'lte'],
+    ['2026-09-05T09:00:00.000Z', false, '17:00', 'gt', 'gt'],
+    ['2026-09-05T16:00:00.000Z', true, '00:00', 'lt', 'lte'],
+  ])(
+    'filters active departures before pagination at %s (overdue=%s)',
+    async (instant, overdue, clock, dateOperator, clockOperator) => {
+      jest.setSystemTime(new Date(instant));
+      database.reservation.findMany.mockResolvedValue([]);
+      database.reservation.count.mockResolvedValue(25);
+      const result = await service.findAll({
+        overdue,
+        search: 'Maria',
+        page: 2,
+        limit: 10,
+      });
+      const args = (
+        database.reservation.findMany.mock.calls as unknown[][]
+      )[0][0] as {
+        where: Prisma.ReservationWhereInput;
+      };
+      const today = new Date(
+        instant === '2026-09-05T16:00:00.000Z'
+          ? '2026-09-06T00:00:00Z'
+          : '2026-09-05T00:00:00Z',
+      );
+      expect(args).toMatchObject({
+        skip: 10,
+        take: 10,
+        where: {
+          status: 'CHECKED_IN',
+          AND: {
+            OR: [
+              {
+                packageType: 'OVERNIGHT',
+                OR: [
+                  { endDate: { [dateOperator]: today } },
+                  { endDate: today, checkOutTime: { [clockOperator]: clock } },
+                ],
+              },
+              {
+                packageType: 'DAY_TOUR',
+                OR: [
+                  { startDate: { [dateOperator]: today } },
+                  {
+                    startDate: today,
+                    checkOutTime: { [clockOperator]: clock },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      });
+      expect(args.where.OR).toBeDefined();
+      expect(database.reservation.count).toHaveBeenCalledWith({
+        where: args.where,
+      });
+      expect(result.pagination).toEqual({
+        page: 2,
+        limit: 10,
+        total: 25,
+        totalPages: 3,
+      });
+    },
+  );
+
   it('lists reservations with filters and pagination', async () => {
     database.reservation.findMany.mockResolvedValue([
       reservationRecord('PENDING'),

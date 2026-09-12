@@ -302,6 +302,24 @@ describe('Reservation routes (e2e)', () => {
     },
   );
   afterAll(async () => app.close());
+  it('accepts strict overdue filters and rejects conflicting status', async () => {
+    const token = await accessToken(tokens, ['reservations:read']);
+    await request(app.getHttpServer())
+      .get('/api/v1/reservations?overdue=false')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(management.findAll).toHaveBeenCalledWith(
+      expect.objectContaining({ overdue: false }),
+    );
+    await request(app.getHttpServer())
+      .get('/api/v1/reservations?overdue=true&status=CONFIRMED')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(400);
+    await request(app.getHttpServer())
+      .get('/api/v1/reservations?overdue=1')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(400);
+  });
 });
 
 function accessToken(

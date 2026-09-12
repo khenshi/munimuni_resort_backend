@@ -130,7 +130,11 @@ export class ReservationManagementService {
   ): Promise<StaffReservationListResponseDto> {
     await this.expiration.expireDue();
     const where: Prisma.ReservationWhereInput = {
-      status: query.status,
+      status: query.overdue === undefined ? query.status : 'CHECKED_IN',
+      AND:
+        query.overdue === undefined
+          ? undefined
+          : this.overdueFilter(query.overdue, new Date()),
       packageType: query.type,
       startDate:
         query.from || query.to
@@ -183,6 +187,35 @@ export class ReservationManagementService {
         total,
         totalPages: Math.ceil(total / query.limit),
       },
+    };
+  }
+
+  private overdueFilter(
+    overdue: boolean,
+    now: Date,
+  ): Prisma.ReservationWhereInput {
+    // Manila has a fixed UTC+08 offset; clocks are validated, zero-padded HH:mm.
+    const local = new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString();
+    const today = this.toDatabaseDate(local.slice(0, 10));
+    const clock = local.slice(11, 16);
+    const departure = (
+      field: 'startDate' | 'endDate',
+    ): Prisma.ReservationWhereInput => ({
+      OR: overdue
+        ? [
+            { [field]: { lt: today } },
+            { [field]: today, checkOutTime: { lte: clock } },
+          ]
+        : [
+            { [field]: { gt: today } },
+            { [field]: today, checkOutTime: { gt: clock } },
+          ],
+    });
+    return {
+      OR: [
+        { packageType: 'OVERNIGHT', ...departure('endDate') },
+        { packageType: 'DAY_TOUR', ...departure('startDate') },
+      ],
     };
   }
 
