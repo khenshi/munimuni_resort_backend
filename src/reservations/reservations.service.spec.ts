@@ -16,6 +16,8 @@ describe('ReservationsService availability', () => {
       findFirst: jest.fn(),
     },
     reservationAccommodationRequirement: { groupBy: jest.fn() },
+    bookingPaymentRequest: { aggregate: jest.fn() },
+    reservationUnitAssignment: { findMany: jest.fn() },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
   };
@@ -39,6 +41,10 @@ describe('ReservationsService availability', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    database.bookingPaymentRequest.aggregate.mockResolvedValue({
+      _sum: { guestCount: 0 },
+    });
+    database.reservationUnitAssignment.findMany.mockResolvedValue([]);
     database.$transaction.mockImplementation(
       (operation: (transaction: typeof database) => unknown) =>
         Promise.resolve(operation(database)),
@@ -81,6 +87,117 @@ describe('ReservationsService availability', () => {
       _sum: { guestCount: true },
     });
   });
+
+  it('counts pending proof-review guests across all day-tour packages', async () => {
+    database.package.findFirst.mockResolvedValue({
+      id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+      slug: 'basic-day-tour',
+      type: 'DAY_TOUR',
+      maxGuests: null,
+      requirements: [],
+    });
+    database.reservation.aggregate.mockResolvedValue({
+      _sum: { guestCount: 90 },
+    });
+    database.bookingPaymentRequest.aggregate.mockResolvedValue({
+      _sum: { guestCount: 8 },
+    });
+    const result = await service.checkPackageAvailability('basic-day-tour', {
+      startDate: '2026-10-01',
+      guestCount: 3,
+    });
+    expect(result).toMatchObject({
+      available: false,
+      dayTourCapacity: { reserved: 98, remaining: 2 },
+    });
+    expect(database.bookingPaymentRequest.aggregate).toHaveBeenCalledWith({
+      where: {
+        packageType: 'DAY_TOUR',
+        startDate: new Date('2026-10-01T00:00:00.000Z'),
+        status: 'PENDING_REVIEW',
+      },
+      _sum: { guestCount: true },
+    });
+  });
+
+  it('counts review-held rooms alongside reservation requirements', async () => {
+    const typeId = 'ce56cc18-9272-490c-900a-c459db55fef5';
+    database.package.findFirst.mockResolvedValue({
+      id: '1dd95db8-50b9-439d-b42a-78d29ba7412b',
+      slug: 'family-overnight',
+      type: 'OVERNIGHT',
+      maxGuests: 2,
+      requirements: [
+        {
+          quantity: 1,
+          accommodationType: { id: typeId, name: 'Room', _count: { units: 2 } },
+        },
+      ],
+    });
+    database.reservationAccommodationRequirement.groupBy.mockResolvedValue([
+      { accommodationTypeId: typeId, _sum: { quantity: 1 } },
+    ]);
+    database.reservationUnitAssignment.findMany.mockResolvedValue([
+      { accommodationUnit: { accommodationTypeId: typeId } },
+    ]);
+    const result = await service.checkPackageAvailability('family-overnight', {
+      startDate: '2026-10-01',
+      endDate: '2026-10-02',
+      guestCount: 2,
+    });
+    expect(result).toMatchObject({
+      available: false,
+      accommodationCapacity: [{ reservedUnits: 2, availableUnits: 0 }],
+    });
+  });
+
+  it.each(['ACTIVE', 'INACTIVE'])(
+    'prepares snapshots without booking writes for %s packages',
+    async (status) => {
+      database.package.findFirst.mockResolvedValue({
+        id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+        name: 'Basic Day Tour',
+        status,
+        slug: 'basic-day-tour',
+        type: 'DAY_TOUR',
+        pricingMode: 'PER_PERSON',
+        basePrice: null,
+        weekdayPricePerGuest: new Prisma.Decimal('600.00'),
+        weekendPricePerGuest: new Prisma.Decimal('700.00'),
+        includedGuests: null,
+        maxGuests: null,
+        requirements: [],
+        inclusions: [],
+      });
+      database.reservation.aggregate.mockResolvedValue({
+        _sum: { guestCount: 0 },
+      });
+      const result = await service.preparePaymentRequest(
+        database as unknown as Prisma.TransactionClient,
+        {
+          packageId: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+          startDate: '2026-10-01',
+          guestCount: 2,
+          firstName: 'Maria',
+          lastName: 'Santos',
+          email: 'maria@example.com',
+          phone: '+639171234567',
+        },
+      );
+      expect(result).toMatchObject({
+        available: status === 'ACTIVE',
+        snapshot: {
+          version: 1,
+          pricing: { totalAmount: '1200.00' },
+          policy: { fullPaymentRequired: true },
+          stay: { endDate: '2026-10-02', numberOfNights: 0 },
+        },
+      });
+      expect(database.$queryRaw).toHaveBeenCalled();
+      expect(database.reservation.create).not.toHaveBeenCalled();
+      expect(guestProfiles.findOrCreateForBooking).not.toHaveBeenCalled();
+    },
+  );
 
   it('checks overnight guest and accommodation capacity', async () => {
     database.package.findFirst.mockResolvedValue({

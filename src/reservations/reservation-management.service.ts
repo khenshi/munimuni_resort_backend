@@ -455,7 +455,10 @@ export class ReservationManagementService {
             blocksAvailability: true,
             startDate: { lt: before.endDate },
             endDate: { gt: before.startDate },
-            reservationRequirement: { reservationId: { not: id } },
+            OR: [
+              { reservationRequirement: { reservationId: { not: id } } },
+              { bookingPaymentRequestId: { not: null } },
+            ],
           },
           select: { accommodationUnit: { select: { code: true } } },
         });

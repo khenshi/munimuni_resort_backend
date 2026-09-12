@@ -1,0 +1,387 @@
+import {
+  BadGatewayException,
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import type { SessionContext } from '../auth/auth.types';
+import { AuditService } from '../audit/audit.service';
+import { Prisma } from '../generated/prisma/client';
+import { MediaService } from '../media/media.service';
+import { MediaProviderError, MediaUploadResult } from '../media/media.types';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  bookingPaymentSnapshotSchema,
+  BookingPaymentSnapshot,
+} from '../reservations/booking-payment-snapshot';
+import { ReservationsService } from '../reservations/reservations.service';
+import { ReservationExpirationService } from '../reservations/reservation-expiration.service';
+import {
+  BookingPaymentRequestResponseDto,
+  LookupBookingPaymentRequestDto,
+  SubmitBookingPaymentRequestDto,
+} from './dto/booking-payment-requests.dto';
+
+const requestSelect = {
+  reference: true,
+  status: true,
+  conflict: true,
+  bookingSnapshot: true,
+  quotedTotalAmount: true,
+  totalAmount: true,
+  amount: true,
+  method: true,
+  submittedAt: true,
+  reviewedAt: true,
+  rejectionReason: true,
+  proofPublicId: true,
+  proofFormat: true,
+  idempotencyFingerprint: true,
+  reservation: { select: { bookingReference: true } },
+} satisfies Prisma.BookingPaymentRequestSelect;
+export type RequestRecord = Prisma.BookingPaymentRequestGetPayload<{
+  select: typeof requestSelect;
+}>;
+
+@Injectable()
+export class BookingPaymentRequestsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly media: MediaService,
+    private readonly audit: AuditService,
+    private readonly reservations: ReservationsService,
+    private readonly expiration: ReservationExpirationService,
+    @InjectPinoLogger(BookingPaymentRequestsService.name)
+    private readonly logger: PinoLogger,
+  ) {}
+
+  async submit(
+    file: Express.Multer.File | undefined,
+    dto: SubmitBookingPaymentRequestDto,
+    context: SessionContext,
+  ): Promise<BookingPaymentRequestResponseDto> {
+    if (!file?.buffer?.length)
+      throw new BadRequestException('One payment proof file is required');
+    const fingerprint = this.fingerprint(dto, file.buffer);
+    const existing = await this.prisma.bookingPaymentRequest.findUnique({
+      where: { idempotencyKey: dto.idempotencyKey },
+      select: requestSelect,
+    });
+    if (existing)
+      return this.toResponse(this.resolveExisting(existing, fingerprint));
+
+    // Upload/validation happens before transaction locks, never as evidence of
+    // verified money. The private asset is cleaned up if persistence fails.
+    const id = randomUUID();
+    const uploaded = await this.uploadProof(file, id);
+    let result: { record: RequestRecord; reused: boolean };
+    try {
+      await this.expiration.expireDue();
+      result = await this.prisma.$transaction(
+        async (transaction) => {
+          await transaction.$queryRaw(
+            Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`booking-payment-key:${dto.idempotencyKey}`}, 0))::text AS lock`,
+          );
+          const concurrent = await transaction.bookingPaymentRequest.findUnique(
+            {
+              where: { idempotencyKey: dto.idempotencyKey },
+              select: requestSelect,
+            },
+          );
+          if (concurrent)
+            return {
+              record: this.resolveExisting(concurrent, fingerprint),
+              reused: true,
+            };
+
+          const { snapshot, available } =
+            await this.reservations.preparePaymentRequest(transaction, dto);
+          const total = snapshot.pricing.totalAmount;
+          if (new Prisma.Decimal(total).lessThanOrEqualTo(0)) {
+            throw new ConflictException(
+              'Package pricing must have a positive booking total',
+            );
+          }
+          let conflict:
+            | 'PRICE_CHANGED'
+            | 'AMOUNT_MISMATCH'
+            | 'INVENTORY_UNAVAILABLE'
+            | null =
+            dto.quotedTotalAmount !== total
+              ? 'PRICE_CHANGED'
+              : dto.amount !== total
+                ? 'AMOUNT_MISMATCH'
+                : !available
+                  ? 'INVENTORY_UNAVAILABLE'
+                  : null;
+          const units = conflict
+            ? []
+            : await this.selectUnits(transaction, snapshot);
+          if (!conflict && units === null) conflict = 'INVENTORY_UNAVAILABLE';
+          const record = await transaction.bookingPaymentRequest.create({
+            data: {
+              id,
+              reference: `PAYREQ-${randomBytes(8).toString('hex').toUpperCase()}`,
+              status: conflict ? 'REQUIRES_RECONCILIATION' : 'PENDING_REVIEW',
+              conflict,
+              packageId: snapshot.package.id,
+              packageType: snapshot.package.type,
+              startDate: new Date(`${snapshot.stay.startDate}T00:00:00.000Z`),
+              endDate: new Date(`${snapshot.stay.endDate}T00:00:00.000Z`),
+              guestCount: snapshot.stay.guestCount,
+              contactEmail: dto.email,
+              bookingSnapshot: snapshot,
+              quotedTotalAmount: dto.quotedTotalAmount,
+              totalAmount: total,
+              amount: dto.amount,
+              method: dto.method,
+              externalReference: dto.externalReference ?? null,
+              proofProviderAssetId: uploaded.providerAssetId,
+              proofPublicId: uploaded.publicId,
+              proofFormat: uploaded.format,
+              proofMimeType: uploaded.mimeType,
+              proofWidth: uploaded.width,
+              proofHeight: uploaded.height,
+              proofSizeBytes: uploaded.sizeBytes,
+              idempotencyKey: dto.idempotencyKey,
+              idempotencyFingerprint: fingerprint,
+              unitHolds:
+                !conflict && units?.length
+                  ? {
+                      create: units.map((accommodationUnitId) => ({
+                        accommodationUnitId,
+                        startDate: new Date(
+                          `${snapshot.stay.startDate}T00:00:00.000Z`,
+                        ),
+                        endDate: new Date(
+                          `${snapshot.stay.endDate}T00:00:00.000Z`,
+                        ),
+                        blocksAvailability: true,
+                      })),
+                    }
+                  : undefined,
+            },
+            select: requestSelect,
+          });
+          await this.audit.record(
+            {
+              action: 'booking_payment_request.submitted',
+              targetType: 'BOOKING_PAYMENT_REQUEST',
+              targetId: id,
+              details: {
+                packageId: snapshot.package.id,
+                status: record.status,
+                conflict,
+                inventoryHeld: !conflict,
+              },
+              context,
+            },
+            transaction,
+          );
+          return { record, reused: false };
+        },
+        { timeout: 10_000 },
+      );
+    } catch (error: unknown) {
+      await this.cleanup(uploaded.publicId, id);
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'P2002'
+      ) {
+        const winner = await this.prisma.bookingPaymentRequest.findUnique({
+          where: { idempotencyKey: dto.idempotencyKey },
+          select: requestSelect,
+        });
+        if (winner)
+          return this.toResponse(this.resolveExisting(winner, fingerprint));
+      }
+      throw error;
+    }
+    if (result.reused) await this.cleanup(uploaded.publicId, id);
+    // Signing failure must not delete proof that has already been committed.
+    return this.toResponse(result.record);
+  }
+
+  async lookup(
+    dto: LookupBookingPaymentRequestDto,
+  ): Promise<BookingPaymentRequestResponseDto> {
+    const record = await this.prisma.bookingPaymentRequest.findFirst({
+      where: { reference: dto.reference, contactEmail: dto.email },
+      select: requestSelect,
+    });
+    if (!record) throw new NotFoundException('Payment request not found');
+    return this.toResponse(record);
+  }
+
+  private async selectUnits(
+    transaction: Prisma.TransactionClient,
+    snapshot: BookingPaymentSnapshot,
+  ): Promise<string[] | null> {
+    const requirements = snapshot.package.accommodationRequirements;
+    if (!requirements.length) return [];
+    const candidates = await transaction.accommodationUnit.findMany({
+      where: {
+        status: 'ACTIVE',
+        accommodationTypeId: {
+          in: requirements.map((item) => item.accommodationTypeId),
+        },
+      },
+      select: { id: true, accommodationTypeId: true },
+      orderBy: [{ code: 'asc' }, { id: 'asc' }],
+    });
+    for (const unitId of candidates.map((item) => item.id).sort()) {
+      await transaction.$queryRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-unit:${unitId}`}, 0))::text AS lock`,
+      );
+    }
+    const overlaps = await transaction.reservationUnitAssignment.findMany({
+      where: {
+        accommodationUnitId: { in: candidates.map((item) => item.id) },
+        blocksAvailability: true,
+        startDate: { lt: new Date(`${snapshot.stay.endDate}T00:00:00.000Z`) },
+        endDate: { gt: new Date(`${snapshot.stay.startDate}T00:00:00.000Z`) },
+      },
+      select: { accommodationUnitId: true },
+    });
+    const unavailable = new Set(
+      overlaps.map((item) => item.accommodationUnitId),
+    );
+    const selected: string[] = [];
+    for (const requirement of requirements) {
+      const available = candidates.filter(
+        (item) =>
+          item.accommodationTypeId === requirement.accommodationTypeId &&
+          !unavailable.has(item.id),
+      );
+      if (available.length < requirement.quantity) return null;
+      const ids = available
+        .slice(0, requirement.quantity)
+        .map((item) => item.id);
+      ids.forEach((unitId) => unavailable.add(unitId));
+      selected.push(...ids);
+    }
+    return selected;
+  }
+
+  private resolveExisting(
+    record: RequestRecord,
+    fingerprint: string,
+  ): RequestRecord {
+    if (record.idempotencyFingerprint !== fingerprint)
+      throw new ConflictException(
+        'Idempotency key was already used for a different checkout submission',
+      );
+    return record;
+  }
+
+  private fingerprint(
+    dto: SubmitBookingPaymentRequestDto,
+    buffer: Buffer,
+  ): string {
+    return createHash('sha256')
+      .update(
+        JSON.stringify([
+          dto.packageId,
+          dto.startDate,
+          dto.endDate ?? null,
+          dto.guestCount,
+          dto.firstName,
+          dto.lastName,
+          dto.email,
+          dto.phone,
+          dto.specialRequests ?? null,
+          dto.quotedTotalAmount,
+          dto.amount,
+          dto.method,
+          dto.externalReference ?? null,
+          createHash('sha256').update(buffer).digest('hex'),
+        ]),
+      )
+      .digest('hex');
+  }
+
+  private toResponse(record: RequestRecord): BookingPaymentRequestResponseDto {
+    const snapshot = bookingPaymentSnapshotSchema.parse(record.bookingSnapshot);
+    const booking = {
+      package: snapshot.package,
+      stay: snapshot.stay,
+      contact: snapshot.contact,
+      specialRequests: snapshot.specialRequests,
+      pricing: snapshot.pricing,
+    };
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+    return {
+      reference: record.reference,
+      status: record.status,
+      conflict: record.conflict,
+      inventoryHeld: record.status === 'PENDING_REVIEW',
+      quotedTotalAmount: record.quotedTotalAmount.toFixed(2),
+      totalAmount: record.totalAmount.toFixed(2),
+      amount: record.amount.toFixed(2),
+      method: record.method,
+      booking,
+      submittedAt: record.submittedAt.toISOString(),
+      reviewedAt: record.reviewedAt?.toISOString() ?? null,
+      rejectionReason: record.rejectionReason,
+      bookingReference: record.reservation?.bookingReference ?? null,
+      proof: {
+        url: this.proofUrl(
+          record.proofPublicId,
+          record.proofFormat,
+          Math.floor(expiresAt.getTime() / 1000),
+        ),
+        expiresAt: expiresAt.toISOString(),
+      },
+    };
+  }
+
+  private async uploadProof(
+    file: Express.Multer.File,
+    id: string,
+  ): Promise<MediaUploadResult> {
+    try {
+      return await this.media.uploadAuthenticatedImage({
+        file,
+        target: { resourceType: 'booking-payment-proofs', resourceId: id },
+      });
+    } catch (error: unknown) {
+      if (error instanceof MediaProviderError)
+        throw new BadGatewayException('Private media storage upload failed');
+      throw error;
+    }
+  }
+
+  private proofUrl(
+    publicId: string,
+    format: string,
+    expiresAt: number,
+  ): string {
+    try {
+      return this.media.createAuthenticatedImageUrl(
+        publicId,
+        format,
+        expiresAt,
+      );
+    } catch (error: unknown) {
+      if (error instanceof MediaProviderError)
+        throw new BadGatewayException('Private media access failed');
+      throw error;
+    }
+  }
+
+  private async cleanup(publicId: string, requestId: string): Promise<void> {
+    try {
+      await this.media.deleteAuthenticatedImage(publicId);
+    } catch {
+      this.logger.error(
+        { requestId },
+        'Failed to clean up unpersisted booking payment proof',
+      );
+    }
+  }
+}

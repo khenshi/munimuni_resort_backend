@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { CreatePublicReservationDto } from '../../reservations/dto/reservations.dto';
+import { bookingPaymentSnapshotSchema } from '../../reservations/booking-payment-snapshot';
 
 const positiveMoney = z
   .string()
@@ -41,5 +42,37 @@ export class LookupBookingPaymentRequestDto extends createZodDto(
       .email()
       .max(320)
       .transform((value) => value.trim().toLowerCase()),
+  }),
+) {}
+
+export class BookingPaymentRequestResponseDto extends createZodDto(
+  z.object({
+    reference: z.string().regex(/^PAYREQ-[A-F0-9]{16}$/),
+    status: z.enum([
+      'PENDING_REVIEW',
+      'APPROVED',
+      'REJECTED',
+      'REQUIRES_RECONCILIATION',
+    ]),
+    conflict: z
+      .enum(['PRICE_CHANGED', 'INVENTORY_UNAVAILABLE', 'AMOUNT_MISMATCH'])
+      .nullable(),
+    inventoryHeld: z.boolean(),
+    quotedTotalAmount: positiveMoney,
+    totalAmount: positiveMoney,
+    amount: positiveMoney,
+    method: z.enum(['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER']),
+    booking: bookingPaymentSnapshotSchema.pick({
+      package: true,
+      stay: true,
+      contact: true,
+      specialRequests: true,
+      pricing: true,
+    }),
+    submittedAt: z.iso.datetime(),
+    reviewedAt: z.iso.datetime().nullable(),
+    rejectionReason: z.string().nullable(),
+    bookingReference: z.string().nullable(),
+    proof: z.object({ url: z.url(), expiresAt: z.iso.datetime() }),
   }),
 ) {}

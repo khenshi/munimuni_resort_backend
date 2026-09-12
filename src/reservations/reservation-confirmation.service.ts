@@ -148,9 +148,12 @@ export class ReservationConfirmationService {
         blocksAvailability: true,
         startDate: { lt: reservation.endDate },
         endDate: { gt: reservation.startDate },
-        reservationRequirement: {
-          reservationId: { not: reservation.id },
-        },
+        OR: [
+          {
+            reservationRequirement: { reservationId: { not: reservation.id } },
+          },
+          { bookingPaymentRequestId: { not: null } },
+        ],
       },
       select: { accommodationUnitId: true },
     });

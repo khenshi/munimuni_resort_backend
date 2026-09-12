@@ -21,8 +21,9 @@ is in scope definition. Frontend integration is complete. First implement the
 checkout and proof arrive together, then accepted proof holds inventory during
 review. No separate unpaid checkout record or minute countdown is planned.
 Review-hold design, reconciliation, and legacy rollout remain to finalize.
-Prerequisite Part 1 persistence/input contracts are ready for owner review;
-runtime submission and review routes are not yet implemented.
+Prerequisite Part 1 persistence/input contracts are approved and committed.
+Part 2 combined submission/lookup and review holds are ready for owner review;
+staff conversion/rejection and legacy route transition are subsequent parts.
 
 ## Completed plan records
 

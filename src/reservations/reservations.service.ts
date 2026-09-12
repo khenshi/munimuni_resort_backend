@@ -33,6 +33,10 @@ import {
   QuotePublicReservationDto,
 } from './dto/reservations.dto';
 import { ReservationExpirationService } from './reservation-expiration.service';
+import {
+  BookingPaymentSnapshot,
+  bookingPaymentSnapshotSchema,
+} from './booking-payment-snapshot';
 
 const BLOCKING_STATUSES = [
   ReservationStatus.PENDING,
@@ -40,6 +44,7 @@ const BLOCKING_STATUSES = [
 ];
 const reservationPackageSelect = {
   id: true,
+  status: true,
   name: true,
   slug: true,
   type: true,
@@ -132,6 +137,91 @@ export class ReservationsService {
     private readonly settings: SettingsService,
     private readonly expiration: ReservationExpirationService,
   ) {}
+
+  // Called inside the submission transaction. Reuse the authoritative booking
+  // rules without creating a reservation, guest profile, or verified payment.
+  async preparePaymentRequest(
+    transaction: Prisma.TransactionClient,
+    dto: CreatePublicReservationDto,
+  ): Promise<{ snapshot: BookingPaymentSnapshot; available: boolean }> {
+    const packageRecord = await transaction.package.findFirst({
+      where: { id: dto.packageId },
+      select: reservationPackageSelect,
+    });
+    if (!packageRecord) throw new NotFoundException('Package not found');
+    const { startDate, endDate } = this.resolveDates(packageRecord, dto);
+    await this.lockAvailability(transaction, packageRecord, startDate);
+    const settings = await this.settings.get(transaction);
+    const availability = await this.calculateAvailability(
+      transaction,
+      packageRecord,
+      startDate,
+      endDate,
+      dto.guestCount,
+      settings.dayTourDailyCapacity,
+    );
+    const pricing = await this.calculatePricing(
+      transaction,
+      packageRecord,
+      startDate,
+      endDate,
+      dto.guestCount,
+    );
+    const snapshot = bookingPaymentSnapshotSchema.parse({
+      version: 1,
+      package: {
+        id: packageRecord.id,
+        name: packageRecord.name,
+        type: packageRecord.type,
+        pricingMode: packageRecord.pricingMode,
+        basePrice: pricing.packageBasePrice?.toFixed(2) ?? null,
+        entrancePricePerGuest:
+          pricing.entrancePricePerGuest?.toFixed(2) ?? null,
+        includedGuests: packageRecord.includedGuests,
+        inclusions: packageRecord.inclusions,
+        accommodationRequirements: packageRecord.requirements.map(
+          ({ accommodationType, quantity }) => ({
+            accommodationTypeId: accommodationType.id,
+            accommodationTypeName: accommodationType.name,
+            maxGuestsPerUnit: accommodationType.maxGuests,
+            quantity,
+          }),
+        ),
+      },
+      stay: {
+        startDate: this.toDateString(startDate),
+        endDate: this.toDateString(endDate),
+        guestCount: dto.guestCount,
+        numberOfNights: this.numberOfNights(
+          packageRecord.type,
+          startDate,
+          endDate,
+        ),
+      },
+      contact: {
+        firstName: dto.firstName,
+        lastName: dto.lastName,
+        email: dto.email,
+        phone: dto.phone,
+      },
+      specialRequests: dto.specialRequests ?? null,
+      pricing: {
+        chargedEntranceGuestCount: pricing.chargedEntranceGuestCount,
+        packageSubtotal: pricing.packageSubtotal.toFixed(2),
+        entranceSubtotal: pricing.entranceSubtotal.toFixed(2),
+        totalAmount: pricing.totalAmount.toFixed(2),
+      },
+      policy: {
+        fullPaymentRequired: true,
+        dayTourDailyCapacity: settings.dayTourDailyCapacity,
+      },
+    });
+    return {
+      snapshot,
+      available:
+        packageRecord.status === PackageStatus.ACTIVE && availability.available,
+    };
+  }
 
   async checkPackageAvailability(
     slug: string,
@@ -477,7 +567,16 @@ export class ReservationsService {
       },
       _sum: { guestCount: true },
     });
-    const reserved = totals._sum.guestCount ?? 0;
+    const reviewHolds = await database.bookingPaymentRequest.aggregate({
+      where: {
+        packageType: PackageType.DAY_TOUR,
+        startDate,
+        status: 'PENDING_REVIEW',
+      },
+      _sum: { guestCount: true },
+    });
+    const reserved =
+      (totals._sum.guestCount ?? 0) + (reviewHolds._sum.guestCount ?? 0);
     const remaining = Math.max(dayTourDailyCapacity - reserved, 0);
     const accommodationCapacity = await this.accommodationCapacity(
       database,
@@ -589,20 +688,40 @@ export class ReservationsService {
         },
         _sum: { quantity: true },
       });
+    const reviewHolds = await database.reservationUnitAssignment.findMany({
+      where: {
+        blocksAvailability: true,
+        startDate: { lt: endDate },
+        endDate: { gt: startDate },
+        bookingPaymentRequest: { status: 'PENDING_REVIEW' },
+        accommodationUnit: {
+          accommodationTypeId: {
+            in: packageRecord.requirements.map(
+              ({ accommodationType }) => accommodationType.id,
+            ),
+          },
+        },
+      },
+      select: { accommodationUnit: { select: { accommodationTypeId: true } } },
+    });
     return packageRecord.requirements.map(({ accommodationType, quantity }) => {
       const reservedUnits =
         requirementTotals.find(
           ({ accommodationTypeId }) =>
             accommodationTypeId === accommodationType.id,
         )?._sum.quantity ?? 0;
+      const heldUnits = reviewHolds.filter(
+        ({ accommodationUnit }) =>
+          accommodationUnit.accommodationTypeId === accommodationType.id,
+      ).length;
       return {
         accommodationTypeId: accommodationType.id,
         accommodationTypeName: accommodationType.name,
         requiredUnits: quantity,
         activeUnits: accommodationType._count.units,
-        reservedUnits,
+        reservedUnits: reservedUnits + heldUnits,
         availableUnits: Math.max(
-          accommodationType._count.units - reservedUnits,
+          accommodationType._count.units - reservedUnits - heldUnits,
           0,
         ),
       };

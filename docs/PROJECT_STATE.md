@@ -33,12 +33,17 @@ checks; full verified payment creates a confirmed booking. No pre-submission
 minute countdown is assumed. Review-hold schema, reconciliation, and legacy
 contract rollout remain to finalize.
 
-Prerequisite Part 1 is ready for owner review: additive payment-review request
-persistence/migration and combined checkout/payment text validation are implemented.
-Lint, 38 unit suites (197 tests), build, and Prisma validation pass. Migration
-is not applied; existing booking routes still use the legacy flow. No commit
-has been made. Submission/holds, staff review/conversion, and legacy transition
-are the subsequent review parts.
+Prerequisite Part 1 is approved and committed as `86f7491`. Part 2 combined
+checkout/proof submission and lookup, versioned snapshots, review-held capacity/
+units, and idempotent private-proof handling are implemented for owner review.
+Price/amount/inventory conflicts retain a reconciliation request without a hold.
+Migrations are not applied. Staff review/conversion is Part 3; existing booking
+routes and deposit settings still use the legacy flow until Part 4. Part 2 has
+not been committed.
+
+Part 2 verification passes: lint, formatting, build, Prisma validation, 39 unit
+suites (215 tests), and 20 E2E suites (85 tests). Tests use mocked persistence;
+live migration/constraint verification remains before database rollout.
 
 ## Known issues and attention
 
@@ -49,8 +54,8 @@ are the subsequent review parts.
 
 ## Next planned work
 
-1. Review prerequisite Part 1, then commit only after owner approval.
-2. Implement combined submission/holds, staff conversion, and legacy transition
-   in separate review parts.
+1. Review prerequisite Part 2, then commit only after owner approval.
+2. Implement staff conversion/rejection and legacy transition in separate review
+   parts.
 3. Finalize configurable arrival/departure times and implement stay operations.
 4. Follow with reservation-linked/walk-in equipment rental operations.

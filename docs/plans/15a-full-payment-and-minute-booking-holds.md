@@ -3,8 +3,9 @@
 ## Status
 
 Scope revised on 2026-09-12 following owner clarification. Implement this before
-stay operations. Part 1 foundation is implemented and awaiting owner review.
-Existing runtime routes remain unchanged.
+stay operations. Part 1 is approved and committed as `86f7491`. Part 2 combined
+submission and review holds is implemented and awaiting owner review. Legacy
+booking routes remain unchanged until Part 4.
 The filename is retained so existing plan links continue to work. Checkout and
 payment proof are submitted together; there is no separate checkout-initiation
 record or pre-submission hold.
@@ -52,7 +53,8 @@ reference and matching email until a confirmed booking reference is issued.
 ## Availability consequence
 
 Because filling out checkout holds no slot, another customer can secure the last
-slot before the combined checkout/proof submission. If unavailable at submission, do not create a reservation or
+slot before the combined checkout/proof submission. If unavailable at submission,
+do not create a reservation or
 promise a review hold. Preserve a reconciliation record for a claimed transfer
 and surface it to staff for refund/alternative resolution; do not discard proof
 or silently book different dates. This is proposed handling to finalize before
@@ -110,10 +112,10 @@ implementation, including what the customer sees and how staff records resolutio
 Complete one part, run its checks, and stop for owner review. Commit only after
 the owner approves that part, then continue to the next part as authorized.
 
-1. **Persistence and input contract foundation — ready for review.** Add
+1. **Persistence and input contract foundation — approved/committed.** Add
    `BookingPaymentRequest`, its additive migration, combined multipart text DTO,
    and request-reference lookup DTO. No endpoint or inventory hold is active yet.
-2. **Combined submission and review holds.** Implement validated private file
+2. **Combined submission and review holds — ready for review.** Implement validated private file
    handling, authoritative booking snapshots, price/availability reconciliation,
    shared day-tour/overnight inventory protection, idempotency, and public lookup.
 3. **Staff review and conversion.** Implement queue/detail/reject/approve;
@@ -146,7 +148,55 @@ the owner approves that part, then continue to the next part as authorized.
 - Verification: lint, all 38 unit suites/197 tests, build, and Prisma validation
   passed. Migration SQL was generated from the schema diff and reviewed; it has
   not been applied to a database. No route changed, so route E2E is deferred to
-  the endpoint parts. No commit or deployment has occurred.
+  the endpoint parts. Owner approved and committed as `86f7491`; no deployment
+  or migration application has occurred.
+
+### Part 2 implementation details
+
+- `POST /api/v1/public/booking-payment-requests` receives checkout fields and
+  exactly one private image together. `POST .../lookup` uses `PAYREQ-...` reference
+  plus normalized contact email; mismatches return generic 404.
+- Multipart fields: `packageId`, `startDate`, overnight-only `endDate`,
+  `guestCount`, `firstName`, `lastName`, `email`, `phone`, optional
+  `specialRequests`, `quotedTotalAmount`, `amount`, `method`, optional
+  `externalReference`, UUID `idempotencyKey`, and `file`. Decimal amounts use
+  strings with two fractional digits. Missing/invalid proof never acquires a hold.
+- Server-owned snapshot version 1 preserves catalog, inclusions, requirements,
+  resolved dates, contacts, pricing, and full-payment policy. It reuses existing
+  reservation pricing/date/capacity rules without creating profiles or bookings.
+- Return 201 with `PENDING_REVIEW`/`inventoryHeld=true` only after acquisition.
+  Price change, amount mismatch, or unavailable capacity returns a retained
+  `REQUIRES_RECONCILIATION` request with a stable conflict and
+  `inventoryHeld=false`. This is evidence retention, not a confirmed booking.
+  Existing packages disabled since quoting also produce no inventory hold.
+  Unknown packages or incomplete/nonpositive pricing return 404/409 rather than
+  creating an unusable snapshot.
+- Responses include booking details, decimal totals, review timestamps, and
+  five-minute signed proof access. No provider IDs, fingerprints, settings
+  snapshot, or permanent proof URL is exposed. No booking reference exists
+  before conversion. `inventoryHeld` describes the provisional review hold.
+- Review requests count across packages against shared day-tour capacity.
+  Concrete review-held units count alongside reservation requirements and use
+  the existing assignment exclusion constraint. Its new owner check permits
+  exactly one owner kind; old assignments retain their requirement owners.
+- Existing confirmation and manual assignment overlap queries also respect
+  request-owned holds. Advisory lock keys remain compatible with existing
+  capacity/type/unit operations and are acquired deterministically.
+- Repeated identical submissions reuse the persisted request without new holds
+  or audits. Changed checkout fields or proof bytes conflict. Concurrent retry
+  rechecks the key under transaction lock and cleans up unused private uploads.
+  Rollback cleans up uploaded proof; response signing failure never deletes
+  committed evidence. Provider failures use sanitized 502 responses.
+- Staff review, rejection/release, reconciliation resolution, and conversion
+  endpoints are Part 3. The new flow has no automatic review-hold expiry.
+- The additive Part 2 migration has not been applied. Existing legacy creation,
+  deposit settings, quote contract, and proof routes remain available until the
+  Part 4 rollout; this is not yet the completed payment-first cutover.
+- Verification: lint, formatting, build, Prisma validation, all 39 unit suites
+  (215 tests), and all 20 E2E suites (85 tests) pass. E2E required permission to
+  bind local HTTP ports outside the filesystem sandbox. Tests use mocked
+  persistence/providers; migrations and live PostgreSQL concurrency have not
+  been exercised against a database. No Part 2 commit or deployment occurred.
 
 ## Verification
 

@@ -25,6 +25,10 @@ import { SettingsModule } from '../settings/settings.module';
     ReservationExpirationService,
     ReservationConfirmationService,
   ],
-  exports: [ReservationConfirmationService],
+  exports: [
+    ReservationConfirmationService,
+    ReservationsService,
+    ReservationExpirationService,
+  ],
 })
 export class ReservationsModule {}

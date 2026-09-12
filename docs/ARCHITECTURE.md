@@ -28,7 +28,9 @@ CORS, and structured logging form the HTTP boundary.
   expiration, status management, and accommodation assignment.
 - `guests`: reusable guest profiles and reservation-specific occupants.
 - `payments`: append-style payment/refund ledger, balances, proof submissions,
-  review, and deposit-driven confirmation.
+  legacy proof review/deposit-driven confirmation, plus combined checkout/proof
+  requests and provisional review holds. New-request approval/conversion is
+  pending the next implementation part.
 - `health`, `config`, `prisma`, `common`: operational infrastructure.
 
 ## Data flow and relationships
@@ -39,6 +41,12 @@ CORS, and structured logging form the HTTP boundary.
 - Reservations link one contact guest profile to reservation-specific occupants
   and can assign concrete accommodation units. PostgreSQL constraints and
   transaction/advisory locks prevent overlapping blocking assignments/bookings.
+- Combined checkout/payment-proof submission stores a separate versioned booking
+  snapshot without creating a reservation or guest profile. Accepted requests
+  hold shared day-tour capacity and concrete accommodation units during review.
+  Review-held units use `ReservationUnitAssignment` with a payment-request owner;
+  the same exclusion constraint protects both review holds and booked units.
+  Price/amount/inventory conflicts retain proof for reconciliation without a hold.
 - Equipment supports quantity-tracked stock or individually tracked assets;
   individual assets inherit their type gallery in API responses.
 - Money is persisted as PostgreSQL decimal and serialized as decimal strings.

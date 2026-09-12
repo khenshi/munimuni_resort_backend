@@ -12,6 +12,8 @@ import { PublicPaymentSubmissionsController } from './public-payment-submissions
 import { PaymentSubmissionsService } from './payment-submissions.service';
 import { PaymentSubmissionReviewController } from './payment-submission-review.controller';
 import { PaymentSubmissionReviewService } from './payment-submission-review.service';
+import { BookingPaymentRequestsService } from './booking-payment-requests.service';
+import { PublicBookingPaymentRequestsController } from './public-booking-payment-requests.controller';
 
 @Module({
   imports: [AuditModule, MediaModule, ReservationsModule],
@@ -21,11 +23,13 @@ import { PaymentSubmissionReviewService } from './payment-submission-review.serv
     PaymentRefundActionsController,
     PublicPaymentSubmissionsController,
     PaymentSubmissionReviewController,
+    PublicBookingPaymentRequestsController,
   ],
   providers: [
     PaymentsService,
     PaymentSubmissionsService,
     PaymentSubmissionReviewService,
+    BookingPaymentRequestsService,
   ],
   exports: [PaymentsService],
 })

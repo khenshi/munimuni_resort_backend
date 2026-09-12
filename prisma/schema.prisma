@@ -425,6 +425,7 @@ model BookingPaymentRequest {
   reference              String                         @unique @db.VarChar(32)
   status                 BookingPaymentRequestStatus    @default(PENDING_REVIEW)
   packageId              String                         @map("package_id") @db.Uuid
+  packageType            PackageType                    @map("package_type")
   package                Package                        @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   startDate              DateTime                       @map("start_date") @db.Date
   endDate                DateTime                       @map("end_date") @db.Date
@@ -451,6 +452,7 @@ model BookingPaymentRequest {
   rejectionReason        String?                        @map("rejection_reason") @db.VarChar(500)
   reservationId          String?                        @unique @map("reservation_id") @db.Uuid
   reservation            Reservation?                   @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  unitHolds              ReservationUnitAssignment[]
   idempotencyKey         String                         @unique @map("idempotency_key") @db.Uuid
   idempotencyFingerprint String                         @map("idempotency_fingerprint") @db.VarChar(64)
 
@@ -592,17 +594,20 @@ model ReservationAccommodationRequirement {
 }
 
 model ReservationUnitAssignment {
-  id                       String                              @id @default(uuid()) @db.Uuid
-  reservationRequirementId String                              @map("reservation_requirement_id") @db.Uuid
-  reservationRequirement   ReservationAccommodationRequirement @relation(fields: [reservationRequirementId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  accommodationUnitId      String                              @map("accommodation_unit_id") @db.Uuid
-  accommodationUnit        AccommodationUnit                   @relation(fields: [accommodationUnitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  startDate                DateTime                            @map("start_date") @db.Date
-  endDate                  DateTime                            @map("end_date") @db.Date
-  blocksAvailability       Boolean                             @default(true) @map("blocks_availability")
-  createdAt                DateTime                            @default(now()) @map("created_at") @db.Timestamptz(3)
+  id                       String                               @id @default(uuid()) @db.Uuid
+  reservationRequirementId String?                              @map("reservation_requirement_id") @db.Uuid
+  reservationRequirement   ReservationAccommodationRequirement? @relation(fields: [reservationRequirementId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  bookingPaymentRequestId  String?                              @map("booking_payment_request_id") @db.Uuid
+  bookingPaymentRequest    BookingPaymentRequest?               @relation(fields: [bookingPaymentRequestId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  accommodationUnitId      String                               @map("accommodation_unit_id") @db.Uuid
+  accommodationUnit        AccommodationUnit                    @relation(fields: [accommodationUnitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  startDate                DateTime                             @map("start_date") @db.Date
+  endDate                  DateTime                             @map("end_date") @db.Date
+  blocksAvailability       Boolean                              @default(true) @map("blocks_availability")
+  createdAt                DateTime                             @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@unique([reservationRequirementId, accommodationUnitId])
+  @@unique([bookingPaymentRequestId, accommodationUnitId])
   @@index([accommodationUnitId, blocksAvailability])
   @@map("reservation_unit_assignments")
 }
