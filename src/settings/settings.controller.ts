@@ -20,8 +20,6 @@ import { SettingsService } from './settings.service';
 
 const SETTINGS_EXAMPLE = {
   dayTourDailyCapacity: 100,
-  reservationDepositPercentage: 50,
-  reservationPaymentWindowHours: 24,
   updatedAt: '2026-08-29T00:00:00.000Z',
 };
 

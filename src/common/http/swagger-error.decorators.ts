@@ -8,6 +8,7 @@ const errorNames: Partial<Record<HttpStatus, string>> = {
   [HttpStatus.FORBIDDEN]: 'Forbidden',
   [HttpStatus.NOT_FOUND]: 'Not Found',
   [HttpStatus.CONFLICT]: 'Conflict',
+  [HttpStatus.GONE]: 'Gone',
   [HttpStatus.TOO_MANY_REQUESTS]: 'Too Many Requests',
   [HttpStatus.BAD_GATEWAY]: 'Bad Gateway',
   [HttpStatus.SERVICE_UNAVAILABLE]: 'Service Unavailable',
@@ -109,3 +110,6 @@ export const ApiRateLimitError = () =>
 
 export const ApiServiceUnavailableError = (description: string) =>
   ApiErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, description);
+
+export const ApiGoneError = (description: string) =>
+  ApiErrorResponse(HttpStatus.GONE, description);

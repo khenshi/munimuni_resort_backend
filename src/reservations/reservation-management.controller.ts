@@ -3,6 +3,8 @@ import {
   Controller,
   Get,
   HttpStatus,
+  HttpCode,
+  GoneException,
   Param,
   Patch,
   Post,
@@ -19,6 +21,7 @@ import {
 } from '../auth/decorators/auth.decorators';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import {
+  ApiGoneError,
   ApiConflictError,
   ApiNotFoundError,
   ApiProtectedErrors,
@@ -27,7 +30,6 @@ import {
 import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
 import {
   ListReservationsQueryDto,
-  CreatePublicReservationDto,
   ExtendPaymentDeadlineDto,
   ReplaceReservationAssignmentsDto,
   ReservationIdParamsDto,
@@ -37,7 +39,7 @@ import {
   UpdateReservationStatusDto,
 } from './dto/reservations.dto';
 import { ReservationManagementService } from './reservation-management.service';
-import { ReservationsService } from './reservations.service';
+import { RETIRED_RESERVATION_CREATION_MESSAGE } from './reservation-checkout.constants';
 import {
   STAFF_RESERVATION_EXAMPLE,
   STAFF_RESERVATION_LIST_EXAMPLE,
@@ -48,37 +50,19 @@ import {
 @ApiProtectedErrors()
 @Controller('reservations')
 export class ReservationManagementController {
-  constructor(
-    private readonly reservations: ReservationManagementService,
-    private readonly booking: ReservationsService,
-  ) {}
+  constructor(private readonly reservations: ReservationManagementService) {}
 
   @Post()
   @RequirePermissions('reservations:create')
-  @ApiOperation({ summary: 'Create a reservation on behalf of a customer' })
-  @ApiValidationError()
-  @ApiNotFoundError('Package not found')
-  @ApiConflictError('The package is unavailable or pricing is incomplete')
-  @ApiSuccessExample(
-    StaffReservationResponseDto,
-    STAFF_RESERVATION_EXAMPLE,
-    HttpStatus.CREATED,
-  )
-  @ZodResponse({
-    status: HttpStatus.CREATED,
-    type: StaffReservationResponseDto,
+  @HttpCode(HttpStatus.GONE)
+  @ApiOperation({
+    summary: 'Retired unpaid staff reservation creation',
+    deprecated: true,
+    description: RETIRED_RESERVATION_CREATION_MESSAGE,
   })
-  async create(
-    @CurrentUser() actor: AccessTokenPayload,
-    @Body() dto: CreatePublicReservationDto,
-    @Req() request: Request,
-  ): Promise<StaffReservationResponseDto> {
-    const id = await this.booking.createStaff(
-      actor,
-      dto,
-      this.context(request),
-    );
-    return this.reservations.findOne(id);
+  @ApiGoneError(RETIRED_RESERVATION_CREATION_MESSAGE)
+  create(): never {
+    throw new GoneException(RETIRED_RESERVATION_CREATION_MESSAGE);
   }
 
   @Get()

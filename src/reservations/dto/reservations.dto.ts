@@ -235,10 +235,9 @@ export class PublicReservationQuoteResponseDto extends createZodDto(
       entranceSubtotal: money,
       totalAmount: money,
     }),
-    deposit: z.object({
-      percentage: z.number().int().min(1).max(100),
+    payment: z.object({
+      fullPaymentRequired: z.literal(true),
       requiredAmount: money,
-      paymentWindowHours: z.number().int().positive(),
     }),
   }),
 ) {}

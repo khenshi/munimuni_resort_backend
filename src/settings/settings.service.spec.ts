@@ -33,8 +33,6 @@ describe('SettingsService', () => {
   it('returns the singleton settings record', async () => {
     await expect(service.findOne()).resolves.toEqual({
       dayTourDailyCapacity: 100,
-      reservationDepositPercentage: 50,
-      reservationPaymentWindowHours: 24,
       updatedAt: '2026-08-29T00:00:00.000Z',
     });
   });
@@ -54,6 +52,11 @@ describe('SettingsService', () => {
       ),
     ).resolves.toMatchObject({ dayTourDailyCapacity: 150 });
 
+    expect(database.resortSetting.update).toHaveBeenCalledWith({
+      where: { id: 1 },
+      data: { dayTourDailyCapacity: 150 },
+    });
+
     expect(audit.record).toHaveBeenCalledWith(
       {
         actorUserId: 'user-id',
@@ -63,13 +66,9 @@ describe('SettingsService', () => {
         details: {
           before: {
             dayTourDailyCapacity: 100,
-            reservationDepositPercentage: 50,
-            reservationPaymentWindowHours: 24,
           },
           after: {
             dayTourDailyCapacity: 150,
-            reservationDepositPercentage: 50,
-            reservationPaymentWindowHours: 24,
           },
         },
         context: { ipAddress: '127.0.0.1' },

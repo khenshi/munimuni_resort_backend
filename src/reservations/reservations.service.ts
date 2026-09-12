@@ -427,14 +427,6 @@ export class ReservationsService {
     );
   }
 
-  async createPublic(
-    dto: CreatePublicReservationDto,
-    context: SessionContext,
-  ): Promise<PublicReservationResponseDto> {
-    const created = await this.createReservation(dto, context);
-    return created.response;
-  }
-
   async quotePublic(
     dto: QuotePublicReservationDto,
   ): Promise<PublicReservationQuoteResponseDto> {
@@ -462,10 +454,6 @@ export class ReservationsService {
       endDate,
       dto.guestCount,
     );
-    const requiredDepositAmount = pricing.totalAmount
-      .mul(settings.reservationDepositPercentage)
-      .div(100)
-      .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 
     return {
       package: {
@@ -500,150 +488,11 @@ export class ReservationsService {
         entranceSubtotal: pricing.entranceSubtotal.toFixed(2),
         totalAmount: pricing.totalAmount.toFixed(2),
       },
-      deposit: {
-        percentage: settings.reservationDepositPercentage,
-        requiredAmount: requiredDepositAmount.toFixed(2),
-        paymentWindowHours: settings.reservationPaymentWindowHours,
+      payment: {
+        fullPaymentRequired: true,
+        requiredAmount: pricing.totalAmount.toFixed(2),
       },
     };
-  }
-
-  async createStaff(
-    actor: AccessTokenPayload,
-    dto: CreatePublicReservationDto,
-    context: SessionContext,
-  ): Promise<string> {
-    const created = await this.createReservation(dto, context, actor.sub);
-    return created.id;
-  }
-
-  private async createReservation(
-    dto: CreatePublicReservationDto,
-    context: SessionContext,
-    actorUserId?: string,
-  ): Promise<{ id: string; response: PublicReservationResponseDto }> {
-    await this.expiration.expireDue();
-    return this.prisma.$transaction(
-      async (transaction) => {
-        const packageRecord = await transaction.package.findFirst({
-          where: { id: dto.packageId, status: PackageStatus.ACTIVE },
-          select: reservationPackageSelect,
-        });
-        if (!packageRecord) throw new NotFoundException('Package not found');
-
-        const { startDate, endDate } = this.resolveDates(packageRecord, dto);
-        const settings = await this.settings.get(transaction);
-        await this.lockAvailability(transaction, packageRecord, startDate);
-        const availability = await this.calculateAvailability(
-          transaction,
-          packageRecord,
-          startDate,
-          endDate,
-          dto.guestCount,
-          settings.dayTourDailyCapacity,
-        );
-        if (!availability.available) {
-          throw new ConflictException({
-            statusCode: 409,
-            error: 'Conflict',
-            message: 'The selected package is no longer available',
-            unavailableReasons: availability.unavailableReasons,
-          });
-        }
-
-        const pricing = await this.calculatePricing(
-          transaction,
-          packageRecord,
-          startDate,
-          endDate,
-          dto.guestCount,
-        );
-        const depositPercentage = settings.reservationDepositPercentage;
-        const paymentWindowHours = settings.reservationPaymentWindowHours;
-        const requiredDepositAmount = pricing.totalAmount
-          .mul(depositPercentage)
-          .div(100)
-          .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-        const paymentDeadline = new Date(
-          Date.now() + paymentWindowHours * 60 * 60 * 1000,
-        );
-        const guestProfile = await this.guestProfiles.findOrCreateForBooking(
-          transaction,
-          {
-            firstName: dto.firstName,
-            lastName: dto.lastName,
-            email: dto.email,
-            phone: dto.phone,
-          },
-          context,
-        );
-        const record = await transaction.reservation.create({
-          data: {
-            bookingReference: this.generateBookingReference(),
-            guestProfileId: guestProfile.id,
-            packageId: packageRecord.id,
-            packageName: packageRecord.name,
-            packageType: packageRecord.type,
-            pricingMode: packageRecord.pricingMode,
-            startDate,
-            endDate,
-            guestCount: dto.guestCount,
-            contactFirstName: dto.firstName,
-            contactLastName: dto.lastName,
-            contactEmail: dto.email,
-            contactPhone: dto.phone,
-            specialRequests: dto.specialRequests,
-            packageBasePrice: pricing.packageBasePrice,
-            entrancePricePerGuest: pricing.entrancePricePerGuest,
-            includedGuests: packageRecord.includedGuests,
-            chargedEntranceGuestCount: pricing.chargedEntranceGuestCount,
-            packageSubtotal: pricing.packageSubtotal,
-            entranceSubtotal: pricing.entranceSubtotal,
-            totalAmount: pricing.totalAmount,
-            depositPercentage,
-            requiredDepositAmount,
-            paymentDeadline,
-            inclusions: {
-              create: packageRecord.inclusions.map(({ text, position }) => ({
-                text,
-                position,
-              })),
-            },
-            accommodationRequirements: {
-              create: packageRecord.requirements.map(
-                ({ accommodationType, quantity }) => ({
-                  accommodationTypeId: accommodationType.id,
-                  accommodationTypeName: accommodationType.name,
-                  maxGuestsPerUnit: accommodationType.maxGuests,
-                  quantity,
-                }),
-              ),
-            },
-          },
-          select: reservationSelect,
-        });
-        await this.audit.record(
-          {
-            actorUserId,
-            action: 'RESERVATION_CREATED',
-            targetType: 'RESERVATION',
-            targetId: record.id,
-            details: {
-              packageId: record.packageId,
-              packageType: record.packageType,
-              startDate: this.toDateString(record.startDate),
-              endDate: this.toDateString(record.endDate),
-              guestCount: record.guestCount,
-              totalAmount: record.totalAmount.toFixed(2),
-            },
-            context,
-          },
-          transaction,
-        );
-        return { id: record.id, response: this.toPublicResponse(record) };
-      },
-      { timeout: 10_000 },
-    );
   }
 
   async lookupPublic(

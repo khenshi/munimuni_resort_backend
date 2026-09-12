@@ -36,7 +36,7 @@ export class SettingsService {
       const before = await this.get(transaction);
       const after = await transaction.resortSetting.update({
         where: { id: 1 },
-        data: dto,
+        data: { dayTourDailyCapacity: dto.dayTourDailyCapacity },
       });
       await this.audit.record(
         {
@@ -59,8 +59,6 @@ export class SettingsService {
   private values(settings: ResortSetting) {
     return {
       dayTourDailyCapacity: settings.dayTourDailyCapacity,
-      reservationDepositPercentage: settings.reservationDepositPercentage,
-      reservationPaymentWindowHours: settings.reservationPaymentWindowHours,
     };
   }
 

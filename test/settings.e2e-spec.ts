@@ -10,8 +10,6 @@ import { SettingsService } from '../src/settings/settings.service';
 
 const response = {
   dayTourDailyCapacity: 100,
-  reservationDepositPercentage: 50,
-  reservationPaymentWindowHours: 24,
   updatedAt: '2026-08-29T00:00:00.000Z',
 };
 
@@ -81,6 +79,24 @@ describe('Resort settings routes (e2e)', () => {
       .expect(200)
       .expect({ ...response, dayTourDailyCapacity: 150 });
   });
+
+  it.each([
+    { reservationDepositPercentage: 50 },
+    { reservationPaymentWindowHours: 24 },
+    { dayTourDailyCapacity: 150, reservationDepositPercentage: 100 },
+    {},
+  ])(
+    'rejects retired settings rather than silently ignoring them: %j',
+    async (body) => {
+      const accessToken = await token(['settings:update']);
+      await request(app.getHttpServer())
+        .patch('/api/v1/settings')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send(body)
+        .expect(400);
+      expect(settings.update).not.toHaveBeenCalled();
+    },
+  );
 
   afterAll(async () => app.close());
 });

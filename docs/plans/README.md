@@ -20,10 +20,10 @@ is in scope definition. Frontend integration is complete. First implement the
 [payment-first reservation prerequisite](./15a-full-payment-and-minute-booking-holds.md);
 checkout and proof arrive together, then accepted proof holds inventory during
 review. No separate unpaid checkout record or minute countdown is planned.
-Review-hold design, reconciliation, and legacy rollout remain to finalize.
-Prerequisite Parts 1 and 2 are approved and committed. Part 3 staff review,
-conversion into fully paid confirmed bookings, and rejection/release are ready
-for owner review; legacy creation/settings transition remains Part 4.
+Prerequisite Parts 1–3 are approved and committed. Part 4 retires unpaid creation,
+changes quotes/settings, and preserves historical booking/proof behavior; it is
+approved and ready to commit. Reconciliation resolution and database rollout remain.
+See the [frontend transition guide](./payment-first-frontend-transition.md).
 
 ## Completed plan records
 

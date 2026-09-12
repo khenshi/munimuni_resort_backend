@@ -99,10 +99,17 @@ describe('Swagger response examples (e2e)', () => {
       paths['/api/v1/public/packages/{slug}/availability']?.get?.responses?.[
         '200'
       ]?.content?.['application/json'];
+    for (const path of [
+      '/api/v1/public/reservations',
+      '/api/v1/reservations',
+    ]) {
+      expect(paths[path]?.post?.deprecated).toBe(true);
+      expect(paths[path]?.post?.responses?.['410']).toBeDefined();
+      expect(paths[path]?.post?.responses?.['201']).toBeUndefined();
+    }
     const publicReservation =
-      paths['/api/v1/public/reservations']?.post?.responses?.['201']?.content?.[
-        'application/json'
-      ];
+      paths['/api/v1/public/reservations/lookup']?.post?.responses?.['200']
+        ?.content?.['application/json'];
     const staffReservation =
       paths['/api/v1/reservations/{id}']?.get?.responses?.['200']?.content?.[
         'application/json'

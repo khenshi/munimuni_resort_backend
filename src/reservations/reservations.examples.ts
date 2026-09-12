@@ -43,10 +43,9 @@ export const PUBLIC_RESERVATION_QUOTE_EXAMPLE = {
     entranceSubtotal: '0.00',
     totalAmount: '37500.00',
   },
-  deposit: {
-    percentage: 50,
-    requiredAmount: '18750.00',
-    paymentWindowHours: 24,
+  payment: {
+    fullPaymentRequired: true,
+    requiredAmount: '37500.00',
   },
 };
 

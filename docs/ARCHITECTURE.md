@@ -24,14 +24,14 @@ CORS, and structured logging form the HTTP boundary.
 - `audit`, `settings`: security history and mutable resort policies.
 - `accommodations`, `packages`, `equipment`, `media`: sellable profiles,
   physical inventory, and image metadata/storage integration.
-- `reservations`: public/staff creation, quotes, capacity/pricing snapshots,
+- `reservations`: quotes, payment-reviewed creation, capacity/pricing snapshots,
   expiration, status management, and accommodation assignment.
 - `guests`: reusable guest profiles and reservation-specific occupants.
 - `payments`: append-style payment/refund ledger, balances, proof submissions,
   legacy proof review/deposit-driven confirmation, plus combined checkout/proof
   requests, provisional review holds, and staff approval/rejection. Approval
-  creates a fully paid confirmed reservation; legacy creation/settings cutover
-  is pending the next implementation part.
+  creates a fully paid confirmed reservation. Unpaid public/staff creation routes
+  are retired with 410; settings expose day-tour capacity only.
 - `health`, `config`, `prisma`, `common`: operational infrastructure.
 
 ## Data flow and relationships
@@ -58,7 +58,8 @@ CORS, and structured logging form the HTTP boundary.
   individual assets inherit their type gallery in API responses.
 - Money is persisted as PostgreSQL decimal and serialized as decimal strings.
   Day-tour capacity is shared; overnight capacity and accommodation overlap are
-  evaluated separately. Public quotes are estimates; creation is authoritative.
+  evaluated separately. Public quotes require full payment but remain estimates; combined submission
+  rechecks current pricing and availability.
 
 ## Authentication and authorization
 

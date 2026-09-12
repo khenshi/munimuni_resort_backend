@@ -164,6 +164,7 @@ model Permission {
 model ResortSetting {
   id                            Int      @id @default(1)
   dayTourDailyCapacity          Int      @default(100) @map("day_tour_daily_capacity")
+  // Retained legacy policy values; no longer exposed or used for new bookings.
   reservationDepositPercentage  Int      @default(50) @map("reservation_deposit_percentage")
   reservationPaymentWindowHours Int      @default(24) @map("reservation_payment_window_hours")
   createdAt                     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)

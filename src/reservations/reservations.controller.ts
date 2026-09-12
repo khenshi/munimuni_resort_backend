@@ -7,24 +7,22 @@ import {
   Param,
   Post,
   Query,
-  Req,
+  GoneException,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { ZodResponse } from 'nestjs-zod';
 import { Public } from '../auth/decorators/auth.decorators';
-import type { SessionContext } from '../auth/auth.types';
 import {
+  ApiGoneError,
   ApiNotFoundError,
   ApiRateLimitError,
   ApiConflictError,
   ApiValidationError,
 } from '../common/http/swagger-error.decorators';
 import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
-import type { Request } from 'express';
 import {
   CheckPackageAvailabilityQueryDto,
-  CreatePublicReservationDto,
   LookupPublicReservationDto,
   PackageAvailabilityParamsDto,
   PackageAvailabilityResponseDto,
@@ -38,6 +36,7 @@ import {
   PUBLIC_RESERVATION_QUOTE_EXAMPLE,
 } from './reservations.examples';
 import { ReservationsService } from './reservations.service';
+import { RETIRED_RESERVATION_CREATION_MESSAGE } from './reservation-checkout.constants';
 
 @ApiTags('Public Reservations')
 @Controller('public/packages')
@@ -93,25 +92,16 @@ export class PublicReservationsController {
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post()
-  @ApiOperation({ summary: 'Create a reservation without a customer account' })
-  @ApiValidationError()
-  @ApiNotFoundError('Package not found')
-  @ApiConflictError('The package is unavailable or pricing is incomplete')
-  @ApiRateLimitError()
-  @ApiSuccessExample(
-    PublicReservationResponseDto,
-    PUBLIC_RESERVATION_EXAMPLE,
-    HttpStatus.CREATED,
-  )
-  @ZodResponse({
-    status: HttpStatus.CREATED,
-    type: PublicReservationResponseDto,
+  @HttpCode(HttpStatus.GONE)
+  @ApiOperation({
+    summary: 'Retired unpaid reservation creation',
+    deprecated: true,
+    description: RETIRED_RESERVATION_CREATION_MESSAGE,
   })
-  create(
-    @Body() dto: CreatePublicReservationDto,
-    @Req() request: Request,
-  ): Promise<PublicReservationResponseDto> {
-    return this.reservations.createPublic(dto, this.context(request));
+  @ApiGoneError(RETIRED_RESERVATION_CREATION_MESSAGE)
+  @ApiRateLimitError()
+  create(): never {
+    throw new GoneException(RETIRED_RESERVATION_CREATION_MESSAGE);
   }
 
   @Public()
@@ -128,13 +118,5 @@ export class PublicReservationsController {
     @Body() dto: LookupPublicReservationDto,
   ): Promise<PublicReservationResponseDto> {
     return this.reservations.lookupPublic(dto);
-  }
-
-  private context(request: Request): SessionContext {
-    const userAgent = request.headers['user-agent'];
-    return {
-      ipAddress: request.ip,
-      userAgent: typeof userAgent === 'string' ? userAgent : undefined,
-    };
   }
 }

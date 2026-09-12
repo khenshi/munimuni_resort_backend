@@ -4,8 +4,7 @@
 
 Scope revised on 2026-09-12 following owner clarification. Implement this before
 stay operations. Parts 1 and 2 are approved and committed as `86f7491` and
-`6acd4b8`. Part 3 staff review/conversion is implemented and awaiting owner review. Legacy
-booking routes remain unchanged until Part 4.
+`6acd4b8`. Part 3 is approved and committed as `e401252`. Part 4 legacy cutover is implemented and approved; its commit is next.
 The filename is retained so existing plan links continue to work. Checkout and
 payment proof are submitted together; there is no separate checkout-initiation
 record or pre-submission hold.
@@ -57,8 +56,8 @@ slot before the combined checkout/proof submission. If unavailable at submission
 do not create a reservation or
 promise a review hold. Preserve a reconciliation record for a claimed transfer
 and surface it to staff for refund/alternative resolution; do not discard proof
-or silently book different dates. This is proposed handling to finalize before
-implementation, including what the customer sees and how staff records resolution.
+or silently book different dates. Evidence retention without a hold is implemented. The separate refund/alternative
+resolution workflow remains to be agreed.
 
 ## Implementation scope
 
@@ -100,10 +99,11 @@ implementation, including what the customer sees and how staff records resolutio
 
 ## Decisions to finalize before implementation
 
-- Finalize payment-review request/hold schema and combined multipart contract.
+- Request/hold schema and combined multipart contract are implemented.
   The review record begins at proof submission, not at unpaid checkout initiation.
 - Unavailable-slot/partial-transfer reconciliation and customer messaging.
-- Existing pending reservation/proof rollout and legacy API compatibility.
+- Historical pending/proof compatibility is preserved; coordinated release and
+  live database verification remain before rollout.
 - Resubmission after rejection: recommended to start fresh checkout with new
   availability and price checks, while preserving original proof history.
 
@@ -118,10 +118,10 @@ the owner approves that part, then continue to the next part as authorized.
 2. **Combined submission and review holds — approved/committed.** Implement validated private file
    handling, authoritative booking snapshots, price/availability reconciliation,
    shared day-tour/overnight inventory protection, idempotency, and public lookup.
-3. **Staff review and conversion — ready for review.** Implement queue/detail/reject/approve;
+3. **Staff review and conversion — approved/committed.** Implement queue/detail/reject/approve;
    approval atomically transfers holds into one fully paid confirmed reservation
    and verified payment. Reuse existing review permissions and add contract examples.
-4. **Legacy flow transition and integration.** Prevent new unpaid reservations,
+4. **Legacy flow transition and integration — approved.** Prevent new unpaid reservations,
    align staff paid-booking creation and settings, preserve historical booking/
    proof access, and document frontend migration and completed behavior.
 
@@ -253,8 +253,30 @@ Desk role grant is needed.
   rejection release, permission/validation boundaries, examples, and null-deadline
   serialization. Persistence/providers are mocked; migrations and PostgreSQL
   lock/constraint behavior have not been verified against a live database.
-- Part 3 migration is not applied, and Part 3 has not been committed or deployed.
-  Legacy booking creation/settings cutover remains Part 4.
+- Part 3 is approved and committed as `e401252`. Its migration remains unapplied;
+  no deployment has occurred.
+
+### Part 4 implementation details
+
+- Removed the service paths that created unpaid reservations. Public and staff
+  creation routes return 410 with combined submission guidance, are deprecated
+  in Swagger, and expose no 201 success contract. Staff authorization remains.
+- Staff new bookings follow the same checkout/proof request and full-payment
+  approval flow; `reservations:create` cannot bypass money-review authority.
+  No additional cash/offline API is assumed.
+- Quotes return `payment={fullPaymentRequired:true,requiredAmount:totalAmount}`
+  instead of deposit/window policy. Settings expose/update only daily capacity;
+  strict validation rejects retired/unknown keys rather than ignoring them.
+- Retained legacy settings database columns as unused compatibility data. No
+  migration or backfill is needed for Part 4. Existing pending/confirmed booking,
+  proof, deadline, ledger, refund, and snapshot behavior is unchanged.
+- Frontend breaking contracts and coordinated release requirements are documented
+  in the [transition guide](./payment-first-frontend-transition.md).
+- Verification passes: lint, formatting, build, Prisma validation, 40 unit suites
+  (242 tests), and 21 E2E suites (95 tests). Retirement, preserved ownership lookup,
+  full-payment quote output, strict settings validation, guards, and Swagger
+  deprecation/error contracts are covered. Part 4 is approved and ready to commit;
+  prior migrations remain unapplied, and live PostgreSQL verification is pending.
 
 ## Verification
 

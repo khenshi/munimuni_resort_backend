@@ -30,20 +30,23 @@ First implement [payment-first reservations and proof-review holds](./plans/15a-
 checkout and proof are submitted together; no record or inventory hold exists
 before submission. Accepted proof acquires a review hold after price/availability
 checks; full verified payment creates a confirmed booking. No pre-submission
-minute countdown is assumed. Review-hold schema, reconciliation, and legacy
-contract rollout remain to finalize.
+minute countdown is assumed. Review holds and conversion are implemented; reconciliation resolution and
+deployment rollout remain separate work.
 
-Prerequisite Parts 1 and 2 are approved and committed as `86f7491` and `6acd4b8`.
-Part 3 staff queue/detail, approval into one fully paid confirmed reservation,
-hold transfer, and rejection/release are implemented for owner review. Review
-uses existing `payments:review` authority. Paid-at-creation bookings have nullable
-payment deadlines; legacy pending deadlines remain intact. Part 3 is uncommitted.
+Prerequisite Parts 1–3 are approved and committed as `86f7491`, `6acd4b8`, and
+`e401252`. Part 4 legacy cutover is approved and ready to commit:
+both unpaid creation routes return 410, new quotes require full payment, settings
+expose/update capacity only, and staff use combined proof submission plus
+`payments:review` approval. Historical reservations, proofs, money, deposit
+snapshots, and pending deadlines retain their existing behavior. See the
+[frontend transition guide](./plans/payment-first-frontend-transition.md).
 
-Part 3 verification passes: lint, formatting, build, Prisma validation, 40 unit
-suites (243 tests), and 21 E2E suites (91 tests). Migrations are not applied;
-tests use mocked persistence, and live constraint/concurrency verification remains
-before database rollout. Existing booking routes/deposit settings still use the
-legacy flow until Part 4. Reconciliation requests cannot directly be approved.
+Part 4 verification passes: lint, formatting, build, Prisma validation, 40 unit
+suites (242 tests), and 21 E2E suites (95 tests). The three prerequisite migrations remain
+unapplied; tests mock persistence, and live constraint/concurrency verification is
+required before rollout. Part 4 retains unused legacy settings columns and needs
+no new migration. Reconciliation requests cannot directly be approved; automated
+refund/alternative resolution remains separate work.
 
 ## Known issues and attention
 
@@ -54,7 +57,7 @@ legacy flow until Part 4. Reconciliation requests cannot directly be approved.
 
 ## Next planned work
 
-1. Review prerequisite Part 3, then commit only after owner approval.
-2. Finalize and implement the legacy creation/settings transition as Part 4.
+1. Finalize Milestone 15 stay-time defaults, arrival rules, and policy snapshots.
+2. Coordinate frontend/backend cutover and verify migrations/concurrency before rollout.
 3. Finalize configurable arrival/departure times and implement stay operations.
 4. Follow with reservation-linked/walk-in equipment rental operations.
