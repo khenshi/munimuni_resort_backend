@@ -1,5 +1,7 @@
 import {
   CreatePublicReservationDto,
+  ListReservationsQueryDto,
+  UpdateReservationStatusDto,
   LookupPublicReservationDto,
   PublicReservationResponseDto,
   ReplaceReservationAssignmentsDto,
@@ -85,4 +87,32 @@ describe('Reservation DTOs', () => {
       }),
     ).toThrow('Each physical unit may be assigned only once');
   });
+  it.each(['CHECKED_IN', 'CHECKED_OUT'])(
+    'accepts lifecycle state %s for read/filter but not generic mutation',
+    (status) => {
+      expect(ListReservationsQueryDto.schema.parse({ status }).status).toBe(
+        status,
+      );
+      expect(
+        UpdateReservationStatusDto.schema.safeParse({ status }).success,
+      ).toBe(false);
+      const lifecycle = {
+        checkedInAt: '2026-09-05T00:00:00.000Z',
+        checkedOutAt:
+          status === 'CHECKED_OUT' ? '2026-09-05T09:00:00.000Z' : null,
+        checkedInByUserId: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+        checkedOutByUserId: null,
+      };
+      const response = PublicReservationResponseDto.schema.parse({
+        ...PUBLIC_RESERVATION_EXAMPLE,
+        status,
+        lifecycle,
+      });
+      expect(response.lifecycle).toEqual({
+        checkedInAt: lifecycle.checkedInAt,
+        checkedOutAt: lifecycle.checkedOutAt,
+      });
+      expect(response.lifecycle).not.toHaveProperty('checkedInByUserId');
+    },
+  );
 });

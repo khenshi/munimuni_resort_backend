@@ -43,6 +43,8 @@ import {
 const BLOCKING_STATUSES = [
   ReservationStatus.PENDING,
   ReservationStatus.CONFIRMED,
+  ReservationStatus.CHECKED_IN,
+  ReservationStatus.CHECKED_OUT,
 ];
 const reservationPackageSelect = {
   id: true,
@@ -104,6 +106,8 @@ const reservationSelect = {
   depositPercentage: true,
   requiredDepositAmount: true,
   paymentDeadline: true,
+  checkedInAt: true,
+  checkedOutAt: true,
   checkInTime: true,
   checkOutTime: true,
   inclusions: {
@@ -917,6 +921,10 @@ export class ReservationsService {
           checkOutTime: record.checkOutTime,
         },
       ),
+      lifecycle: {
+        checkedInAt: record.checkedInAt?.toISOString() ?? null,
+        checkedOutAt: record.checkedOutAt?.toISOString() ?? null,
+      },
       contact: {
         firstName: record.contactFirstName,
         lastName: record.contactLastName,

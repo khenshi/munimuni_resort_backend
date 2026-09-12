@@ -58,6 +58,10 @@ const staffReservationSelect = {
   depositPercentage: true,
   requiredDepositAmount: true,
   paymentDeadline: true,
+  checkedInByUserId: true,
+  checkedOutByUserId: true,
+  checkedInAt: true,
+  checkedOutAt: true,
   checkInTime: true,
   checkOutTime: true,
   inclusions: {
@@ -104,6 +108,8 @@ const ALLOWED_STATUS_TRANSITIONS: Record<
     ReservationStatus.EXPIRED,
   ],
   CONFIRMED: [ReservationStatus.CANCELLED],
+  CHECKED_IN: [],
+  CHECKED_OUT: [],
   REJECTED: [],
   CANCELLED: [],
   EXPIRED: [],
@@ -593,6 +599,12 @@ export class ReservationManagementService {
           checkOutTime: record.checkOutTime,
         },
       ),
+      lifecycle: {
+        checkedInByUserId: record.checkedInByUserId ?? null,
+        checkedOutByUserId: record.checkedOutByUserId ?? null,
+        checkedInAt: record.checkedInAt?.toISOString() ?? null,
+        checkedOutAt: record.checkedOutAt?.toISOString() ?? null,
+      },
       contact: {
         firstName: record.contactFirstName,
         lastName: record.contactLastName,

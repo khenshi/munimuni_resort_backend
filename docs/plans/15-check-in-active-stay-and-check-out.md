@@ -233,8 +233,7 @@ operations.
 Combined submission, review holds, full-payment approval, rejection/release,
 and legacy creation/settings cutover are implemented. Separate reconciliation
 resolution and database rollout remain. No separate unpaid checkout record or
-pre-submission countdown exists. Stay-time choices below remain required before
-the next implementation part.
+pre-submission countdown exists. Stay-time choices below are finalized.
 
 The remainder of this document is proposed scope for review, including arrival
 date restrictions, reservation-level attendance, frozen assignments during a
@@ -243,7 +242,7 @@ manager override policy is assumed.
 
 ## Next review boundary: configurable stay times
 
-Milestone 15 Part 1 is implemented and ready for owner review.
+Milestone 15 Part 1 is approved and committed as `b47f646`.
 Keep lifecycle actions and occupancy persistence for subsequent reviewed parts.
 
 Part 1 contract implemented:
@@ -294,8 +293,43 @@ scheduled policy contracts without silently implementing attendance.
 - No lifecycle action, early-arrival override, or occupancy record is introduced
   in Part 1. The approved time limits will be enforced by later readiness/actions.
 - Verification passes: lint, formatting, build, Prisma validation, 41 unit suites
-  (257 tests), and 21 E2E suites (100 tests). Part 1 remains uncommitted for owner review;
+  (257 tests), and 21 E2E suites (100 tests). Part 1 is approved and committed as `b47f646`;
   migrations are unapplied and live database verification remains before rollout.
+
+## Part 2: lifecycle/occupancy foundation — ready for review
+
+- `20260912004000_reservation_lifecycle_states` adds CHECKED_IN/CHECKED_OUT.
+  A separate following migration adds constraints after enum additions commit.
+- `20260912005000_reservation_lifecycle_foundation` adds actual timestamps and
+  check-in/out staff links with Restrict deletion behavior. A state check requires
+  arrival metadata for CHECKED_IN, arrival/departure metadata for CHECKED_OUT,
+  departure at/after arrival, and null lifecycle fields for all earlier states.
+  The paid-null-deadline check now permits both lifecycle states.
+- `ReservationUnitOccupancy` / `reservation_unit_occupancies` stores current
+  physical-unit ownership with accommodationUnitId as the primary key,
+  reservation FK, occupiedAt, and reservationId index. It starts empty. Future
+  actions insert/delete occupancy transactionally; assignment/audit history stays.
+  The uniqueness guarantee covers physical accommodation units, including any
+  day-tour cottage that later actions need to occupy.
+- Both action permissions are inserted/granted to Superadmin/Admin/Manager/Front
+  Desk in the migration and seed catalog. They do not grant guest or money edits.
+- Public reservation `lifecycle` returns nullable checkedInAt/checkedOutAt only;
+  staff lifecycle additionally returns nullable checkedInByUserId/checkedOutByUserId.
+  Lists and guest-history response schemas accept both new statuses. Generic
+  status inputs still exclude them, and active/finished states have no generic
+  outgoing transition. Existing assignment guards also reject those states.
+- Scheduled capacity includes both new states so check-out will not sell unused
+  booked dates prematurely. Physical occupancy/overdue query integration,
+  readiness/actions, complete during-stay occupant edits, and checked-in payment
+  recording follow in Part 3 before any API can create a lifecycle state.
+- No historical status, price, date, payment, or attendance is changed. Existing
+  timestamps/actors stay null; no occupancy is inferred from past/future dates.
+- Verification: lint, formatting, build, Prisma validation and schema-diff review,
+  41 unit suites (264 tests), and 21 E2E suites (102 tests) pass. Tests cover
+  lifecycle filtering/serialization, public actor stripping, generic transition
+  rejection, cancellation/assignment guards, and scheduled blocking statuses.
+  Database persistence is mocked; migrations and live lock/constraint behavior
+  are not exercised. Part 2 is uncommitted and migrations remain unapplied.
 
 ## Decision log
 

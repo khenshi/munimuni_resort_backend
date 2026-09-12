@@ -34,4 +34,6 @@ See the [frontend transition guide](./payment-first-frontend-transition.md).
 - [Milestone 14: Reservation Deposits and Payment Proofs](./14-reservation-deposits-and-payment-proofs.md)
 
 Milestone 15 Part 1 configurable stay times and saved schedule contracts are
-implemented for owner review; lifecycle actions/occupancy follow after approval.
+approved and committed as `b47f646`. Part 2 lifecycle/occupancy persistence and
+contracts are ready for review; transactional readiness/actions and cross-module
+integration follow after approval.

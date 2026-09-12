@@ -78,6 +78,7 @@ export const PUBLIC_RESERVATION_EXAMPLE = {
     checkInTime: '08:00',
     checkOutTime: '17:00',
   }),
+  lifecycle: { checkedInAt: null, checkedOutAt: null },
   contact: {
     firstName: 'Maria',
     lastName: 'Santos',
@@ -115,6 +116,11 @@ export const PUBLIC_RESERVATION_EXAMPLE = {
 export const STAFF_RESERVATION_EXAMPLE = {
   id: 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80',
   ...PUBLIC_RESERVATION_EXAMPLE,
+  lifecycle: {
+    ...PUBLIC_RESERVATION_EXAMPLE.lifecycle,
+    checkedInByUserId: null,
+    checkedOutByUserId: null,
+  },
   internalNotes: 'Guest will arrive around 9 AM.',
   unitAssignments: [],
   updatedAt: '2026-08-25T08:15:00.000Z',

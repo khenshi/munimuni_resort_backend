@@ -43,6 +43,8 @@ enum PackageStatus {
 enum ReservationStatus {
   PENDING
   CONFIRMED
+  CHECKED_IN
+  CHECKED_OUT
   REJECTED
   CANCELLED
   EXPIRED
@@ -128,6 +130,8 @@ model User {
   refundsVoided                  PaymentRefund[]         @relation("RefundVoider")
   paymentSubmissionsReviewed     PaymentSubmission[]     @relation("PaymentSubmissionReviewer")
   bookingPaymentRequestsReviewed BookingPaymentRequest[] @relation("BookingPaymentRequestReviewer")
+  reservationsCheckedIn          Reservation[]           @relation("ReservationCheckInActor")
+  reservationsCheckedOut         Reservation[]           @relation("ReservationCheckOutActor")
   lastLoginAt                    DateTime?               @map("last_login_at") @db.Timestamptz(3)
   createdAt                      DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                      DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -274,6 +278,7 @@ model AccommodationUnit {
   name                   String                      @db.VarChar(100)
   description            String?                     @db.VarChar(1000)
   status                 AccommodationUnitStatus     @default(ACTIVE)
+  activeOccupancy        ReservationUnitOccupancy?
   reservationAssignments ReservationUnitAssignment[]
   createdAt              DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -406,6 +411,13 @@ model Reservation {
   checkInTime               String                                @map("check_in_time") @db.VarChar(5)
   checkOutTime              String                                @map("check_out_time") @db.VarChar(5)
   confirmedAt               DateTime?                             @map("confirmed_at") @db.Timestamptz(3)
+  checkedInAt               DateTime?                             @map("checked_in_at") @db.Timestamptz(3)
+  checkedOutAt              DateTime?                             @map("checked_out_at") @db.Timestamptz(3)
+  checkedInByUserId         String?                               @map("checked_in_by_user_id") @db.Uuid
+  checkedOutByUserId        String?                               @map("checked_out_by_user_id") @db.Uuid
+  checkedInBy               User?                                 @relation("ReservationCheckInActor", fields: [checkedInByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  checkedOutBy              User?                                 @relation("ReservationCheckOutActor", fields: [checkedOutByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  activeUnitOccupancies     ReservationUnitOccupancy[]
   expiredAt                 DateTime?                             @map("expired_at") @db.Timestamptz(3)
   status                    ReservationStatus                     @default(PENDING)
   inclusions                ReservationPackageInclusion[]
@@ -423,6 +435,19 @@ model Reservation {
   @@index([status, paymentDeadline])
   @@index([contactEmail, createdAt])
   @@map("reservations")
+}
+
+// Current occupancy only; scheduled assignments and lifecycle audits retain history.
+// One unit can have one active owner, including stays past their scheduled end.
+model ReservationUnitOccupancy {
+  accommodationUnitId String            @id @map("accommodation_unit_id") @db.Uuid
+  accommodationUnit   AccommodationUnit @relation(fields: [accommodationUnitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  reservationId       String            @map("reservation_id") @db.Uuid
+  reservation         Reservation       @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  occupiedAt          DateTime          @map("occupied_at") @db.Timestamptz(3)
+
+  @@index([reservationId])
+  @@map("reservation_unit_occupancies")
 }
 
 // Created only with a combined checkout/proof submission. Holds and conversion

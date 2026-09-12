@@ -48,7 +48,7 @@ required before rollout. Part 4 retains unused legacy settings columns and needs
 no new migration. Reconciliation requests cannot directly be approved; automated
 refund/alternative resolution remains separate work.
 
-Milestone 15 Part 1 is implemented for owner review and uncommitted. Defaults:
+Milestone 15 Part 1 is approved and committed as `b47f646`. Defaults:
 overnight 14:00/12:00 on booked start/end dates; day tour 08:00/17:00 on its service
 date, Asia/Manila. Settings edits affect new submissions; saved request/booking
 times remain unchanged. Version 2 requests save clocks, version 1 requests use
@@ -57,6 +57,19 @@ policy clocks without fabricating attendance. Owner approved both check-in
 limits (at/after arrival, before departure); later lifecycle actions will enforce
 them. Verification passes: lint, formatting, build, Prisma validation, 41 unit
 suites (257 tests), and 21 E2E suites (100 tests). No migrations or seeds were run.
+
+Milestone 15 Part 2 lifecycle/occupancy foundation is implemented for owner review
+and uncommitted. It adds CHECKED_IN/CHECKED_OUT, nullable actual timestamps and
+staff actor links, lifecycle response metadata, a unique-per-unit current
+occupancy table, and check-in/check-out permissions for the four default roles.
+Generic status updates cannot invoke lifecycle actions; active/finished stays
+reject cancellation and assignment replacement. Scheduled capacity includes
+checked-in/out bookings to retain original date protection after early departure.
+No lifecycle endpoint or occupancy writer exists yet; overdue occupancy queries,
+complete active-stay occupant edits, and on-site ledger eligibility are Part 3.
+Verification passes: lint, formatting, build, Prisma validation/schema diff,
+41 unit suites (264 tests), and 21 E2E suites (102 tests). Migrations remain
+unapplied; tests mock persistence, so live constraint/concurrency checks remain.
 
 ## Known issues and attention
 
@@ -67,8 +80,8 @@ suites (257 tests), and 21 E2E suites (100 tests). No migrations or seeds were r
 
 ## Next planned work
 
-1. Review Milestone 15 Part 1 configurable times/saved schedules, then commit
-   after owner approval and continue lifecycle/occupancy foundation.
+1. Review Milestone 15 Part 2 foundation, then commit after owner approval
+   and implement readiness/actions with cooperating inventory/guest/ledger guards.
 2. Coordinate frontend/backend cutover and verify migrations/concurrency before rollout.
 3. Finalize configurable arrival/departure times and implement stay operations.
 4. Follow with reservation-linked/walk-in equipment rental operations.

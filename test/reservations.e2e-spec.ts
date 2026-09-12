@@ -279,6 +279,28 @@ describe('Reservation routes (e2e)', () => {
     );
   });
 
+  it.each(['CHECKED_IN', 'CHECKED_OUT'])(
+    'filters lifecycle state %s but rejects generic lifecycle actions',
+    async (status) => {
+      const token = await accessToken(tokens, [
+        'reservations:read',
+        'reservations:update',
+      ]);
+      await request(app.getHttpServer())
+        .get(`/api/v1/reservations?status=${status}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(management.findAll).toHaveBeenCalledWith(
+        expect.objectContaining({ status }),
+      );
+      await request(app.getHttpServer())
+        .patch(`/api/v1/reservations/${STAFF_RESERVATION_EXAMPLE.id}/status`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ status })
+        .expect(400);
+      expect(management.updateStatus).not.toHaveBeenCalled();
+    },
+  );
   afterAll(async () => app.close());
 });
 

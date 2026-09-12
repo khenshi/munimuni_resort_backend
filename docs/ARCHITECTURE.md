@@ -58,6 +58,11 @@ CORS, and structured logging form the HTTP boundary.
   copies clocks to the reservation; settings edits do not change saved schedules.
   Historical rows/version 1 requests use fixed approved rollout defaults. Schedule
   responses resolve booked dates and clock strings to Asia/Manila ISO instants.
+- Lifecycle foundation adds actual arrival/departure timestamps and staff links.
+  Current physical occupancy has one owner per unit independent of scheduled
+  date ranges; no occupancy is inferred from historical bookings. Lifecycle
+  response metadata is public only for timestamps; actor IDs remain staff-only.
+  Readiness/actions and occupancy consumers are not yet implemented.
 - Equipment supports quantity-tracked stock or individually tracked assets;
   individual assets inherit their type gallery in API responses.
 - Money is persisted as PostgreSQL decimal and serialized as decimal strings.

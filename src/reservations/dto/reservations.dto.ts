@@ -9,6 +9,8 @@ const date = z.iso.date();
 const reservationStatus = z.enum([
   'PENDING',
   'CONFIRMED',
+  'CHECKED_IN',
+  'CHECKED_OUT',
   'REJECTED',
   'CANCELLED',
   'EXPIRED',
@@ -76,6 +78,10 @@ const publicReservationResponse = z.object({
     numberOfNights: z.number().int().nonnegative(),
   }),
   schedule: stayScheduleSchema,
+  lifecycle: z.object({
+    checkedInAt: z.iso.datetime().nullable(),
+    checkedOutAt: z.iso.datetime().nullable(),
+  }),
   contact: z.object({
     firstName: z.string(),
     lastName: z.string(),
@@ -319,6 +325,10 @@ export class ReplaceReservationAssignmentsDto extends createZodDto(
 
 const staffReservationResponse = publicReservationResponse.extend({
   id,
+  lifecycle: publicReservationResponse.shape.lifecycle.extend({
+    checkedInByUserId: id.nullable(),
+    checkedOutByUserId: id.nullable(),
+  }),
   internalNotes: z.string().nullable(),
   unitAssignments: z.array(
     z.object({

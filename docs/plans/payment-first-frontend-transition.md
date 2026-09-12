@@ -93,3 +93,17 @@ historical booking policy clocks using fixed approved defaults and does not chan
 booking dates/status/money or fabricate arrival/departure. Existing version 1
 review requests retain their JSON and use the same fixed clocks. Check-in/out
 routes are still absent; timing enforcement belongs to later lifecycle parts.
+
+## Milestone 15 Part 2 lifecycle foundation
+
+Reservation read/lookup now includes `lifecycle` with nullable `checkedInAt` and
+`checkedOutAt`. Staff reads include nullable check-in/out actor IDs in the same
+object; public reads strip those IDs. Treat null as no recorded attendance.
+Lists and guest history accept CHECKED_IN/CHECKED_OUT. Generic status mutation
+still rejects these targets; dedicated actions are not yet available.
+
+Apply the ordered lifecycle-state and foundation migrations before this backend
+release. They add null metadata/current occupancy persistence and action
+permissions without rewriting history. New permissions are reservations:check-in
+and reservations:check-out; they are not a substitute for payments or guest-edit
+permissions. Active occupancy queries and lifecycle actions arrive in Part 3.

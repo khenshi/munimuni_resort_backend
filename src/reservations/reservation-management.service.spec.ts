@@ -436,4 +436,64 @@ describe('ReservationManagementService', () => {
       database.reservationUnitAssignment.deleteMany,
     ).not.toHaveBeenCalled();
   });
+  it.each(['CHECKED_IN', 'CHECKED_OUT'])(
+    'blocks generic cancellation of %s reservations',
+    async (status) => {
+      database.reservation.findUnique.mockResolvedValue({
+        ...reservationRecord(status),
+        checkedInAt: new Date('2026-09-05T00:00:00.000Z'),
+      });
+      await expect(
+        service.updateStatus(
+          actor,
+          'reservation-id',
+          { status: 'CANCELLED' },
+          {},
+        ),
+      ).rejects.toThrow(`Reservation cannot move from ${status} to CANCELLED`);
+      expect(database.reservation.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('serializes actual lifecycle timestamps and staff actor links without deriving attendance from dates', async () => {
+    database.reservation.findUnique.mockResolvedValue({
+      ...reservationRecord('CHECKED_OUT'),
+      checkedInAt: new Date('2026-09-05T00:15:00.000Z'),
+      checkedOutAt: new Date('2026-09-05T08:45:00.000Z'),
+      checkedInByUserId: actor.sub,
+      checkedOutByUserId: actor.sub,
+    });
+    await expect(service.findOne('reservation-id')).resolves.toMatchObject({
+      lifecycle: {
+        checkedInAt: '2026-09-05T00:15:00.000Z',
+        checkedOutAt: '2026-09-05T08:45:00.000Z',
+        checkedInByUserId: actor.sub,
+        checkedOutByUserId: actor.sub,
+      },
+    });
+  });
+  it.each(['CHECKED_IN', 'CHECKED_OUT'])(
+    'freezes assignment replacement for %s stays',
+    async (status) => {
+      database.reservation.findUnique.mockResolvedValue(
+        reservationRecord(status),
+      );
+      await expect(
+        service.replaceAssignments(
+          actor,
+          'reservation-id',
+          { assignments: [] },
+          {},
+        ),
+      ).rejects.toThrow(
+        'Units can only be assigned to pending or confirmed reservations',
+      );
+      expect(
+        database.reservationUnitAssignment.deleteMany,
+      ).not.toHaveBeenCalled();
+      expect(
+        database.reservationUnitAssignment.createMany,
+      ).not.toHaveBeenCalled();
+    },
+  );
 });

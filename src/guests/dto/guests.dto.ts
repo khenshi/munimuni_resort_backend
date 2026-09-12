@@ -15,6 +15,8 @@ const nullableAddress = z.preprocess(
 const reservationStatus = z.enum([
   'PENDING',
   'CONFIRMED',
+  'CHECKED_IN',
+  'CHECKED_OUT',
   'REJECTED',
   'CANCELLED',
   'EXPIRED',

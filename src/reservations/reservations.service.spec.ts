@@ -306,7 +306,7 @@ describe('ReservationsService availability', () => {
       where: {
         packageType: 'DAY_TOUR',
         startDate: new Date('2026-09-05T00:00:00.000Z'),
-        status: { in: ['PENDING', 'CONFIRMED'] },
+        status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'] },
       },
       _sum: { guestCount: true },
     });
@@ -473,7 +473,7 @@ describe('ReservationsService availability', () => {
           in: ['ce56cc18-9272-490c-900a-c459db55fef5'],
         },
         reservation: {
-          status: { in: ['PENDING', 'CONFIRMED'] },
+          status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'] },
           startDate: { lt: new Date('2026-09-07T00:00:00.000Z') },
           endDate: { gt: new Date('2026-09-05T00:00:00.000Z') },
         },
