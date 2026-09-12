@@ -43,6 +43,8 @@ const reservationRecord = (
   packageSubtotal: new Prisma.Decimal('0.00'),
   entranceSubtotal: new Prisma.Decimal('1200.00'),
   totalAmount: new Prisma.Decimal('1200.00'),
+  checkInTime: '08:00',
+  checkOutTime: '17:00',
   depositPercentage: 50,
   requiredDepositAmount: new Prisma.Decimal('600.00'),
   paymentDeadline: new Date('2026-08-26T08:00:00.000Z'),

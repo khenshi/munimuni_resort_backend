@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { stayScheduleSchema } from '../stay-schedule';
 import { guestPhoneInputSchema } from '../../guests/guest-normalization';
 import { paymentSummarySchema } from '../../payments/dto/payments.dto';
 
@@ -74,6 +75,7 @@ const publicReservationResponse = z.object({
     guestCount: z.number().int().positive(),
     numberOfNights: z.number().int().nonnegative(),
   }),
+  schedule: stayScheduleSchema,
   contact: z.object({
     firstName: z.string(),
     lastName: z.string(),
@@ -235,6 +237,7 @@ export class PublicReservationQuoteResponseDto extends createZodDto(
       entranceSubtotal: money,
       totalAmount: money,
     }),
+    schedule: stayScheduleSchema,
     payment: z.object({
       fullPaymentRequired: z.literal(true),
       requiredAmount: money,

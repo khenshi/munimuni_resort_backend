@@ -25,6 +25,7 @@ const id = 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80';
 const snapshot = {
   version: 1 as const,
   ...BOOKING_PAYMENT_REQUEST_EXAMPLE.booking,
+  schedule: { checkInTime: '08:00', checkOutTime: '17:00' },
   policy: { fullPaymentRequired: true as const, dayTourDailyCapacity: 100 },
 };
 function pendingRequest(): ReviewRecord {

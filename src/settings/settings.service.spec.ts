@@ -6,6 +6,10 @@ describe('SettingsService', () => {
   const record = {
     id: 1,
     dayTourDailyCapacity: 100,
+    overnightCheckInTime: '14:00',
+    overnightCheckOutTime: '12:00',
+    dayTourCheckInTime: '08:00',
+    dayTourCheckOutTime: '17:00',
     reservationDepositPercentage: 50,
     reservationPaymentWindowHours: 24,
     createdAt: new Date('2026-08-29T00:00:00.000Z'),
@@ -14,6 +18,7 @@ describe('SettingsService', () => {
   const database = {
     resortSetting: { findUniqueOrThrow: jest.fn(), update: jest.fn() },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
   };
   const audit = { record: jest.fn() };
   const service = new SettingsService(
@@ -33,6 +38,10 @@ describe('SettingsService', () => {
   it('returns the singleton settings record', async () => {
     await expect(service.findOne()).resolves.toEqual({
       dayTourDailyCapacity: 100,
+      overnightCheckInTime: '14:00',
+      overnightCheckOutTime: '12:00',
+      dayTourCheckInTime: '08:00',
+      dayTourCheckOutTime: '17:00',
       updatedAt: '2026-08-29T00:00:00.000Z',
     });
   });
@@ -54,7 +63,13 @@ describe('SettingsService', () => {
 
     expect(database.resortSetting.update).toHaveBeenCalledWith({
       where: { id: 1 },
-      data: { dayTourDailyCapacity: 150 },
+      data: {
+        dayTourDailyCapacity: 150,
+        overnightCheckInTime: undefined,
+        overnightCheckOutTime: undefined,
+        dayTourCheckInTime: undefined,
+        dayTourCheckOutTime: undefined,
+      },
     });
 
     expect(audit.record).toHaveBeenCalledWith(
@@ -66,14 +81,48 @@ describe('SettingsService', () => {
         details: {
           before: {
             dayTourDailyCapacity: 100,
+            overnightCheckInTime: '14:00',
+            overnightCheckOutTime: '12:00',
+            dayTourCheckInTime: '08:00',
+            dayTourCheckOutTime: '17:00',
           },
           after: {
             dayTourDailyCapacity: 150,
+            overnightCheckInTime: '14:00',
+            overnightCheckOutTime: '12:00',
+            dayTourCheckInTime: '08:00',
+            dayTourCheckOutTime: '17:00',
           },
         },
         context: { ipAddress: '127.0.0.1' },
       },
       database,
     );
+  });
+  it('rejects a partial time edit that reverses the stored day-tour window before any write', async () => {
+    await expect(
+      service.update(
+        { sub: 'user-id' } as never,
+        { dayTourCheckInTime: '18:00' },
+        {},
+      ),
+    ).rejects.toThrow('Day-tour check-in must be before check-out');
+    expect(database.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(database.resortSetting.update).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+  it('updates a valid overnight clock without imposing same-day order', async () => {
+    database.resortSetting.update.mockResolvedValue({
+      ...record,
+      overnightCheckInTime: '15:00',
+    });
+    await expect(
+      service.update(
+        { sub: 'user-id' } as never,
+        { overnightCheckInTime: '15:00' },
+        {},
+      ),
+    ).resolves.toMatchObject({ overnightCheckInTime: '15:00' });
+    expect(database.resortSetting.update).toHaveBeenCalled();
   });
 });

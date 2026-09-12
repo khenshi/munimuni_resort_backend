@@ -1,3 +1,4 @@
+import { toStaySchedule } from './stay-schedule';
 import {
   BadRequestException,
   ConflictException,
@@ -36,6 +37,7 @@ import { ReservationExpirationService } from './reservation-expiration.service';
 import {
   BookingPaymentSnapshot,
   bookingPaymentSnapshotSchema,
+  snapshotStayTimes,
 } from './booking-payment-snapshot';
 
 const BLOCKING_STATUSES = [
@@ -102,6 +104,8 @@ const reservationSelect = {
   depositPercentage: true,
   requiredDepositAmount: true,
   paymentDeadline: true,
+  checkInTime: true,
+  checkOutTime: true,
   inclusions: {
     select: { text: true },
     orderBy: { position: 'asc' as const },
@@ -168,7 +172,17 @@ export class ReservationsService {
       dto.guestCount,
     );
     const snapshot = bookingPaymentSnapshotSchema.parse({
-      version: 1,
+      version: 2,
+      schedule:
+        packageRecord.type === PackageType.OVERNIGHT
+          ? {
+              checkInTime: settings.overnightCheckInTime,
+              checkOutTime: settings.overnightCheckOutTime,
+            }
+          : {
+              checkInTime: settings.dayTourCheckInTime,
+              checkOutTime: settings.dayTourCheckOutTime,
+            },
       package: {
         id: packageRecord.id,
         name: packageRecord.name,
@@ -300,6 +314,7 @@ export class ReservationsService {
         depositPercentage: 100,
         requiredDepositAmount: snapshot.pricing.totalAmount,
         paymentDeadline: null,
+        ...snapshotStayTimes(snapshot),
         inclusions: { create: snapshot.package.inclusions },
         accommodationRequirements: { create: requirements },
       },
@@ -488,6 +503,20 @@ export class ReservationsService {
         entranceSubtotal: pricing.entranceSubtotal.toFixed(2),
         totalAmount: pricing.totalAmount.toFixed(2),
       },
+      schedule: toStaySchedule(
+        packageRecord.type,
+        this.toDateString(startDate),
+        this.toDateString(endDate),
+        packageRecord.type === PackageType.OVERNIGHT
+          ? {
+              checkInTime: settings.overnightCheckInTime,
+              checkOutTime: settings.overnightCheckOutTime,
+            }
+          : {
+              checkInTime: settings.dayTourCheckInTime,
+              checkOutTime: settings.dayTourCheckOutTime,
+            },
+      ),
       payment: {
         fullPaymentRequired: true,
         requiredAmount: pricing.totalAmount.toFixed(2),
@@ -879,6 +908,15 @@ export class ReservationsService {
           record.endDate,
         ),
       },
+      schedule: toStaySchedule(
+        record.packageType,
+        this.toDateString(record.startDate),
+        this.toDateString(record.endDate),
+        {
+          checkInTime: record.checkInTime,
+          checkOutTime: record.checkOutTime,
+        },
+      ),
       contact: {
         firstName: record.contactFirstName,
         lastName: record.contactLastName,

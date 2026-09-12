@@ -1,3 +1,4 @@
+import { toStaySchedule } from './stay-schedule';
 export const PACKAGE_AVAILABILITY_EXAMPLE = {
   package: {
     id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
@@ -43,6 +44,10 @@ export const PUBLIC_RESERVATION_QUOTE_EXAMPLE = {
     entranceSubtotal: '0.00',
     totalAmount: '37500.00',
   },
+  schedule: toStaySchedule('OVERNIGHT', '2026-09-10', '2026-09-13', {
+    checkInTime: '14:00',
+    checkOutTime: '12:00',
+  }),
   payment: {
     fullPaymentRequired: true,
     requiredAmount: '37500.00',
@@ -69,6 +74,10 @@ export const PUBLIC_RESERVATION_EXAMPLE = {
     guestCount: 4,
     numberOfNights: 0,
   },
+  schedule: toStaySchedule('DAY_TOUR', '2026-09-05', '2026-09-06', {
+    checkInTime: '08:00',
+    checkOutTime: '17:00',
+  }),
   contact: {
     firstName: 'Maria',
     lastName: 'Santos',

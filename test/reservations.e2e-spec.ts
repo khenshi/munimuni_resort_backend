@@ -143,6 +143,9 @@ describe('Reservation routes (e2e)', () => {
           requiredAmount: quote.pricing.totalAmount,
         });
         expect(body).not.toHaveProperty('deposit');
+        expect((body as { schedule: unknown }).schedule).toEqual(
+          PUBLIC_RESERVATION_QUOTE_EXAMPLE.schedule,
+        );
       });
 
     expect(publicReservations.quotePublic).toHaveBeenCalledWith({

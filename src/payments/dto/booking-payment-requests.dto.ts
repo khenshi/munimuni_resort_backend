@@ -1,7 +1,8 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { CreatePublicReservationDto } from '../../reservations/dto/reservations.dto';
-import { bookingPaymentSnapshotSchema } from '../../reservations/booking-payment-snapshot';
+import { stayScheduleSchema } from '../../reservations/stay-schedule';
+import { bookingPaymentPublicSnapshotSchema } from '../../reservations/booking-payment-snapshot';
 
 const positiveMoney = z
   .string()
@@ -62,12 +63,8 @@ export class BookingPaymentRequestResponseDto extends createZodDto(
     totalAmount: positiveMoney,
     amount: positiveMoney,
     method: z.enum(['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER']),
-    booking: bookingPaymentSnapshotSchema.pick({
-      package: true,
-      stay: true,
-      contact: true,
-      specialRequests: true,
-      pricing: true,
+    booking: bookingPaymentPublicSnapshotSchema.extend({
+      schedule: stayScheduleSchema,
     }),
     submittedAt: z.iso.datetime(),
     reviewedAt: z.iso.datetime().nullable(),

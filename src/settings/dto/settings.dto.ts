@@ -1,7 +1,12 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { stayTimeSchema } from '../../reservations/stay-schedule';
 
 const settingsFields = z.object({
+  overnightCheckInTime: stayTimeSchema,
+  overnightCheckOutTime: stayTimeSchema,
+  dayTourCheckInTime: stayTimeSchema,
+  dayTourCheckOutTime: stayTimeSchema,
   dayTourDailyCapacity: z.number().int().min(1).max(10_000),
 });
 

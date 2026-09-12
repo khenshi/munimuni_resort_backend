@@ -4,7 +4,7 @@
 
 Scope revised on 2026-09-12 following owner clarification. Implement this before
 stay operations. Parts 1 and 2 are approved and committed as `86f7491` and
-`6acd4b8`. Part 3 is approved and committed as `e401252`. Part 4 legacy cutover is implemented and approved; its commit is next.
+`6acd4b8`. Part 3 is approved and committed as `e401252`. Part 4 is approved and committed as `2fa4089`; code implementation is complete.
 The filename is retained so existing plan links continue to work. Checkout and
 payment proof are submitted together; there is no separate checkout-initiation
 record or pre-submission hold.
@@ -121,7 +121,7 @@ the owner approves that part, then continue to the next part as authorized.
 3. **Staff review and conversion — approved/committed.** Implement queue/detail/reject/approve;
    approval atomically transfers holds into one fully paid confirmed reservation
    and verified payment. Reuse existing review permissions and add contract examples.
-4. **Legacy flow transition and integration — approved.** Prevent new unpaid reservations,
+4. **Legacy flow transition and integration — approved/committed.** Prevent new unpaid reservations,
    align staff paid-booking creation and settings, preserve historical booking/
    proof access, and document frontend migration and completed behavior.
 
@@ -275,7 +275,7 @@ Desk role grant is needed.
 - Verification passes: lint, formatting, build, Prisma validation, 40 unit suites
   (242 tests), and 21 E2E suites (95 tests). Retirement, preserved ownership lookup,
   full-payment quote output, strict settings validation, guards, and Swagger
-  deprecation/error contracts are covered. Part 4 is approved and ready to commit;
+  deprecation/error contracts are covered. Part 4 is approved and committed as `2fa4089`;
   prior migrations remain unapplied, and live PostgreSQL verification is pending.
 
 ## Verification

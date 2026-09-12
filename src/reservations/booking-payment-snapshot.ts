@@ -1,9 +1,11 @@
 import { z } from 'zod';
+import { legacyStayTimes, stayTimePolicySchema } from './stay-schedule';
 
 const money = z.string().regex(/^(?:0|[1-9]\d{0,9})\.\d{2}$/);
 
-export const bookingPaymentSnapshotSchema = z.object({
-  version: z.literal(1),
+const snapshotFields = z.object({
+  version: z.union([z.literal(1), z.literal(2)]),
+  schedule: stayTimePolicySchema.optional(),
   package: z.object({
     id: z.uuid(),
     name: z.string(),
@@ -48,6 +50,44 @@ export const bookingPaymentSnapshotSchema = z.object({
     dayTourDailyCapacity: z.number().int().positive(),
   }),
 });
+
+export const bookingPaymentSnapshotSchema = snapshotFields.superRefine(
+  (snapshot, ctx) => {
+    if (snapshot.version === 2 && !snapshot.schedule) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['schedule'],
+        message: 'Version 2 requires saved stay times',
+      });
+    }
+    if (
+      snapshot.version === 2 &&
+      snapshot.package.type === 'DAY_TOUR' &&
+      snapshot.schedule &&
+      snapshot.schedule.checkInTime >= snapshot.schedule.checkOutTime
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['schedule'],
+        message: 'Day-tour arrival must precede departure',
+      });
+    }
+  },
+);
+
+export const bookingPaymentPublicSnapshotSchema = snapshotFields.pick({
+  package: true,
+  stay: true,
+  contact: true,
+  specialRequests: true,
+  pricing: true,
+});
+
+export function snapshotStayTimes(snapshot: BookingPaymentSnapshot) {
+  return snapshot.version === 2 && snapshot.schedule
+    ? snapshot.schedule
+    : legacyStayTimes(snapshot.package.type);
+}
 
 export type BookingPaymentSnapshot = z.infer<
   typeof bookingPaymentSnapshotSchema

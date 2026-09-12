@@ -73,3 +73,23 @@ Private proof URLs expire after five minutes; refresh detail/lookup for access.
 A 502 from signing after commit can be retried with the same submission key or
 review action without creating duplicates. Do not treat provider response failure
 as evidence that committed payment history or inventory disappeared.
+
+## Milestone 15 Part 1 schedule additions
+
+Settings now also return/accept `overnightCheckInTime`, `overnightCheckOutTime`,
+`dayTourCheckInTime`, and `dayTourCheckOutTime`. Use 24-hour `HH:mm`; defaults are
+14:00/12:00 and 08:00/17:00. Day-tour arrival must precede departure; partial edits
+are checked against stored values. Deposit/window fields remain retired.
+
+Read `schedule` on quotes/reservations and `booking.schedule` on payment requests.
+It contains `checkInTime`, `checkOutTime`, `timezone=Asia/Manila`,
+`scheduledCheckInAt`, and `scheduledCheckOutAt` (ISO UTC). Display these as scheduled
+policy times, not actual attendance. Day-tour departure is on its service date;
+overnight departure is on booked endDate. Quotes use current settings, while
+submission saves policy and approval preserves it through settings changes.
+
+Apply `20260912003000_stay_time_policy` before this backend release. It initializes
+historical booking policy clocks using fixed approved defaults and does not change
+booking dates/status/money or fabricate arrival/departure. Existing version 1
+review requests retain their JSON and use the same fixed clocks. Check-in/out
+routes are still absent; timing enforcement belongs to later lifecycle parts.

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import type { Prisma, ResortSetting } from '../generated/prisma/client';
@@ -33,10 +33,26 @@ export class SettingsService {
     context: SessionContext,
   ): Promise<ResortSettingsResponseDto> {
     return this.prisma.$transaction(async (transaction) => {
-      const before = await this.get(transaction);
+      // Serialize partial updates so concurrent edits cannot jointly invert the window.
+      await transaction.$queryRaw`SELECT id FROM resort_settings WHERE id = 1 FOR UPDATE`;
+      const current = await this.get(transaction);
+      if (
+        (dto.dayTourCheckInTime ?? current.dayTourCheckInTime) >=
+        (dto.dayTourCheckOutTime ?? current.dayTourCheckOutTime)
+      ) {
+        throw new BadRequestException(
+          'Day-tour check-in must be before check-out',
+        );
+      }
       const after = await transaction.resortSetting.update({
         where: { id: 1 },
-        data: { dayTourDailyCapacity: dto.dayTourDailyCapacity },
+        data: {
+          dayTourDailyCapacity: dto.dayTourDailyCapacity,
+          overnightCheckInTime: dto.overnightCheckInTime,
+          overnightCheckOutTime: dto.overnightCheckOutTime,
+          dayTourCheckInTime: dto.dayTourCheckInTime,
+          dayTourCheckOutTime: dto.dayTourCheckOutTime,
+        },
       });
       await this.audit.record(
         {
@@ -45,7 +61,7 @@ export class SettingsService {
           targetType: 'RESORT_SETTINGS',
           targetId: '1',
           details: {
-            before: this.values(before),
+            before: this.values(current),
             after: this.values(after),
           },
           context,
@@ -59,6 +75,10 @@ export class SettingsService {
   private values(settings: ResortSetting) {
     return {
       dayTourDailyCapacity: settings.dayTourDailyCapacity,
+      overnightCheckInTime: settings.overnightCheckInTime,
+      overnightCheckOutTime: settings.overnightCheckOutTime,
+      dayTourCheckInTime: settings.dayTourCheckInTime,
+      dayTourCheckOutTime: settings.dayTourCheckOutTime,
     };
   }
 

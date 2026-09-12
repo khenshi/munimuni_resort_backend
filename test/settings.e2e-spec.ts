@@ -10,6 +10,10 @@ import { SettingsService } from '../src/settings/settings.service';
 
 const response = {
   dayTourDailyCapacity: 100,
+  overnightCheckInTime: '14:00',
+  overnightCheckOutTime: '12:00',
+  dayTourCheckInTime: '08:00',
+  dayTourCheckOutTime: '17:00',
   updatedAt: '2026-08-29T00:00:00.000Z',
 };
 
@@ -98,5 +102,35 @@ describe('Resort settings routes (e2e)', () => {
     },
   );
 
+  it.each(['24:00', '2pm', '8:00', '17:60'])(
+    'rejects invalid operating time %s',
+    async (time) => {
+      const accessToken = await token(['settings:update']);
+      await request(app.getHttpServer())
+        .patch('/api/v1/settings')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ overnightCheckInTime: time })
+        .expect(400);
+      expect(settings.update).not.toHaveBeenCalled();
+    },
+  );
+  it('accepts a partial time edit using settings permission', async () => {
+    const accessToken = await token(['settings:update']);
+    settings.update.mockResolvedValue({
+      ...response,
+      overnightCheckInTime: '15:00',
+    });
+    await request(app.getHttpServer())
+      .patch('/api/v1/settings')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ overnightCheckInTime: '15:00' })
+      .expect(200)
+      .expect({ ...response, overnightCheckInTime: '15:00' });
+    expect(settings.update).toHaveBeenCalledWith(
+      expect.any(Object),
+      { overnightCheckInTime: '15:00' },
+      expect.any(Object),
+    );
+  });
   afterAll(async () => app.close());
 });

@@ -20,6 +20,10 @@ import { SettingsService } from './settings.service';
 
 const SETTINGS_EXAMPLE = {
   dayTourDailyCapacity: 100,
+  overnightCheckInTime: '14:00',
+  overnightCheckOutTime: '12:00',
+  dayTourCheckInTime: '08:00',
+  dayTourCheckOutTime: '17:00',
   updatedAt: '2026-08-29T00:00:00.000Z',
 };
 

@@ -22,7 +22,7 @@ checkout and proof arrive together, then accepted proof holds inventory during
 review. No separate unpaid checkout record or minute countdown is planned.
 Prerequisite Parts 1–3 are approved and committed. Part 4 retires unpaid creation,
 changes quotes/settings, and preserves historical booking/proof behavior; it is
-approved and ready to commit. Reconciliation resolution and database rollout remain.
+approved and committed as `2fa4089`. Reconciliation resolution and database rollout remain.
 See the [frontend transition guide](./payment-first-frontend-transition.md).
 
 ## Completed plan records
@@ -32,3 +32,6 @@ See the [frontend transition guide](./payment-first-frontend-transition.md).
 - [Milestone 12: Guest Profiles and Occupant Registration](./12-guest-profiles-and-occupants.md)
 - [Milestone 13: Payments and Reservation Balances](./13-payments-and-balances.md)
 - [Milestone 14: Reservation Deposits and Payment Proofs](./14-reservation-deposits-and-payment-proofs.md)
+
+Milestone 15 Part 1 configurable stay times and saved schedule contracts are
+implemented for owner review; lifecycle actions/occupancy follow after approval.

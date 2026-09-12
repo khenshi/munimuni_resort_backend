@@ -31,7 +31,7 @@ CORS, and structured logging form the HTTP boundary.
   legacy proof review/deposit-driven confirmation, plus combined checkout/proof
   requests, provisional review holds, and staff approval/rejection. Approval
   creates a fully paid confirmed reservation. Unpaid public/staff creation routes
-  are retired with 410; settings expose day-tour capacity only.
+  are retired with 410; settings expose day-tour capacity and configurable stay-time clocks.
 - `health`, `config`, `prisma`, `common`: operational infrastructure.
 
 ## Data flow and relationships
@@ -54,6 +54,10 @@ CORS, and structured logging form the HTTP boundary.
   Paid-at-creation reservations have no payment deadline; legacy pending bookings
   retain their original deadlines. A composite foreign key links the approved
   request's payment to the same reservation.
+- Submission snapshots operating times in version 2 booking snapshots. Approval
+  copies clocks to the reservation; settings edits do not change saved schedules.
+  Historical rows/version 1 requests use fixed approved rollout defaults. Schedule
+  responses resolve booked dates and clock strings to Asia/Manila ISO instants.
 - Equipment supports quantity-tracked stock or individually tracked assets;
   individual assets inherit their type gallery in API responses.
 - Money is persisted as PostgreSQL decimal and serialized as decimal strings.

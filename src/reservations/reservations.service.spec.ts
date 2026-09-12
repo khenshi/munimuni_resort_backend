@@ -32,6 +32,10 @@ describe('ReservationsService availability', () => {
   const settings = {
     get: jest.fn().mockResolvedValue({
       dayTourDailyCapacity: 100,
+      overnightCheckInTime: '14:00',
+      overnightCheckOutTime: '12:00',
+      dayTourCheckInTime: '08:00',
+      dayTourCheckOutTime: '17:00',
       reservationDepositPercentage: 50,
       reservationPaymentWindowHours: 24,
     }),
@@ -133,6 +137,8 @@ describe('ReservationsService availability', () => {
           requiredDepositAmount: '1200.00',
           totalAmount: '1200.00',
           paymentDeadline: null,
+          checkInTime: '08:00',
+          checkOutTime: '17:00',
         }) as unknown,
       }),
     );
@@ -245,6 +251,33 @@ describe('ReservationsService availability', () => {
     expect(database.reservation.create).not.toHaveBeenCalled();
   });
 
+  it('converts custom saved version 2 times without reading changed settings', async () => {
+    database.reservation.create.mockResolvedValue({
+      id: 'reservation-id',
+      bookingReference: 'MUNI-A1B2C3D4E5F60708',
+      accommodationRequirements: [],
+    });
+    await service.createFromReviewedPayment(
+      database as unknown as Prisma.TransactionClient,
+      requestId,
+      {
+        ...paidSnapshot,
+        version: 2,
+        schedule: { checkInTime: '09:00', checkOutTime: '18:00' },
+      },
+      actor,
+      {},
+    );
+    expect(database.reservation.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          checkInTime: '09:00',
+          checkOutTime: '18:00',
+        }) as unknown,
+      }),
+    );
+    expect(settings.get).not.toHaveBeenCalled();
+  });
   it('counts every blocking day-tour guest against the shared limit', async () => {
     database.package.findFirst.mockResolvedValue({
       id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
@@ -378,7 +411,8 @@ describe('ReservationsService availability', () => {
       expect(result).toMatchObject({
         available: status === 'ACTIVE',
         snapshot: {
-          version: 1,
+          version: 2,
+          schedule: { checkInTime: '08:00', checkOutTime: '17:00' },
           pricing: { totalAmount: '1200.00' },
           policy: { fullPaymentRequired: true },
           stay: { endDate: '2026-10-02', numberOfNights: 0 },

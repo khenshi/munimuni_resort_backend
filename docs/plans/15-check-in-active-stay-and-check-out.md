@@ -4,14 +4,16 @@
 
 Owner update, 2026-09-12: implement the
 [combined checkout/proof payment prerequisite](./15a-full-payment-and-minute-booking-holds.md)
-first. The owner decisions below supersede earlier draft recommendations.
+first. Its four code parts are now approved and committed, ending with
+`2fa4089`. Database migration application and live concurrency verification
+remain before deployment. The owner decisions below supersede earlier drafts.
 
 Draft scope, 2026-09-12. Frontend integration is complete according to the
 project owner. This milestone is being defined; no lifecycle API is implemented
 or approved by this document alone.
 
 Allow authorized front-desk staff to record arrival, identify guests currently
-on site, collect the remaining reservation balance, and record departure while
+on site, verify current payment settlement, and record departure while
 preserving booking snapshots, payment history, and inventory protection.
 
 ## Proposed scope
@@ -27,8 +29,9 @@ preserving booking snapshots, payment history, and inventory protection.
 Individual occupant arrivals, split group departures, room moves, stay extension,
 repricing, extra charges, housekeeping, equipment rentals, notifications,
 automatic no-show processing, and public self check-in are deferred. A walk-in
-uses existing staff reservation creation and payment/confirmation before
-check-in; no separate walk-in booking model is needed.
+uses the combined checkout/proof request and full-payment staff approval before
+check-in. Unpaid public/staff reservation creation routes are retired; no
+separate walk-in booking model is needed.
 
 ## Proposed lifecycle
 
@@ -60,11 +63,15 @@ Check-in after check-out remains invalid.
   `Asia/Manila` calendar date, not the server's local timezone.
 - Record actual timestamps from the server clock; no client backdating.
 - Admin-configurable overnight and day-tour check-in/check-out times are required.
-  Defaults, arrival windows, and existing-booking behavior remain to define.
+  Defaults are overnight 14:00/12:00 and day tour 08:00/17:00.
+  Check-in must be at/after scheduled arrival and strictly before scheduled
+  departure. Settings changes apply to new submissions; saved bookings retain times.
 - Overnight assignments must exactly satisfy the saved requirements, use active
   units, and have no conflicting active stay. Do not allocate new units as a
   side effect of check-in; staff resolve assignments through the existing API.
-- Day tours do not require accommodation assignments.
+- A day tour without saved accommodation requirements needs no assignments.
+  A day-tour cottage/package with saved requirements must satisfy those
+  requirements; check-in must not ignore its held/booked units.
 - Require complete occupants for both package types; full payment is required
   before confirmation by the prerequisite.
 
@@ -223,15 +230,72 @@ operations.
 3. Overnight/day-tour arrival and departure times must be admin-configurable.
 4. Room changes during a stay are prohibited.
 
-Combined submission, review-hold schema, reconciliation, and legacy rollout
-remain to finalize in the payment prerequisite. No separate unpaid checkout
-record or pre-submission countdown is planned.
-Time defaults, cutoff rules, and settings snapshots remain to define later.
+Combined submission, review holds, full-payment approval, rejection/release,
+and legacy creation/settings cutover are implemented. Separate reconciliation
+resolution and database rollout remain. No separate unpaid checkout record or
+pre-submission countdown exists. Stay-time choices below remain required before
+the next implementation part.
 
 The remainder of this document is proposed scope for review, including arrival
 date restrictions, reservation-level attendance, frozen assignments during a
 stay, and retaining scheduled inventory after early departure. No no-show or
 manager override policy is assumed.
+
+## Next review boundary: configurable stay times
+
+Milestone 15 Part 1 is implemented and ready for owner review.
+Keep lifecycle actions and occupancy persistence for subsequent reviewed parts.
+
+Part 1 contract implemented:
+
+- Extend authorized resort settings with `overnightCheckInTime`,
+  `overnightCheckOutTime`, `dayTourCheckInTime`, and `dayTourCheckOutTime`.
+  Use strict 24-hour `HH:mm` strings in `Asia/Manila`; retain capacity controls.
+  Do not restore deposit/window controls.
+- Validate day-tour arrival before departure on its service date. Overnight
+  departure uses `endDate`, so its clock time may precede arrival's clock time.
+- Use existing settings permissions and safe before/after audit events.
+- Expose the applicable scheduled arrival/departure to quote, request, and
+  reservation responses so customers and staff see the same operating times.
+- Snapshot times at combined submission and transfer them unchanged
+  at approval, including while staff review spans a settings change. A versioned
+  booking snapshot must continue reading existing version 1 requests.
+- Do not fabricate actual arrival/departure history for existing bookings.
+  The migration initializes existing reservation policy clocks using approved
+  defaults; version 1 requests use the same fixed fallback, without consulting
+  mutable settings. New version 2 requests require saved clocks.
+
+Owner choices finalized on 2026-09-12:
+
+| Choice | Approved policy |
+| --- | --- |
+| Default overnight arrival/departure | Approved: 14:00 on startDate / 12:00 on endDate (Asia/Manila) |
+| Default day-tour arrival/departure | Approved: 08:00 / 17:00 on startDate (Asia/Manila) |
+| Arrival cutoff | Approved: reject before scheduled arrival and on/after scheduled departure; preserve booked-date limits |
+| Admin edits and existing bookings | Approved: saved booking/request times remain unchanged |
+
+No early-arrival override, late-arrival exception, overnight operating-hours
+blackout, or time-policy migration is assumed without the corresponding policy.
+Time-limit choices affect later readiness/actions; Part 1 introduces settings and
+scheduled policy contracts without silently implementing attendance.
+
+### Part 1 verification and release
+
+- Migration `20260912003000_stay_time_policy` adds settings clocks and immutable
+  reservation clocks with format/day-tour-order checks. Existing reservations get
+  fixed approved defaults; attendance, money, dates, and status are unchanged.
+  The development seed supplies required reservation clocks; it was not run.
+- Settings partial updates row-lock the singleton before reading and validating
+  the merged day-tour window. Invalid edits produce 400 before writing/auditing.
+- Quote/reservation `schedule` and request `booking.schedule` return clock strings,
+  `timezone=Asia/Manila`, and ISO `scheduledCheckInAt`/`scheduledCheckOutAt` instants.
+  Day-tour departure uses startDate; overnight uses endDate. Public responses
+  continue omitting raw settings snapshots, version, and private provider metadata.
+- No lifecycle action, early-arrival override, or occupancy record is introduced
+  in Part 1. The approved time limits will be enforced by later readiness/actions.
+- Verification passes: lint, formatting, build, Prisma validation, 41 unit suites
+  (257 tests), and 21 E2E suites (100 tests). Part 1 remains uncommitted for owner review;
+  migrations are unapplied and live database verification remains before rollout.
 
 ## Decision log
 
@@ -243,3 +307,7 @@ manager override policy is assumed.
 - Owner selected universal guest-list completeness, full-payment confirmation,
   payment-first checkout and proof-review holds, configurable stay times, and no room moves. Payment/reservation
   changes precede stay implementation.
+
+- Owner supplied time defaults: overnight arrival 14:00 and departure 12:00;
+  day-tour arrival 08:00 and departure 17:00, all in Asia/Manila.
+  Owner approved retaining saved times and enforcing both arrival/departure limits.

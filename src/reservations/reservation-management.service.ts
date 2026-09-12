@@ -1,3 +1,4 @@
+import { toStaySchedule } from './stay-schedule';
 import {
   BadRequestException,
   ConflictException,
@@ -57,6 +58,8 @@ const staffReservationSelect = {
   depositPercentage: true,
   requiredDepositAmount: true,
   paymentDeadline: true,
+  checkInTime: true,
+  checkOutTime: true,
   inclusions: {
     select: { text: true },
     orderBy: { position: 'asc' as const },
@@ -581,6 +584,15 @@ export class ReservationManagementService {
               )
             : 0,
       },
+      schedule: toStaySchedule(
+        record.packageType,
+        this.toDateString(record.startDate),
+        this.toDateString(record.endDate),
+        {
+          checkInTime: record.checkInTime,
+          checkOutTime: record.checkOutTime,
+        },
+      ),
       contact: {
         firstName: record.contactFirstName,
         lastName: record.contactLastName,

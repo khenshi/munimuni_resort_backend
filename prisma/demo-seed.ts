@@ -465,6 +465,10 @@ function reservationData(input: {
     packageSubtotal: new Prisma.Decimal(input.packageSubtotal),
     entranceSubtotal: new Prisma.Decimal(input.entranceSubtotal),
     totalAmount: new Prisma.Decimal(input.total),
+    checkInTime:
+      input.packageRecord.type === PackageType.OVERNIGHT ? '14:00' : '08:00',
+    checkOutTime:
+      input.packageRecord.type === PackageType.OVERNIGHT ? '12:00' : '17:00',
     depositPercentage: 50,
     requiredDepositAmount: new Prisma.Decimal(input.deposit),
     paymentDeadline: new Date('2026-09-15T12:00:00.000Z'),

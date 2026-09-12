@@ -1,3 +1,4 @@
+import { toStaySchedule } from '../reservations/stay-schedule';
 import type { BookingPaymentRequestResponseDto } from './dto/booking-payment-requests.dto';
 
 export const BOOKING_PAYMENT_REQUEST_EXAMPLE: BookingPaymentRequestResponseDto =
@@ -28,6 +29,10 @@ export const BOOKING_PAYMENT_REQUEST_EXAMPLE: BookingPaymentRequestResponseDto =
         guestCount: 2,
         numberOfNights: 0,
       },
+      schedule: toStaySchedule('DAY_TOUR', '2026-10-01', '2026-10-02', {
+        checkInTime: '08:00',
+        checkOutTime: '17:00',
+      }),
       contact: {
         firstName: 'Maria',
         lastName: 'Santos',

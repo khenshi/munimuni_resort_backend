@@ -33,8 +33,8 @@ checks; full verified payment creates a confirmed booking. No pre-submission
 minute countdown is assumed. Review holds and conversion are implemented; reconciliation resolution and
 deployment rollout remain separate work.
 
-Prerequisite Parts 1–3 are approved and committed as `86f7491`, `6acd4b8`, and
-`e401252`. Part 4 legacy cutover is approved and ready to commit:
+Prerequisite Parts 1–4 are approved and committed as `86f7491`, `6acd4b8`,
+`e401252`, and `2fa4089`. Part 4 legacy cutover is complete in code:
 both unpaid creation routes return 410, new quotes require full payment, settings
 expose/update capacity only, and staff use combined proof submission plus
 `payments:review` approval. Historical reservations, proofs, money, deposit
@@ -48,6 +48,16 @@ required before rollout. Part 4 retains unused legacy settings columns and needs
 no new migration. Reconciliation requests cannot directly be approved; automated
 refund/alternative resolution remains separate work.
 
+Milestone 15 Part 1 is implemented for owner review and uncommitted. Defaults:
+overnight 14:00/12:00 on booked start/end dates; day tour 08:00/17:00 on its service
+date, Asia/Manila. Settings edits affect new submissions; saved request/booking
+times remain unchanged. Version 2 requests save clocks, version 1 requests use
+fixed defaults, and an additive migration initializes historical reservation
+policy clocks without fabricating attendance. Owner approved both check-in
+limits (at/after arrival, before departure); later lifecycle actions will enforce
+them. Verification passes: lint, formatting, build, Prisma validation, 41 unit
+suites (257 tests), and 21 E2E suites (100 tests). No migrations or seeds were run.
+
 ## Known issues and attention
 
 - The demo seed uses a public, fixed development password. It must never be run
@@ -57,7 +67,8 @@ refund/alternative resolution remains separate work.
 
 ## Next planned work
 
-1. Finalize Milestone 15 stay-time defaults, arrival rules, and policy snapshots.
+1. Review Milestone 15 Part 1 configurable times/saved schedules, then commit
+   after owner approval and continue lifecycle/occupancy foundation.
 2. Coordinate frontend/backend cutover and verify migrations/concurrency before rollout.
 3. Finalize configurable arrival/departure times and implement stay operations.
 4. Follow with reservation-linked/walk-in equipment rental operations.

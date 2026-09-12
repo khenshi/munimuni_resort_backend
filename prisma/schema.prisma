@@ -164,6 +164,10 @@ model Permission {
 model ResortSetting {
   id                            Int      @id @default(1)
   dayTourDailyCapacity          Int      @default(100) @map("day_tour_daily_capacity")
+  overnightCheckInTime          String   @default("14:00") @map("overnight_check_in_time") @db.VarChar(5)
+  overnightCheckOutTime         String   @default("12:00") @map("overnight_check_out_time") @db.VarChar(5)
+  dayTourCheckInTime            String   @default("08:00") @map("day_tour_check_in_time") @db.VarChar(5)
+  dayTourCheckOutTime           String   @default("17:00") @map("day_tour_check_out_time") @db.VarChar(5)
   // Retained legacy policy values; no longer exposed or used for new bookings.
   reservationDepositPercentage  Int      @default(50) @map("reservation_deposit_percentage")
   reservationPaymentWindowHours Int      @default(24) @map("reservation_payment_window_hours")
@@ -399,6 +403,8 @@ model Reservation {
   depositPercentage         Int                                   @map("deposit_percentage") @db.SmallInt
   requiredDepositAmount     Decimal                               @map("required_deposit_amount") @db.Decimal(12, 2)
   paymentDeadline           DateTime?                             @map("payment_deadline") @db.Timestamptz(3)
+  checkInTime               String                                @map("check_in_time") @db.VarChar(5)
+  checkOutTime              String                                @map("check_out_time") @db.VarChar(5)
   confirmedAt               DateTime?                             @map("confirmed_at") @db.Timestamptz(3)
   expiredAt                 DateTime?                             @map("expired_at") @db.Timestamptz(3)
   status                    ReservationStatus                     @default(PENDING)

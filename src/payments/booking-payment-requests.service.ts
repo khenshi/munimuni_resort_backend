@@ -16,7 +16,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   bookingPaymentSnapshotSchema,
   BookingPaymentSnapshot,
+  snapshotStayTimes,
 } from '../reservations/booking-payment-snapshot';
+import { toStaySchedule } from '../reservations/stay-schedule';
 import { ReservationsService } from '../reservations/reservations.service';
 import { ReservationExpirationService } from '../reservations/reservation-expiration.service';
 import {
@@ -315,6 +317,12 @@ export class BookingPaymentRequestsService {
       contact: snapshot.contact,
       specialRequests: snapshot.specialRequests,
       pricing: snapshot.pricing,
+      schedule: toStaySchedule(
+        snapshot.package.type,
+        snapshot.stay.startDate,
+        snapshot.stay.endDate,
+        snapshotStayTimes(snapshot),
+      ),
     };
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
     return {
