@@ -20,7 +20,9 @@ Completed milestone details are under [`completed/`](./completed/).
 ## Current work
 
 Customer/admin frontend integration is complete according to the project owner.
-Milestone 15 scope is being defined in
+Milestone 15 implementation is approved and recorded in
+[`completed/15-check-in-active-stay-and-check-out.md`](./completed/15-check-in-active-stay-and-check-out.md).
+Its approved plan is retained in
 [`plans/15-check-in-active-stay-and-check-out.md`](./plans/15-check-in-active-stay-and-check-out.md).
 The owner requires complete guest lists for all check-ins and throughout active
 stays, prohibits room changes during stays, and requests admin-configurable
@@ -85,7 +87,7 @@ build, Prisma validation, 43 unit suites (297 tests), and 22 E2E suites (107 tes
 Persistence and concurrency are mocked; live database verification remains.
 
 Milestone 15 Part 4 overdue queue filtering and final frontend guidance are
-implemented and uncommitted for owner review. Both overdue values select active
+approved and committed as `3d4fd01`. Both overdue values select active
 stays using saved Manila departure dates/clocks before pagination and counting.
 Verification passes: lint, build, formatting, 43 unit suites (301 tests), and
 22 E2E suites (108 tests). No migration is needed or applied.
@@ -99,8 +101,8 @@ Verification passes: lint, build, formatting, 43 unit suites (301 tests), and
 
 ## Next planned work
 
-1. Review Milestone 15 Part 4 overdue filtering and integration documentation;
-   commit after owner approval.
-2. Coordinate frontend/backend cutover and verify migrations/concurrency before rollout.
-3. Complete stay milestone review and verification before deployment.
-4. Follow with reservation-linked/walk-in equipment rental operations.
+1. Review the Milestone 15 completion record and project-state closeout.
+2. Coordinate frontend/backend cutover and verify migrations/concurrency in a
+   designated nonproduction database before rollout.
+3. Define the next milestone for reservation-linked/walk-in equipment rentals
+   before implementing rental operations.

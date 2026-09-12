@@ -17,9 +17,9 @@ and deferred work.
 
 ## Completed milestones
 
-Milestone records 1–14 are indexed under [`completed/`](./completed/). They cover the
+Milestone records 1–15 are indexed under [`completed/`](./completed/). They cover the
 foundation, staff identity/auth/RBAC/audit, accommodation/package/equipment
-inventory, reservations and media, guests/occupants, and payments/deposits.
+inventory, reservations and media, guests/occupants, payments/deposits, and check-in/active-stay/check-out.
 
 Future milestones should use the next numeric prefix and should be documented
 only after their scope has been agreed upon.

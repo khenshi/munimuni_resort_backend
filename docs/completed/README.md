@@ -14,3 +14,4 @@
 12. [Guest profiles and occupants](./12-guest-profiles-and-occupants.md)
 13. [Payments and balances](./13-payments-and-balances.md)
 14. [Reservation deposits and payment proofs](./14-reservation-deposits-and-payment-proofs.md)
+15. [Check-in, active stay, and check-out](./15-check-in-active-stay-and-check-out.md)

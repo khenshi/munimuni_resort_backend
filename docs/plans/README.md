@@ -16,8 +16,9 @@ implemented yet. These documents may change as resort workflows become clearer.
 ## Current sequence
 
 [Milestone 15: Check-in, Active Stay, and Check-out](./15-check-in-active-stay-and-check-out.md)
-is in scope definition. Frontend integration is complete. First implement the
-[payment-first reservation prerequisite](./15a-full-payment-and-minute-booking-holds.md);
+is implemented and approved; see its [completion record](../completed/15-check-in-active-stay-and-check-out.md).
+Frontend integration completion predates these new contracts. The
+[payment-first reservation prerequisite](./15a-full-payment-and-minute-booking-holds.md) is also implemented:
 checkout and proof arrive together, then accepted proof holds inventory during
 review. No separate unpaid checkout record or minute countdown is planned.
 Prerequisite Parts 1–3 are approved and committed. Part 4 retires unpaid creation,
@@ -37,4 +38,5 @@ Milestone 15 Part 1 configurable stay times and saved schedule contracts are
 approved and committed as `b47f646`. Part 2 lifecycle/occupancy persistence and
 contracts are approved and committed as `6ab6626`. Part 3 transactional
 readiness/actions and cooperating guards are committed as `f720f38`; overdue list
-filtering and final stay integration documentation are ready for Part 4 review.
+filtering and final stay integration documentation are approved and committed
+as `3d4fd01`. Database rollout remains separate.

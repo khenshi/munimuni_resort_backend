@@ -8,9 +8,10 @@ first. Its four code parts are now approved and committed, ending with
 `2fa4089`. Database migration application and live concurrency verification
 remain before deployment. The owner decisions below supersede earlier drafts.
 
-Implementation in progress, 2026-09-13. Parts 1 and 2 are approved and committed
+Implementation approved, 2026-09-13. Parts 1 and 2 are approved and committed
 as `b47f646` and `6ab6626`. Part 3 readiness/actions and cooperating guards are
-approved and committed as `f720f38`; Part 4 overdue filtering is ready for review. Frontend
+approved and committed as `f720f38`; Part 4 overdue filtering is approved and committed as `3d4fd01`.
+See the [completion record](../completed/15-check-in-active-stay-and-check-out.md). Frontend
 integration completion predates these new contracts. No deployment has occurred.
 
 Allow authorized front-desk staff to record arrival, identify guests currently
@@ -399,7 +400,7 @@ scheduled policy contracts without silently implementing attendance.
   day-tour arrival 08:00 and departure 17:00, all in Asia/Manila.
   Owner approved retaining saved times and enforcing both arrival/departure limits.
 
-### Part 4 — overdue staff queue (ready for owner review)
+### Part 4 — overdue staff queue (approved)
 
 Part 3 is approved and committed as `f720f38`. Part 4 extends the existing
 paginated staff list with strict `overdue=true|false`. Both select CHECKED_IN;
