@@ -232,4 +232,87 @@ describe('OccupantsService', () => {
       expect(database.reservationOccupant.deleteMany).not.toHaveBeenCalled();
     },
   );
+  it.each(['CHECKED_OUT', 'EXPIRED'])(
+    'rejects terminal %s guest edits before deletion',
+    async (status) => {
+      database.reservation.findUnique.mockResolvedValue({
+        ...baseReservation,
+        status,
+      });
+      await expect(
+        service.replaceForStaff(actor, reservationId, { occupants: [] }, {}),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(database.reservationOccupant.deleteMany).not.toHaveBeenCalled();
+    },
+  );
+  it('keeps a complete active-stay list during staff corrections and uses the shared reservation lock', async () => {
+    const occupants = [
+      {
+        id: '0cbf350d-edcf-49d0-b596-6e42a45be829',
+        firstName: 'One',
+        lastName: 'Guest',
+        category: 'ADULT',
+        dateOfBirth: null,
+        email: null,
+        phone: null,
+        position: 0,
+      },
+      {
+        id: 'f752bec3-0aac-4efb-96a0-f9980a649531',
+        firstName: 'Two',
+        lastName: 'Guest',
+        category: 'ADULT',
+        dateOfBirth: null,
+        email: null,
+        phone: null,
+        position: 1,
+      },
+    ];
+    database.reservation.findUnique.mockResolvedValue({
+      ...baseReservation,
+      status: 'CHECKED_IN',
+      occupants,
+    });
+    await expect(
+      service.replaceForStaff(
+        actor,
+        reservationId,
+        {
+          occupants: occupants.map((item) => ({
+            firstName: item.firstName,
+            lastName: item.lastName,
+            category: 'ADULT' as const,
+          })),
+        },
+        {},
+      ),
+    ).resolves.toMatchObject({ complete: true });
+    expect(JSON.stringify(database.$queryRaw.mock.calls)).toContain(
+      `reservation:${reservationId}`,
+    );
+  });
+  it('rejects incomplete staff replacement and all public replacement after arrival', async () => {
+    database.reservation.findUnique.mockResolvedValue({
+      ...baseReservation,
+      status: 'CHECKED_IN',
+    });
+    await expect(
+      service.replaceForStaff(actor, reservationId, { occupants: [] }, {}),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    database.reservation.findFirst.mockResolvedValue({ id: reservationId });
+    await expect(
+      service.replacePublic(
+        {
+          bookingReference: baseReservation.bookingReference,
+          email: 'maria@example.com',
+          occupants: [
+            { firstName: 'One', lastName: 'Guest', category: 'ADULT' },
+            { firstName: 'Two', lastName: 'Guest', category: 'ADULT' },
+          ],
+        },
+        {},
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(database.reservationOccupant.deleteMany).not.toHaveBeenCalled();
+  });
 });

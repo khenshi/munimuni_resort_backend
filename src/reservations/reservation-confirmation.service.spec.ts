@@ -41,6 +41,7 @@ const reservation = (overrides: Record<string, unknown> = {}) => ({
 
 describe('ReservationConfirmationService', () => {
   const transaction = {
+    reservationUnitOccupancy: { findMany: jest.fn().mockResolvedValue([]) },
     reservation: { findUnique: jest.fn(), update: jest.fn() },
     accommodationUnit: { findMany: jest.fn() },
     reservationUnitAssignment: {

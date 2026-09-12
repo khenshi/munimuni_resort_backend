@@ -58,6 +58,7 @@ const reservationRecord = (
 
 describe('ReservationManagementService', () => {
   const database = {
+    reservationUnitOccupancy: { findMany: jest.fn().mockResolvedValue([]) },
     reservation: {
       findMany: jest.fn(),
       count: jest.fn(),

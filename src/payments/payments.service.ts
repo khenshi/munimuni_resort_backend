@@ -141,10 +141,11 @@ export class PaymentsService {
             throw new NotFoundException('Reservation not found');
           if (
             reservation.status !== ReservationStatus.PENDING &&
-            reservation.status !== ReservationStatus.CONFIRMED
+            reservation.status !== ReservationStatus.CONFIRMED &&
+            reservation.status !== ReservationStatus.CHECKED_IN
           ) {
             throw new BadRequestException(
-              'Rejected or cancelled reservations cannot receive payments',
+              'Only pending, confirmed or checked-in reservations can receive payments',
             );
           }
 
@@ -703,7 +704,7 @@ export class PaymentsService {
     reservationId: string,
   ): Promise<void> {
     await transaction.$queryRaw(
-      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation-payments:${reservationId}`}, 0))::text AS lock`,
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation:${reservationId}`}, 0))::text AS lock`,
     );
   }
 

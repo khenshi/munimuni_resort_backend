@@ -1,0 +1,331 @@
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
+import {
+  calculatePaymentSummary,
+  paymentSummaryPaymentsSelect,
+  toPaymentSummaryResponse,
+} from '../payments/payment-summary';
+import { ReservationManagementService } from './reservation-management.service';
+import { toStaySchedule } from './stay-schedule';
+import type {
+  StayBlocker,
+  StayReadinessResponseDto,
+} from './dto/reservation-stays.dto';
+
+const staySelect = {
+  id: true,
+  status: true,
+  packageType: true,
+  startDate: true,
+  endDate: true,
+  checkInTime: true,
+  checkOutTime: true,
+  guestCount: true,
+  totalAmount: true,
+  payments: { select: paymentSummaryPaymentsSelect },
+  _count: { select: { occupants: true } },
+  accommodationRequirements: {
+    select: {
+      accommodationTypeId: true,
+      quantity: true,
+      unitAssignments: {
+        select: {
+          accommodationUnitId: true,
+          blocksAvailability: true,
+          startDate: true,
+          endDate: true,
+          accommodationUnit: {
+            select: { status: true, accommodationTypeId: true },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.ReservationSelect;
+type StayRecord = Prisma.ReservationGetPayload<{ select: typeof staySelect }>;
+
+@Injectable()
+export class ReservationStaysService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly management: ReservationManagementService,
+  ) {}
+
+  async readiness(id: string): Promise<StayReadinessResponseDto> {
+    return this.prisma.$transaction(async (tx) =>
+      this.evaluate(tx, await this.find(tx, id), new Date()),
+    );
+  }
+
+  async checkIn(
+    actor: AccessTokenPayload,
+    id: string,
+    context: SessionContext,
+  ) {
+    try {
+      await this.prisma.$transaction(
+        async (tx) => {
+          await this.lockReservation(tx, id);
+          let record = await this.find(tx, id);
+          if (record.status === 'CHECKED_IN') return;
+          await this.lockUnits(tx, this.unitIds(record));
+          record = await this.find(tx, id);
+          const now = new Date();
+          const readiness = await this.evaluate(tx, record, now);
+          this.assertEligible(readiness.checkIn.blockers);
+          const unitIds = this.unitIds(record);
+          if (unitIds.length)
+            await tx.reservationUnitOccupancy.createMany({
+              data: unitIds.map((accommodationUnitId) => ({
+                accommodationUnitId,
+                reservationId: id,
+                occupiedAt: now,
+              })),
+            });
+          await tx.reservation.update({
+            where: { id },
+            data: {
+              status: 'CHECKED_IN',
+              checkedInAt: now,
+              checkedInByUserId: actor.sub,
+            },
+          });
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'reservation.checked_in',
+              targetType: 'RESERVATION',
+              targetId: id,
+              details: {
+                before: record.status,
+                after: 'CHECKED_IN',
+                checkedInAt: now.toISOString(),
+              },
+              context,
+            },
+            tx,
+          );
+        },
+        { timeout: 10_000 },
+      );
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          message: 'A unit is already occupied',
+          blockers: ['UNIT_OCCUPIED'],
+        });
+      }
+      throw error;
+    }
+    return this.management.findOne(id);
+  }
+
+  async checkOut(
+    actor: AccessTokenPayload,
+    id: string,
+    context: SessionContext,
+  ) {
+    await this.prisma.$transaction(
+      async (tx) => {
+        await this.lockReservation(tx, id);
+        const record = await this.find(tx, id);
+        if (record.status === 'CHECKED_OUT') return;
+        const occupancy = await tx.reservationUnitOccupancy.findMany({
+          where: { reservationId: id },
+          select: { accommodationUnitId: true },
+        });
+        await this.lockUnits(tx, [
+          ...new Set([
+            ...this.unitIds(record),
+            ...occupancy.map((row) => row.accommodationUnitId),
+          ]),
+        ]);
+        const now = new Date();
+        const readiness = await this.evaluate(tx, await this.find(tx, id), now);
+        this.assertEligible(readiness.checkOut.blockers);
+        await tx.reservationUnitOccupancy.deleteMany({
+          where: { reservationId: id },
+        });
+        await tx.reservation.update({
+          where: { id },
+          data: {
+            status: 'CHECKED_OUT',
+            checkedOutAt: now,
+            checkedOutByUserId: actor.sub,
+          },
+        });
+        await this.audit.record(
+          {
+            actorUserId: actor.sub,
+            action: 'reservation.checked_out',
+            targetType: 'RESERVATION',
+            targetId: id,
+            details: {
+              before: record.status,
+              after: 'CHECKED_OUT',
+              checkedOutAt: now.toISOString(),
+            },
+            context,
+          },
+          tx,
+        );
+      },
+      { timeout: 10_000 },
+    );
+    return this.management.findOne(id);
+  }
+
+  private async find(
+    tx: Prisma.TransactionClient,
+    id: string,
+  ): Promise<StayRecord> {
+    const record = await tx.reservation.findUnique({
+      where: { id },
+      select: staySelect,
+    });
+    if (!record) throw new NotFoundException('Reservation not found');
+    return record;
+  }
+  private unitIds(record: StayRecord) {
+    return record.accommodationRequirements.flatMap((requirement) =>
+      requirement.unitAssignments.map((row) => row.accommodationUnitId),
+    );
+  }
+  private async evaluate(
+    tx: Prisma.TransactionClient,
+    record: StayRecord,
+    now: Date,
+  ): Promise<StayReadinessResponseDto> {
+    const start = record.startDate.toISOString().slice(0, 10),
+      end = record.endDate.toISOString().slice(0, 10);
+    const schedule = toStaySchedule(record.packageType, start, end, {
+      checkInTime: record.checkInTime,
+      checkOutTime: record.checkOutTime,
+    });
+    const today = new Date(now.getTime() + 8 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    const complete = record._count.occupants === record.guestCount;
+    const summary = toPaymentSummaryResponse(calculatePaymentSummary(record));
+    const checkIn: StayBlocker[] = [],
+      checkOut: StayBlocker[] = [];
+    if (record.status !== 'CONFIRMED') checkIn.push('WRONG_STATUS');
+    if (record.status !== 'CHECKED_IN') checkOut.push('WRONG_STATUS');
+    if (
+      record.packageType === 'DAY_TOUR'
+        ? today !== start
+        : today < start || today >= end
+    )
+      checkIn.push('OUTSIDE_BOOKED_DATES');
+    if (now.getTime() < Date.parse(schedule.scheduledCheckInAt))
+      checkIn.push('BEFORE_CHECK_IN_TIME');
+    if (now.getTime() >= Date.parse(schedule.scheduledCheckOutAt))
+      checkIn.push('CHECK_IN_WINDOW_ENDED');
+    if (!complete) {
+      checkIn.push('INCOMPLETE_OCCUPANTS');
+      checkOut.push('INCOMPLETE_OCCUPANTS');
+    }
+    if (summary.balanceDue !== '0.00') {
+      checkIn.push('PAYMENT_DUE');
+      checkOut.push('PAYMENT_DUE');
+    }
+    const ids = this.unitIds(record);
+    if (
+      new Set(ids).size !== ids.length ||
+      record.accommodationRequirements.some(
+        (requirement) =>
+          requirement.unitAssignments.length !== requirement.quantity ||
+          requirement.unitAssignments.some(
+            (row) =>
+              !row.blocksAvailability ||
+              row.startDate.getTime() !== record.startDate.getTime() ||
+              row.endDate.getTime() !== record.endDate.getTime() ||
+              row.accommodationUnit.status !== 'ACTIVE' ||
+              row.accommodationUnit.accommodationTypeId !==
+                requirement.accommodationTypeId,
+          ),
+      )
+    ) {
+      checkIn.push('INVALID_ASSIGNMENTS');
+    }
+    if (ids.length) {
+      const occupied = await tx.reservationUnitOccupancy.findFirst({
+        where: {
+          accommodationUnitId: { in: ids },
+          reservationId: { not: record.id },
+        },
+        select: { accommodationUnitId: true },
+      });
+      const overlap = await tx.reservationUnitAssignment.findFirst({
+        where: {
+          accommodationUnitId: { in: ids },
+          blocksAvailability: true,
+          startDate: { lt: record.endDate },
+          endDate: { gt: record.startDate },
+          OR: [
+            { reservationRequirement: { reservationId: { not: record.id } } },
+            { bookingPaymentRequestId: { not: null } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (occupied) checkIn.push('UNIT_OCCUPIED');
+      if (overlap && !checkIn.includes('INVALID_ASSIGNMENTS'))
+        checkIn.push('INVALID_ASSIGNMENTS');
+    }
+    return {
+      reservationId: record.id,
+      status: record.status,
+      evaluatedAt: now.toISOString(),
+      schedule,
+      overdue:
+        record.status === 'CHECKED_IN' &&
+        now.getTime() >= Date.parse(schedule.scheduledCheckOutAt),
+      occupantRegistration: {
+        expectedCount: record.guestCount,
+        registeredCount: record._count.occupants,
+        complete,
+      },
+      paymentSummary: summary,
+      checkIn: { eligible: !checkIn.length, blockers: checkIn },
+      checkOut: { eligible: !checkOut.length, blockers: checkOut },
+    };
+  }
+  private assertEligible(blockers: StayBlocker[]) {
+    if (blockers.length)
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'Conflict',
+        message: 'Reservation is not ready for this stay action',
+        blockers,
+      });
+  }
+  private async lockReservation(tx: Prisma.TransactionClient, id: string) {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation:${id}`}, 0))::text AS lock`,
+    );
+  }
+  private async lockUnits(tx: Prisma.TransactionClient, ids: string[]) {
+    for (const id of [...new Set(ids)].sort()) {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-unit:${id}`}, 0))::text AS lock`,
+      );
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM accommodation_units WHERE id = ${id}::uuid FOR UPDATE`,
+      );
+    }
+  }
+}

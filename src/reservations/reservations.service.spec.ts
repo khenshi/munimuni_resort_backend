@@ -11,6 +11,7 @@ import { SettingsService } from '../settings/settings.service';
 
 describe('ReservationsService availability', () => {
   const database = {
+    reservationUnitOccupancy: { findMany: jest.fn().mockResolvedValue([]) },
     package: { findFirst: jest.fn() },
     reservation: {
       aggregate: jest.fn(),
@@ -51,6 +52,7 @@ describe('ReservationsService availability', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    database.reservationUnitOccupancy.findMany.mockResolvedValue([]);
     database.bookingPaymentRequest.aggregate.mockResolvedValue({
       _sum: { guestCount: 0 },
     });
@@ -596,4 +598,50 @@ describe('ReservationsService availability', () => {
       }),
     );
   });
+  it.each([false, true])(
+    'counts overdue occupation beyond saved ranges without double counting overlap=%s',
+    async (overlap) => {
+      database.package.findFirst.mockResolvedValue({
+        id: 'package-id',
+        slug: 'room',
+        type: 'OVERNIGHT',
+        maxGuests: 2,
+        requirements: [
+          {
+            quantity: 1,
+            accommodationType: {
+              id: typeId,
+              name: 'Room',
+              _count: { units: 2 },
+            },
+          },
+        ],
+      });
+      database.reservationAccommodationRequirement.groupBy.mockResolvedValue([
+        { accommodationTypeId: typeId, _sum: { quantity: 1 } },
+      ]);
+      database.reservationUnitOccupancy.findMany.mockResolvedValue([
+        {
+          accommodationUnitId: 'occupied-unit',
+          accommodationUnit: { accommodationTypeId: typeId, status: 'ACTIVE' },
+          reservation: {
+            packageType: 'OVERNIGHT',
+            startDate: new Date('2026-09-04T00:00:00Z'),
+            endDate: new Date('2026-09-06T00:00:00Z'),
+            checkInTime: '14:00',
+            checkOutTime: '12:00',
+          },
+        },
+      ]);
+      const response = await service.checkPackageAvailability('room', {
+        startDate: overlap ? '2026-09-05' : '2026-10-01',
+        endDate: overlap ? '2026-09-06' : '2026-10-02',
+        guestCount: 2,
+      });
+      expect(response.accommodationCapacity[0].reservedUnits).toBe(
+        overlap ? 1 : 2,
+      );
+      expect(response.available).toBe(overlap);
+    },
+  );
 });

@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-09-12
+Last updated: 2026-09-13
 
 ## Implemented
 
@@ -58,30 +58,43 @@ limits (at/after arrival, before departure); later lifecycle actions will enforc
 them. Verification passes: lint, formatting, build, Prisma validation, 41 unit
 suites (257 tests), and 21 E2E suites (100 tests). No migrations or seeds were run.
 
-Milestone 15 Part 2 lifecycle/occupancy foundation is implemented for owner review
-and uncommitted. It adds CHECKED_IN/CHECKED_OUT, nullable actual timestamps and
+Milestone 15 Part 2 lifecycle/occupancy foundation is approved and committed as
+`6ab6626`. It adds CHECKED_IN/CHECKED_OUT, nullable actual timestamps and
 staff actor links, lifecycle response metadata, a unique-per-unit current
 occupancy table, and check-in/check-out permissions for the four default roles.
 Generic status updates cannot invoke lifecycle actions; active/finished stays
 reject cancellation and assignment replacement. Scheduled capacity includes
 checked-in/out bookings to retain original date protection after early departure.
-No lifecycle endpoint or occupancy writer exists yet; overdue occupancy queries,
-complete active-stay occupant edits, and on-site ledger eligibility are Part 3.
+Foundation verification was completed before Part 3; its migrations remain
+unapplied.
 Verification passes: lint, formatting, build, Prisma validation/schema diff,
 41 unit suites (264 tests), and 21 E2E suites (102 tests). Migrations remain
 unapplied; tests mock persistence, so live constraint/concurrency checks remain.
+
+Milestone 15 Part 3 readiness and check-in/out actions are implemented for owner
+review and uncommitted. Actions enforce saved Manila time/date limits, complete
+occupants, verified settlement, valid assignments and physical occupancy. Arrival
+creates current occupancy; departure clears only current occupancy, retaining
+scheduled assignment blocking and snapshots. Retries preserve timestamps/audits.
+Staff active-stay guest corrections must stay complete; public/terminal edits are
+blocked. On-site payments are allowed while checked in. Ledger, legacy proofs,
+occupants and lifecycle share reservation locks. Overdue unit occupation is
+included in quote/submission/approval and assignment/confirmation protection.
+No new migration is required for Part 3. Verification passes: lint, formatting,
+build, Prisma validation, 43 unit suites (297 tests), and 22 E2E suites (107 tests).
+Persistence and concurrency are mocked; live database verification remains.
 
 ## Known issues and attention
 
 - The demo seed uses a public, fixed development password. It must never be run
   against production or treated as a real credential.
-- Payment gateway processing, notifications, offline synchronization, and
-  check-in/check-out are not implemented.
+- Payment gateway processing, notifications, and offline synchronization are
+  not implemented. Stay actions are implemented but not deployed.
 
 ## Next planned work
 
-1. Review Milestone 15 Part 2 foundation, then commit after owner approval
-   and implement readiness/actions with cooperating inventory/guest/ledger guards.
+1. Review Milestone 15 Part 3, commit after owner approval, then add the overdue
+   list filter and finalize stay-workflow integration documentation.
 2. Coordinate frontend/backend cutover and verify migrations/concurrency before rollout.
-3. Finalize configurable arrival/departure times and implement stay operations.
+3. Complete stay milestone review and verification before deployment.
 4. Follow with reservation-linked/walk-in equipment rental operations.

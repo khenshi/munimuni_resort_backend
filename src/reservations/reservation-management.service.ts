@@ -1,3 +1,4 @@
+import { findOverdueOccupiedUnits } from './unit-occupancy';
 import { toStaySchedule } from './stay-schedule';
 import {
   BadRequestException,
@@ -482,6 +483,16 @@ export class ReservationManagementService {
           );
         }
 
+        const overdue = await findOverdueOccupiedUnits(transaction, [
+          ...new Set(
+            requestedUnits.map((item) => item.requirement.accommodationTypeId),
+          ),
+        ]);
+        if (overdue.some((row) => unitIds.includes(row.accommodationUnitId))) {
+          throw new ConflictException(
+            'An accommodation unit is still occupied by an overdue stay',
+          );
+        }
         const previousUnitIds = before.accommodationRequirements.flatMap(
           ({ unitAssignments }) =>
             unitAssignments.map(

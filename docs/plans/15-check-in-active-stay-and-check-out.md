@@ -8,9 +8,10 @@ first. Its four code parts are now approved and committed, ending with
 `2fa4089`. Database migration application and live concurrency verification
 remain before deployment. The owner decisions below supersede earlier drafts.
 
-Draft scope, 2026-09-12. Frontend integration is complete according to the
-project owner. This milestone is being defined; no lifecycle API is implemented
-or approved by this document alone.
+Implementation in progress, 2026-09-13. Parts 1 and 2 are approved and committed
+as `b47f646` and `6ab6626`. Part 3 readiness/actions and cooperating guards are
+implemented for owner review; list overdue filtering follows in Part 4. Frontend
+integration completion predates these new contracts. No deployment has occurred.
 
 Allow authorized front-desk staff to record arrival, identify guests currently
 on site, verify current payment settlement, and record departure while
@@ -94,7 +95,7 @@ Check-in after check-out remains invalid.
 
 - Require `CHECKED_IN`. Permit early departure and overdue departure without
   rewriting scheduled dates, price, or policy snapshots.
-- Proposed default: require `balanceDue === 0` using verified, non-voided net
+- Require `balanceDue === 0` using verified, non-voided net
   payments. Pending payment proofs do not count as settlement.
 - Record actual departure and release active occupancy atomically. Preserve
   assignment rows and the full ledger for history.
@@ -115,9 +116,10 @@ that protection and audit every consumer of blocking reservation statuses.
   end date. Check-in must reject a unit still occupied by another active stay,
   including reservations whose scheduled ranges do not overlap.
 - Use a reservation-owned active occupancy record per assigned overnight unit,
-  with a database unique constraint on active unit ownership. Insert on check-in
+  with a database unique constraint on active unit ownership. Apply the same
+  physical protection to saved day-tour cottage requirements. Insert on check-in
   and remove on check-out; historical assignments and lifecycle audits remain.
-  Day tours use reservation status rather than physical-unit occupancy rows.
+  Day tours without accommodation requirements use status only.
 - Lock reservations, then affected units in deterministic order, using existing
   transaction/advisory-lock conventions. Check-in, check-out, assignment changes,
   occupant replacement, and ledger changes must cooperate with these locks.
@@ -145,9 +147,11 @@ the database uniqueness guarantee is a requirement, not an optional UI check.
 - Apply migrations with the existing development/deployment URL conventions.
   No demo seed, data reset, or production migration generation is required.
 
-## Proposed API contract
+## Lifecycle API contract
 
-Paths are relative to `/api/v1`; these routes are planned, not available.
+Paths are relative to `/api/v1`. Readiness/check-in/check-out are implemented
+in Part 3; existing list status filtering works, while an overdue list filter
+follows in Part 4.
 
 | Method | Route | Permission | Purpose |
 | --- | --- | --- | --- |
@@ -161,9 +165,9 @@ updated staff reservation shape, including lifecycle timestamps and actor IDs.
 Readiness returns stable blocker codes and current registration/payment
 summaries; it is advisory and actions rerun all checks under lock.
 
-Use `status=CHECKED_IN` for the active-stay list. Define the overdue filter as
-checked-in overnight reservations with local today on/after `endDate`, or day
-tours with local today after `startDate`. Preserve existing list date-filter
+Use `status=CHECKED_IN` for the active-stay list. The next overdue list filter must match readiness: CHECKED_IN with server now
+on/after the saved scheduled departure instant (including same-day day tours
+after their departure clock). Preserve existing list date-filter
 semantics; introduce a new filter only if arrival/departure queues need it.
 
 Extend public reservation status schemas/examples so customers can see the
@@ -171,7 +175,7 @@ lifecycle status, but do not expose staff actor IDs, internal blockers, or
 unrelated guest information. Return money as decimal strings and actual
 timestamps in the existing ISO format.
 
-Recommend both new action permissions for Superadmin, Admin, Manager, and Front
+The foundation grants both new action permissions for Superadmin, Admin, Manager, and Front
 Desk. Preserve separate payment and guest-edit permissions: check-in permission
 does not authorize ledger or occupant mutations.
 
@@ -296,7 +300,7 @@ scheduled policy contracts without silently implementing attendance.
   (257 tests), and 21 E2E suites (100 tests). Part 1 is approved and committed as `b47f646`;
   migrations are unapplied and live database verification remains before rollout.
 
-## Part 2: lifecycle/occupancy foundation — ready for review
+## Part 2: lifecycle/occupancy foundation — approved/committed
 
 - `20260912004000_reservation_lifecycle_states` adds CHECKED_IN/CHECKED_OUT.
   A separate following migration adds constraints after enum additions commit.
@@ -329,7 +333,57 @@ scheduled policy contracts without silently implementing attendance.
   lifecycle filtering/serialization, public actor stripping, generic transition
   rejection, cancellation/assignment guards, and scheduled blocking statuses.
   Database persistence is mocked; migrations and live lock/constraint behavior
-  are not exercised. Part 2 is uncommitted and migrations remain unapplied.
+  are not exercised. Part 2 is approved and committed as `6ab6626`; migrations remain unapplied.
+
+## Part 3: transactional stay actions — ready for review
+
+- Implemented GET `/:id/stay-readiness`, POST `/:id/check-in`, and POST
+  `/:id/check-out` under `/reservations`, with the permissions in the API table.
+  Actions return 200 with the staff reservation. Empty/omitted bodies are accepted;
+  timestamps, amounts, and unknown keys are rejected. Readiness is advisory.
+- Readiness returns reservationId/status/evaluatedAt, saved schedule, overdue,
+  occupant/payment summaries, and checkIn/checkOut eligibility plus stable codes:
+  WRONG_STATUS, OUTSIDE_BOOKED_DATES, BEFORE_CHECK_IN_TIME, CHECK_IN_WINDOW_ENDED,
+  INCOMPLETE_OCCUPANTS, PAYMENT_DUE, INVALID_ASSIGNMENTS, UNIT_OCCUPIED.
+  Action 409 responses include blockers in the existing error envelope/Swagger.
+- Arrival requires CONFIRMED, booked Manila calendar dates, server time at/after
+  scheduled arrival and strictly before departure, complete guests, zero verified
+  balance, exact saved unit quantities/types/date ranges, active units, blocking
+  assignments, no conflicting assignments/proof holds, and no other active unit
+  owner even for disjoint dates. No unit allocation or repricing occurs.
+- Actions lock the reservation and sorted unit IDs, row-lock physical units, and
+  reread state before final checks. Arrival inserts unit occupancy plus status/
+  server timestamp/actor and audit in one transaction; uniqueness conflicts are
+  safe UNIT_OCCUPIED responses. Audits omit guest/proof/payment reference data.
+- Departure requires CHECKED_IN, complete guests and zero verified balance. It
+  permits early/overdue departure, deletes only the reservation's current
+  occupancy, and records server timestamp/actor/audit atomically. Scheduled
+  blocking assignments and saved dates/prices remain. Arrival/departure retries
+  return current details without duplicate audit/occupancy/timestamp changes;
+  arrival after departure remains invalid.
+- Guest replacement now shares the reservation lock. Active-stay staff corrections
+  must preserve exact guest count; public active-stay changes and terminal edits
+  are rejected before deletion. Verified on-site payment recording accepts
+  CHECKED_IN; public proof eligibility remains pre-arrival. Refund/void behavior
+  and authority remain unchanged.
+- Unified ledger/proof lock keys with reservation status/assignment/occupant/stay
+  mutations. Deploy as a coordinated backend cutover; do not mix old writers using
+  separate lock keys with new lifecycle writers. Approval/refund/void/settlement
+  checks now cooperate with attendance actions.
+- Overdue unit ownership, based on saved scheduled departure, blocks shared
+  accommodation capacity beyond saved ranges and excludes units from proof
+  submission, approval conversion, auto-confirmation and manual assignments.
+  Normal/overlapping scheduled requirements are not double-counted. Future quotes
+  remain non-binding and conservatively exclude currently overdue occupied units
+  until recorded departure; readiness checks all current owners at actual arrival.
+- Verification passes: lint, formatting, build, Prisma validation, 43 unit suites
+  (297 tests), and 22 E2E suites (107 tests). Tests exercise boundary clocks,
+  settlement/guest/assignment/occupancy failures, simulated serialized retries,
+  departure release, shared locks, overdue accounting, guards and Swagger.
+  Persistence is mocked; actual database constraints/rollback/concurrency still
+  need nonproduction verification before rollout. No Part 3 migration is needed.
+- Part 3 is uncommitted for owner review. Part 4 will introduce paginated overdue
+  filtering and finalize frontend stay-workflow integration documentation.
 
 ## Decision log
 

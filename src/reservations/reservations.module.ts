@@ -1,3 +1,5 @@
+import { ReservationStaysController } from './reservation-stays.controller';
+import { ReservationStaysService } from './reservation-stays.service';
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
 import { GuestsModule } from '../guests/guests.module';
@@ -18,10 +20,12 @@ import { SettingsModule } from '../settings/settings.module';
     PublicReservationAvailabilityController,
     PublicReservationsController,
     ReservationManagementController,
+    ReservationStaysController,
   ],
   providers: [
     ReservationsService,
     ReservationManagementService,
+    ReservationStaysService,
     ReservationExpirationService,
     ReservationConfirmationService,
   ],

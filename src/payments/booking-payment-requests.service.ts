@@ -1,3 +1,4 @@
+import { findOverdueOccupiedUnits } from '../reservations/unit-occupancy';
 import {
   BadGatewayException,
   BadRequestException,
@@ -255,6 +256,11 @@ export class BookingPaymentRequestsService {
     const unavailable = new Set(
       overlaps.map((item) => item.accommodationUnitId),
     );
+    const overdue = await findOverdueOccupiedUnits(
+      transaction,
+      requirements.map((item) => item.accommodationTypeId),
+    );
+    overdue.forEach((row) => unavailable.add(row.accommodationUnitId));
     const selected: string[] = [];
     for (const requirement of requirements) {
       const available = candidates.filter(

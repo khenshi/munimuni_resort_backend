@@ -1,3 +1,4 @@
+import { findOverdueOccupiedUnits } from './unit-occupancy';
 import { Injectable } from '@nestjs/common';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
@@ -160,6 +161,8 @@ export class ReservationConfirmationService {
     const unavailableIds = new Set(
       overlaps.map(({ accommodationUnitId }) => accommodationUnitId),
     );
+    const overdue = await findOverdueOccupiedUnits(transaction, typeIds);
+    overdue.forEach((row) => unavailableIds.add(row.accommodationUnitId));
     const newAssignments: Array<{
       reservationRequirementId: string;
       accommodationUnitId: string;

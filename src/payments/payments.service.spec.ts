@@ -421,4 +421,31 @@ describe('PaymentsService', () => {
       database,
     );
   });
+  it('accepts on-site settlement during CHECKED_IN but keeps terminal bookings closed', async () => {
+    database.payment.findUnique.mockResolvedValue(null);
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({ status: 'CHECKED_IN' }),
+    );
+    database.payment.create.mockResolvedValue(paymentRecord());
+    await expect(
+      service.record(actor, reservationId, dto, {}),
+    ).resolves.toHaveProperty('payment');
+    expect(JSON.stringify(database.$queryRaw.mock.calls)).toContain(
+      `reservation:${reservationId}`,
+    );
+    expect(JSON.stringify(database.$queryRaw.mock.calls)).not.toContain(
+      'reservation-payments:',
+    );
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({ status: 'CHECKED_OUT' }),
+    );
+    await expect(
+      service.record(
+        actor,
+        reservationId,
+        { ...dto, idempotencyKey: undefined },
+        {},
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
 });

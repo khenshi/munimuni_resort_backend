@@ -1,3 +1,4 @@
+import { findOverdueOccupiedUnits } from './unit-occupancy';
 import { toStaySchedule } from './stay-schedule';
 import {
   BadRequestException,
@@ -285,6 +286,21 @@ export class ReservationsService {
         'The payment request no longer has valid held accommodation units',
       );
     }
+    const overdue = await findOverdueOccupiedUnits(
+      transaction,
+      requirements.map((item) => item.accommodationTypeId),
+    );
+    if (
+      overdue.some((row) =>
+        holds.some(
+          (hold) => hold.accommodationUnitId === row.accommodationUnitId,
+        ),
+      )
+    ) {
+      throw new ConflictException(
+        'A held unit is still occupied by an overdue stay',
+      );
+    }
     const profile = await this.guestProfiles.findOrCreateForBooking(
       transaction,
       snapshot.contact,
@@ -413,6 +429,7 @@ export class ReservationsService {
       where: { bookingPaymentRequestId: requestId },
       select: {
         id: true,
+        accommodationUnitId: true,
         blocksAvailability: true,
         startDate: true,
         endDate: true,
@@ -770,12 +787,28 @@ export class ReservationsService {
       },
       select: { accommodationUnit: { select: { accommodationTypeId: true } } },
     });
+    const overdue = await findOverdueOccupiedUnits(
+      database,
+      packageRecord.requirements.map(
+        ({ accommodationType }) => accommodationType.id,
+      ),
+    );
     return packageRecord.requirements.map(({ accommodationType, quantity }) => {
+      const overdueUnits = overdue.filter(
+        (row) =>
+          row.accommodationUnit.status === 'ACTIVE' &&
+          row.accommodationUnit.accommodationTypeId === accommodationType.id &&
+          !(
+            row.reservation.startDate < endDate &&
+            row.reservation.endDate > startDate
+          ),
+      ).length;
       const reservedUnits =
-        requirementTotals.find(
+        overdueUnits +
+        (requirementTotals.find(
           ({ accommodationTypeId }) =>
             accommodationTypeId === accommodationType.id,
-        )?._sum.quantity ?? 0;
+        )?._sum.quantity ?? 0);
       const heldUnits = reviewHolds.filter(
         ({ accommodationUnit }) =>
           accommodationUnit.accommodationTypeId === accommodationType.id,

@@ -109,14 +109,14 @@ export class OccupantsService {
   ): Promise<OccupantRegistrationResponseDto> {
     return this.prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw(
-        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation-occupants:${reservationId}`}, 0))::text AS lock`,
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation:${reservationId}`}, 0))::text AS lock`,
       );
       const before = await transaction.reservation.findUnique({
         where: { id: reservationId },
         select: registrationSelect,
       });
       if (!before) throw new NotFoundException('Reservation not found');
-      this.assertReplaceAllowed(before, dto);
+      this.assertReplaceAllowed(before, dto, actorUserId);
 
       await transaction.reservationOccupant.deleteMany({
         where: { reservationId },
@@ -165,6 +165,7 @@ export class OccupantsService {
   private assertReplaceAllowed(
     reservation: RegistrationRecord,
     dto: ReplaceReservationOccupantsDto,
+    actorUserId?: string,
   ): void {
     if (
       reservation.status === ReservationStatus.REJECTED ||
@@ -172,6 +173,22 @@ export class OccupantsService {
     ) {
       throw new BadRequestException(
         'Rejected or cancelled reservations cannot update occupants',
+      );
+    }
+    if (
+      reservation.status === ReservationStatus.EXPIRED ||
+      reservation.status === ReservationStatus.CHECKED_OUT
+    ) {
+      throw new BadRequestException(
+        'Finished reservations cannot update occupants',
+      );
+    }
+    if (
+      reservation.status === ReservationStatus.CHECKED_IN &&
+      (!actorUserId || dto.occupants.length !== reservation.guestCount)
+    ) {
+      throw new BadRequestException(
+        'Active stays require a complete guest list and staff-only corrections',
       );
     }
     if (dto.occupants.length > reservation.guestCount) {

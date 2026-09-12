@@ -35,5 +35,6 @@ See the [frontend transition guide](./payment-first-frontend-transition.md).
 
 Milestone 15 Part 1 configurable stay times and saved schedule contracts are
 approved and committed as `b47f646`. Part 2 lifecycle/occupancy persistence and
-contracts are ready for review; transactional readiness/actions and cross-module
-integration follow after approval.
+contracts are approved and committed as `6ab6626`. Part 3 transactional
+readiness/actions and cooperating guards are ready for review; overdue list
+filtering and final stay integration documentation follow after approval.

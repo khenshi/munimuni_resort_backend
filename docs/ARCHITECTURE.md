@@ -62,7 +62,11 @@ CORS, and structured logging form the HTTP boundary.
   Current physical occupancy has one owner per unit independent of scheduled
   date ranges; no occupancy is inferred from historical bookings. Lifecycle
   response metadata is public only for timestamps; actor IDs remain staff-only.
-  Readiness/actions and occupancy consumers are not yet implemented.
+  Readiness/actions recheck saved schedule, complete occupants, verified balance,
+  assignments and current ownership under reservation/sorted unit locks. Arrival
+  creates current ownership; departure removes it and retains scheduled blocking.
+  Overdue occupancy also protects quote/creation/assignment consumers. Guest,
+  ledger, legacy proof and lifecycle changes share the reservation advisory key.
 - Equipment supports quantity-tracked stock or individually tracked assets;
   individual assets inherit their type gallery in API responses.
 - Money is persisted as PostgreSQL decimal and serialized as decimal strings.

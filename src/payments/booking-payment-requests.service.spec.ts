@@ -40,6 +40,7 @@ const file = { buffer: Buffer.from('validated-proof') } as Express.Multer.File;
 
 describe('BookingPaymentRequestsService', () => {
   const database = {
+    reservationUnitOccupancy: { findMany: jest.fn().mockResolvedValue([]) },
     bookingPaymentRequest: {
       findUnique: jest.fn<Promise<RequestRecord | null>, [unknown]>(),
       findFirst: jest.fn<Promise<RequestRecord | null>, [unknown]>(),
@@ -73,6 +74,7 @@ describe('BookingPaymentRequestsService', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
+    database.reservationUnitOccupancy.findMany.mockResolvedValue([]);
     database.$transaction.mockImplementation(
       (operation: (transaction: typeof database) => unknown) =>
         operation(database),
