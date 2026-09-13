@@ -24,6 +24,8 @@ const SETTINGS_EXAMPLE = {
   overnightCheckOutTime: '12:00',
   dayTourCheckInTime: '08:00',
   dayTourCheckOutTime: '17:00',
+  rentalOpeningTime: '06:00',
+  rentalCutoffTime: '17:00',
   updatedAt: '2026-08-29T00:00:00.000Z',
 };
 

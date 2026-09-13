@@ -44,9 +44,17 @@ export class SettingsService {
           'Day-tour check-in must be before check-out',
         );
       }
+      if (
+        (dto.rentalOpeningTime ?? current.rentalOpeningTime) >=
+        (dto.rentalCutoffTime ?? current.rentalCutoffTime)
+      ) {
+        throw new BadRequestException('Rental opening must be before cutoff');
+      }
       const after = await transaction.resortSetting.update({
         where: { id: 1 },
         data: {
+          rentalOpeningTime: dto.rentalOpeningTime,
+          rentalCutoffTime: dto.rentalCutoffTime,
           dayTourDailyCapacity: dto.dayTourDailyCapacity,
           overnightCheckInTime: dto.overnightCheckInTime,
           overnightCheckOutTime: dto.overnightCheckOutTime,
@@ -74,6 +82,8 @@ export class SettingsService {
 
   private values(settings: ResortSetting) {
     return {
+      rentalOpeningTime: settings.rentalOpeningTime,
+      rentalCutoffTime: settings.rentalCutoffTime,
       dayTourDailyCapacity: settings.dayTourDailyCapacity,
       overnightCheckInTime: settings.overnightCheckInTime,
       overnightCheckOutTime: settings.overnightCheckOutTime,

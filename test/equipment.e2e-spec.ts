@@ -25,7 +25,12 @@ describe('Equipment inventory routes (e2e)', () => {
     createType: jest.fn(),
     listTypes: jest.fn(),
     getType: jest.fn(),
-    updateType: jest.fn(),
+    updateType: jest.fn().mockResolvedValue({
+      ...EQUIPMENT_TYPE_EXAMPLE,
+      pricingMode: 'PER_INTERVAL',
+      rentalPrice: '50.00',
+      rentalIntervalMinutes: 3,
+    }),
     updateStock: jest.fn().mockResolvedValue(EQUIPMENT_TYPE_EXAMPLE),
     createAsset: jest.fn((_actor: unknown, dto: unknown) => {
       createdAssetDto = dto;
@@ -104,6 +109,30 @@ describe('Equipment inventory routes (e2e)', () => {
     expect(equipment.updateStock).not.toHaveBeenCalled();
   });
 
+  it('accepts custom equipment intervals and rejects zero minutes', async () => {
+    const accessToken = await tokens.signAccessToken({
+      sub: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+      sid: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+      type: 'access',
+      role: 'ADMIN',
+      permissions: ['equipment:update'],
+      mustChangePassword: false,
+    });
+    await request(app.getHttpServer())
+      .patch(`/api/v1/equipment-types/${EQUIPMENT_TYPE_EXAMPLE.id}`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        pricingMode: 'PER_INTERVAL',
+        rentalPrice: '50.00',
+        rentalIntervalMinutes: 3,
+      })
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/equipment-types/${EQUIPMENT_TYPE_EXAMPLE.id}`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ rentalIntervalMinutes: 0 })
+      .expect(400);
+  });
   afterAll(async () => app.close());
 });
 

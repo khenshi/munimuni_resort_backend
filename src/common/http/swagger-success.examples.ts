@@ -392,6 +392,7 @@ export const EQUIPMENT_TYPE_EXAMPLE = {
   trackingMode: 'INDIVIDUAL',
   capacity: 1,
   isRentable: true,
+  rentalIntervalMinutes: null,
   rentalPrice: '350.00',
   pricingMode: 'PER_HOUR',
   status: 'INACTIVE',

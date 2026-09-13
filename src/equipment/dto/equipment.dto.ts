@@ -4,7 +4,7 @@ import { mediaImageResponseSchema } from '../../media/media.dto';
 
 const id = z.uuid();
 const trackingMode = z.enum(['INDIVIDUAL', 'QUANTITY']);
-const pricingMode = z.enum(['PER_USE', 'PER_HOUR', 'PER_DAY']);
+const pricingMode = z.enum(['PER_USE', 'PER_HOUR', 'PER_DAY', 'PER_INTERVAL']);
 const typeStatus = z.enum(['ACTIVE', 'INACTIVE']);
 const assetCondition = z.enum(['NEW', 'GOOD', 'FAIR', 'POOR', 'DAMAGED']);
 const assetStatus = z.enum(['AVAILABLE', 'MAINTENANCE', 'RETIRED']);
@@ -39,6 +39,7 @@ const equipmentTypeResponse = z.object({
   trackingMode,
   capacity: z.number().int().positive().nullable(),
   isRentable: z.boolean(),
+  rentalIntervalMinutes: z.number().int().positive().nullable(),
   rentalPrice: z.string().nullable(),
   pricingMode: pricingMode.nullable(),
   status: typeStatus,
@@ -117,11 +118,29 @@ export class EquipmentCategoryListResponseDto extends createZodDto(
 const validateRentalPolicy = (
   data: {
     isRentable: boolean;
+    rentalIntervalMinutes?: number | null;
     rentalPrice?: string | null;
-    pricingMode?: 'PER_USE' | 'PER_HOUR' | 'PER_DAY' | null;
+    pricingMode?: 'PER_USE' | 'PER_HOUR' | 'PER_DAY' | 'PER_INTERVAL' | null;
   },
   context: z.RefinementCtx,
 ) => {
+  if (data.pricingMode === 'PER_INTERVAL' && !data.rentalIntervalMinutes) {
+    context.addIssue({
+      code: 'custom',
+      message: 'Interval pricing requires minutes',
+      path: ['rentalIntervalMinutes'],
+    });
+  }
+  if (
+    data.rentalIntervalMinutes != null &&
+    data.pricingMode !== 'PER_INTERVAL'
+  ) {
+    context.addIssue({
+      code: 'custom',
+      message: 'Minutes require interval pricing',
+      path: ['rentalIntervalMinutes'],
+    });
+  }
   if (data.isRentable && (!data.rentalPrice || !data.pricingMode)) {
     context.addIssue({
       code: 'custom',
@@ -147,6 +166,13 @@ export class CreateEquipmentTypeDto extends createZodDto(
       trackingMode,
       capacity: z.number().int().min(1).max(1000).nullable().optional(),
       isRentable: z.boolean().default(false),
+      rentalIntervalMinutes: z
+        .number()
+        .int()
+        .min(1)
+        .max(1440)
+        .nullable()
+        .optional(),
       rentalPrice: money.nullable().optional(),
       pricingMode: pricingMode.nullable().optional(),
     })
@@ -161,6 +187,13 @@ export class UpdateEquipmentTypeDto extends createZodDto(
       description: nullableText(1000),
       capacity: z.number().int().min(1).max(1000).nullable().optional(),
       isRentable: z.boolean().optional(),
+      rentalIntervalMinutes: z
+        .number()
+        .int()
+        .min(1)
+        .max(1440)
+        .nullable()
+        .optional(),
       rentalPrice: money.nullable().optional(),
       pricingMode: pricingMode.nullable().optional(),
       status: typeStatus.optional(),

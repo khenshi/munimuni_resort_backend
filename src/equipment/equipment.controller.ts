@@ -272,7 +272,11 @@ export class EquipmentTypesController extends EquipmentControllerBase {
 
   @Patch(':id')
   @RequirePermissions('equipment:update')
-  @ApiOperation({ summary: 'Update an equipment type profile' })
+  @ApiOperation({
+    summary: 'Update an equipment type profile',
+    description:
+      'PER_INTERVAL uses rentalPrice per rentalIntervalMinutes (1–1440 whole minutes), e.g. 50.00 per 3 minutes. PER_HOUR remains per 60 minutes. Intervals apply only to PER_INTERVAL.',
+  })
   @ApiValidationError()
   @ApiNotFoundError('Equipment type not found')
   @ApiConflictError('Equipment type name is already in use')

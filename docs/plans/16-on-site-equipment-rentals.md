@@ -2,14 +2,15 @@
 
 ## Status
 
-Scope definition, 2026-09-13. The owner confirmed on-site rental only, full
+Plan approved as `6c5fafc`, 2026-09-13. The owner confirmed on-site rental only, full
 payment before issuance, and outstanding rentals blocking stay checkout.
 The owner subsequently selected checked-in guests only, prepaid duration and
 extensions, and staff-assessed extra charges with reasons and payment history.
 Owner-configurable daily availability and usage-cutoff clocks apply in
 Asia/Manila; owner-approved defaults are 06:00 opening and 17:00 cutoff.
 This document proposes incremental implementation; rental APIs and models do
-not exist yet. No code, migrations or deployment are authorized by this draft.
+not exist yet. Implementation proceeds in owner-reviewed increments; applying
+migrations and deployment require separate authorization.
 
 ## Confirmed rules
 
@@ -157,3 +158,26 @@ unreturned inventory remaining blocked after closing. Test ledger
 corrections without changing booking settlement. Validate route schemas and error
 responses; run lint/unit/build and route E2E checks. Live database verification
 must include competing issuance, stock edits, and issuance versus stay checkout.
+
+## Part 1a — rental hours and interval pricing (ready for review)
+
+The foundation is split for review. Part 1a implements settings and equipment
+catalog contracts before introducing rental ownership or money records.
+
+- GET/PATCH `/settings` includes rentalOpeningTime/rentalCutoffTime, default
+  06:00/17:00. Strict HH:mm validation and the locked stored-window check prevent
+  partial/concurrent edits creating an inverted window; changes are audited.
+- Existing equipment type create/update/list/detail supports PER_INTERVAL with
+  rentalPrice and rentalIntervalMinutes (1–1440). Minutes are required for interval
+  pricing and prohibited on other modes. Partial edits validate against stored
+  values under a row lock; switching away clears minutes.
+- Existing PER_HOUR stays per hour, with null interval metadata; no legacy rates
+  or operational inventory counts are rewritten. Responses add nullable minutes.
+- Migration `20260913000000_rental_hours_and_interval_pricing` adds settings,
+  enum value, minute field and database checks; it remains unapplied.
+- Verification passes lint, formatting, build, Prisma validation, 44 unit suites
+  (315 tests) and 22 E2E suites (110 tests). Persistence is mocked.
+
+Next: Part 1b rental ownership, immutable purchased-rate snapshots, ledger and
+permissions. Part 1a does not create/issue rentals, accept rental money, enforce
+cutoffs on usage, or add checkout blockers; those require later transactions.

@@ -88,6 +88,7 @@ enum EquipmentTrackingMode {
 }
 
 enum EquipmentPricingMode {
+  PER_INTERVAL
   PER_USE
   PER_HOUR
   PER_DAY
@@ -168,6 +169,8 @@ model Permission {
 model ResortSetting {
   id                            Int      @id @default(1)
   dayTourDailyCapacity          Int      @default(100) @map("day_tour_daily_capacity")
+  rentalOpeningTime             String   @default("06:00") @map("rental_opening_time") @db.VarChar(5)
+  rentalCutoffTime              String   @default("17:00") @map("rental_cutoff_time") @db.VarChar(5)
   overnightCheckInTime          String   @default("14:00") @map("overnight_check_in_time") @db.VarChar(5)
   overnightCheckOutTime         String   @default("12:00") @map("overnight_check_out_time") @db.VarChar(5)
   dayTourCheckInTime            String   @default("08:00") @map("day_tour_check_in_time") @db.VarChar(5)
@@ -689,23 +692,24 @@ model EquipmentCategory {
 }
 
 model EquipmentType {
-  id                  String                @id @default(uuid()) @db.Uuid
-  categoryId          String                @map("category_id") @db.Uuid
-  category            EquipmentCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  name                String                @unique @db.VarChar(150)
-  description         String?               @db.VarChar(1000)
-  trackingMode        EquipmentTrackingMode @map("tracking_mode")
-  capacity            Int?
-  isRentable          Boolean               @default(false) @map("is_rentable")
-  rentalPrice         Decimal?              @map("rental_price") @db.Decimal(12, 2)
-  pricingMode         EquipmentPricingMode? @map("pricing_mode")
-  totalQuantity       Int?                  @map("total_quantity")
-  unavailableQuantity Int?                  @map("unavailable_quantity")
-  status              EquipmentTypeStatus   @default(INACTIVE)
-  assets              EquipmentAsset[]
-  images              EquipmentTypeImage[]
-  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                    String                @id @default(uuid()) @db.Uuid
+  categoryId            String                @map("category_id") @db.Uuid
+  category              EquipmentCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  name                  String                @unique @db.VarChar(150)
+  description           String?               @db.VarChar(1000)
+  trackingMode          EquipmentTrackingMode @map("tracking_mode")
+  capacity              Int?
+  isRentable            Boolean               @default(false) @map("is_rentable")
+  rentalIntervalMinutes Int?                  @map("rental_interval_minutes")
+  rentalPrice           Decimal?              @map("rental_price") @db.Decimal(12, 2)
+  pricingMode           EquipmentPricingMode? @map("pricing_mode")
+  totalQuantity         Int?                  @map("total_quantity")
+  unavailableQuantity   Int?                  @map("unavailable_quantity")
+  status                EquipmentTypeStatus   @default(INACTIVE)
+  assets                EquipmentAsset[]
+  images                EquipmentTypeImage[]
+  createdAt             DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([categoryId, status])
   @@index([trackingMode, status])

@@ -61,6 +61,7 @@ const typeSelect = {
   trackingMode: true,
   capacity: true,
   isRentable: true,
+  rentalIntervalMinutes: true,
   rentalPrice: true,
   pricingMode: true,
   totalQuantity: true,
@@ -256,6 +257,7 @@ export class EquipmentService {
         const record = await transaction.equipmentType.create({
           data: {
             ...dto,
+            rentalIntervalMinutes: dto.rentalIntervalMinutes ?? null,
             rentalPrice: dto.rentalPrice,
             totalQuantity: quantityTracked ? 0 : null,
             unavailableQuantity: quantityTracked ? 0 : null,
@@ -330,6 +332,7 @@ export class EquipmentService {
   ): Promise<EquipmentTypeResponseDto> {
     try {
       return await this.prisma.$transaction(async (transaction) => {
+        await transaction.$queryRaw`SELECT id FROM equipment_types WHERE id = ${id}::uuid FOR UPDATE`;
         const before = await transaction.equipmentType.findUnique({
           where: { id },
           select: typeSelect,
@@ -352,6 +355,16 @@ export class EquipmentService {
             : dto.pricingMode === undefined
               ? before.pricingMode
               : dto.pricingMode;
+        const rentalIntervalMinutes =
+          pricingMode !== 'PER_INTERVAL'
+            ? null
+            : dto.rentalIntervalMinutes === undefined
+              ? before.rentalIntervalMinutes
+              : dto.rentalIntervalMinutes;
+        if (dto.rentalIntervalMinutes != null && pricingMode !== 'PER_INTERVAL')
+          throw new BadRequestException('Minutes require interval pricing');
+        if (pricingMode === 'PER_INTERVAL' && !rentalIntervalMinutes)
+          throw new BadRequestException('Interval pricing requires minutes');
         this.assertRentalPolicy(isRentable, rentalPrice, pricingMode);
         if (
           dto.status === EquipmentTypeStatus.ACTIVE &&
@@ -363,7 +376,13 @@ export class EquipmentService {
         }
         const after = await transaction.equipmentType.update({
           where: { id },
-          data: { ...dto, isRentable, rentalPrice, pricingMode },
+          data: {
+            ...dto,
+            isRentable,
+            rentalPrice,
+            pricingMode,
+            rentalIntervalMinutes,
+          },
           select: typeSelect,
         });
         await this.audit.record(
@@ -669,6 +688,7 @@ export class EquipmentService {
       capacity: record.capacity,
       isRentable: record.isRentable,
       rentalPrice: record.rentalPrice?.toFixed(2) ?? null,
+      rentalIntervalMinutes: record.rentalIntervalMinutes ?? null,
       pricingMode: record.pricingMode,
       status: record.status,
       images: record.images.map((image) => this.toImageResponse(image)),
@@ -719,6 +739,7 @@ export class EquipmentService {
       capacity: record.capacity,
       isRentable: record.isRentable,
       rentalPrice: record.rentalPrice?.toFixed(2) ?? null,
+      rentalIntervalMinutes: record.rentalIntervalMinutes ?? null,
       pricingMode: record.pricingMode,
       status: record.status,
     };

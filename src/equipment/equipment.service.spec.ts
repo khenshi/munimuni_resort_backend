@@ -35,6 +35,7 @@ describe('EquipmentService', () => {
       update: jest.fn(),
     },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const service = new EquipmentService(
@@ -89,6 +90,63 @@ describe('EquipmentService', () => {
     };
     expect(createInput.data.totalQuantity).toBe(0);
     expect(createInput.data.unavailableQuantity).toBe(0);
+  });
+
+  it('merges interval edits against the saved rate and rejects missing minutes', async () => {
+    const record = {
+      id: categoryId,
+      name: 'Kayak',
+      description: null,
+      trackingMode: 'INDIVIDUAL',
+      capacity: 1,
+      isRentable: true,
+      rentalPrice: new Prisma.Decimal('50.00'),
+      pricingMode: 'PER_INTERVAL',
+      rentalIntervalMinutes: 3,
+      totalQuantity: null,
+      unavailableQuantity: null,
+      status: 'INACTIVE',
+      category: { id: categoryId, name: 'Water', isActive: true },
+      _count: { assets: 0 },
+      assets: [],
+      images: [],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    database.equipmentType.findUnique.mockResolvedValue(record);
+    database.equipmentType.update.mockResolvedValue({
+      ...record,
+      rentalIntervalMinutes: 10,
+    });
+    await expect(
+      service.updateType(
+        actor,
+        categoryId,
+        { rentalIntervalMinutes: 10 },
+        context,
+      ),
+    ).resolves.toMatchObject({
+      rentalIntervalMinutes: 10,
+      rentalPrice: '50.00',
+      pricingMode: 'PER_INTERVAL',
+    });
+    const calls = database.equipmentType.update.mock.calls as unknown as [
+      { data: { rentalIntervalMinutes: number } },
+    ][];
+    expect(calls[0][0].data.rentalIntervalMinutes).toBe(10);
+    database.equipmentType.findUnique.mockResolvedValue({
+      ...record,
+      pricingMode: 'PER_HOUR',
+      rentalIntervalMinutes: null,
+    });
+    await expect(
+      service.updateType(
+        actor,
+        categoryId,
+        { pricingMode: 'PER_INTERVAL' },
+        context,
+      ),
+    ).rejects.toThrow('Interval pricing requires minutes');
   });
 
   it('does not deactivate a category that still has active types', async () => {

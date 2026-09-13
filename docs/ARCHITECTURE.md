@@ -68,7 +68,10 @@ CORS, and structured logging form the HTTP boundary.
   Overdue occupancy also protects quote/creation/assignment consumers. Guest,
   ledger, legacy proof and lifecycle changes share the reservation advisory key.
 - Equipment supports quantity-tracked stock or individually tracked assets;
-  individual assets inherit their type gallery in API responses.
+  individual assets inherit their type gallery in API responses. Equipment types
+  also support PER_INTERVAL rates with a whole-minute interval; legacy PER_HOUR
+  remains hourly. Settings expose same-day rental opening/cutoff clocks. Rental
+  ownership, issuance and financial workflows remain unimplemented.
 - Money is persisted as PostgreSQL decimal and serialized as decimal strings.
   Day-tour capacity is shared; overnight capacity and accommodation overlap are
   evaluated separately. Public quotes require full payment but remain estimates; combined submission

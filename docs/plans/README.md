@@ -16,14 +16,15 @@ implemented yet. These documents may change as resort workflows become clearer.
 ## Current sequence
 
 [Milestone 16: On-site Equipment Rentals](./16-on-site-equipment-rentals.md)
-is in scope definition. Confirmed: on-site only, full payment before issue,
+is approved as `6c5fafc`. Confirmed: on-site only, full payment before issue,
 and outstanding rentals block linked stay checkout. Only checked-in guests
 qualify; durations/extensions are prepaid and extra charges are staff-assessed.
 Owner-configurable same-day rental opening/cutoff clocks use Asia/Manila;
 defaults are 06:00 opening and 17:00 cutoff.
 Custom minute-interval equipment rates (e.g. PHP 50/3 minutes) are included
 in the draft, with prepaid whole blocks and saved rates.
-The draft is ready for review; implementation has not started.
+Part 1a rental hours and interval pricing is implemented for review; rental
+ownership and issuance remain pending.
 
 [Milestone 15: Check-in, Active Stay, and Check-out](./15-check-in-active-stay-and-check-out.md)
 is implemented and approved; see its [completion record](../completed/15-check-in-active-stay-and-check-out.md).

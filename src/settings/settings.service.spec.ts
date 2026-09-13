@@ -10,6 +10,8 @@ describe('SettingsService', () => {
     overnightCheckOutTime: '12:00',
     dayTourCheckInTime: '08:00',
     dayTourCheckOutTime: '17:00',
+    rentalOpeningTime: '06:00',
+    rentalCutoffTime: '17:00',
     reservationDepositPercentage: 50,
     reservationPaymentWindowHours: 24,
     createdAt: new Date('2026-08-29T00:00:00.000Z'),
@@ -35,6 +37,18 @@ describe('SettingsService', () => {
     );
   });
 
+  it.each([
+    { rentalOpeningTime: '18:00' },
+    { rentalCutoffTime: '05:00' },
+    { rentalOpeningTime: '17:00' },
+  ])('rejects inverted or empty rental windows %j', async (dto) => {
+    await expect(
+      service.update({ sub: 'user-id' } as never, dto, {}),
+    ).rejects.toThrow('Rental opening must be before cutoff');
+    expect(database.resortSetting.update).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
   it('returns the singleton settings record', async () => {
     await expect(service.findOne()).resolves.toEqual({
       dayTourDailyCapacity: 100,
@@ -42,6 +56,8 @@ describe('SettingsService', () => {
       overnightCheckOutTime: '12:00',
       dayTourCheckInTime: '08:00',
       dayTourCheckOutTime: '17:00',
+      rentalOpeningTime: '06:00',
+      rentalCutoffTime: '17:00',
       updatedAt: '2026-08-29T00:00:00.000Z',
     });
   });
@@ -69,6 +85,8 @@ describe('SettingsService', () => {
         overnightCheckOutTime: undefined,
         dayTourCheckInTime: undefined,
         dayTourCheckOutTime: undefined,
+        rentalOpeningTime: undefined,
+        rentalCutoffTime: undefined,
       },
     });
 
@@ -85,6 +103,8 @@ describe('SettingsService', () => {
             overnightCheckOutTime: '12:00',
             dayTourCheckInTime: '08:00',
             dayTourCheckOutTime: '17:00',
+            rentalOpeningTime: '06:00',
+            rentalCutoffTime: '17:00',
           },
           after: {
             dayTourDailyCapacity: 150,
@@ -92,6 +112,8 @@ describe('SettingsService', () => {
             overnightCheckOutTime: '12:00',
             dayTourCheckInTime: '08:00',
             dayTourCheckOutTime: '17:00',
+            rentalOpeningTime: '06:00',
+            rentalCutoffTime: '17:00',
           },
         },
         context: { ipAddress: '127.0.0.1' },

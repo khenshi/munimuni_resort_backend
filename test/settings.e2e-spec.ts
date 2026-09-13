@@ -14,6 +14,8 @@ const response = {
   overnightCheckOutTime: '12:00',
   dayTourCheckInTime: '08:00',
   dayTourCheckOutTime: '17:00',
+  rentalOpeningTime: '06:00',
+  rentalCutoffTime: '17:00',
   updatedAt: '2026-08-29T00:00:00.000Z',
 };
 
@@ -131,6 +133,28 @@ describe('Resort settings routes (e2e)', () => {
       { overnightCheckInTime: '15:00' },
       expect.any(Object),
     );
+  });
+  it('accepts rental clock edits and rejects malformed clocks', async () => {
+    const accessToken = await token(['settings:update']);
+    settings.update.mockResolvedValue({
+      ...response,
+      rentalOpeningTime: '07:00',
+    });
+    await request(app.getHttpServer())
+      .patch('/api/v1/settings')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ rentalOpeningTime: '07:00' })
+      .expect(200);
+    expect(settings.update).toHaveBeenCalledWith(
+      expect.any(Object),
+      { rentalOpeningTime: '07:00' },
+      expect.any(Object),
+    );
+    await request(app.getHttpServer())
+      .patch('/api/v1/settings')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ rentalCutoffTime: '25:00' })
+      .expect(400);
   });
   afterAll(async () => app.close());
 });

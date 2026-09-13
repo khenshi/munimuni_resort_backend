@@ -101,16 +101,15 @@ Verification passes: lint, build, formatting, 43 unit suites (301 tests), and
 
 ## Next planned work
 
-1. Define [Milestone 16 on-site equipment rentals](./plans/16-on-site-equipment-rentals.md).
-   Owner confirmed on-site only, full payment before issue, and outstanding
-   rentals blocking linked stay checkout. Rentals are for CHECKED_IN guests
-   only, durations/extensions are prepaid, and staff assess extra charges with
-   reasons and payment history. Owner-configurable same-day opening/cutoff
-   clocks apply in Asia/Manila, defaulting to 06:00–17:00.
-   Issuance/extensions cannot run beyond the allowed window. Outstanding
-   equipment is not automatically returned at closing. Owner requested equipment
-   prices per configurable minute interval (e.g. PHP 50/3 minutes); draft proposes
-   one rate per type and prepaid whole blocks with saved rate snapshots. Draft plan is ready for
-   review; no rental implementation yet.
+1. Review Milestone 16 Part 1a: configurable rental hours and minute-interval
+   equipment rates. The plan is approved and committed as `6c5fafc`.
+   Implementation is uncommitted for review: settings expose rentalOpeningTime
+   and rentalCutoffTime (06:00–17:00 Asia/Manila); PER_INTERVAL equipment rates
+   use a positive price per 1–1440 whole minutes. Legacy PER_HOUR remains hourly.
+   Verification: lint, formatting, build, Prisma validation, 44 unit suites
+   (315 tests), and 22 E2E suites (110 tests). Migration is unapplied.
+   Next approved increment is rental ownership/ledger foundation, followed by
+   paid issuance, returns/charges and stay checkout protection. No rental APIs
+   exist yet; stored hours do not enforce physical usage by themselves.
 2. Coordinate frontend/backend cutover and verify migrations/concurrency in a
    designated nonproduction database before rollout.

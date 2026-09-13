@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { stayTimeSchema } from '../../reservations/stay-schedule';
 
 const settingsFields = z.object({
+  rentalOpeningTime: stayTimeSchema,
+  rentalCutoffTime: stayTimeSchema,
   overnightCheckInTime: stayTimeSchema,
   overnightCheckOutTime: stayTimeSchema,
   dayTourCheckInTime: stayTimeSchema,
