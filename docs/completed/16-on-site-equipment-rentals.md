@@ -82,3 +82,19 @@ rollout. Coordinate prerequisite stay/payment migrations and frontend contracts.
 Live database verification and deployment; partial returns; standalone rentals;
 lost-item/write-off handling; charge voids/refunds; automatic late/damage fees;
 gateway/proof-review rental payments; notifications and automatic collection.
+
+## Development verification — 2026-09-13
+
+The owner identified the configured environment database as development. All nine
+pending payment-first, stay and rental migrations were applied using migrate
+deploy; subsequent status reports all 27 migrations up to date. This supersedes
+the unapplied status recorded at implementation completion above.
+
+Rollback-only live probes verified 12 validated rental constraints, all six
+rental permissions, rental request-key uniqueness, invalid quantity/cutoff/return
+metadata rejection, positive charge/payment enforcement, one initial charge,
+void metadata, and advisory lock exclusion/release across two database sessions.
+Temporary rental, charge and payment records were rolled back. No demo seed or
+deployment ran. These probes do not verify full concurrent service operations;
+competing issuance, return/extension, inventory edits and checkout races remain
+required before rollout. Production rollout is not authorized by development work.

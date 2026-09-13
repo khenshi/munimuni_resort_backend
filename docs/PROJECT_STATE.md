@@ -108,10 +108,15 @@ Verification passes: lint, build, formatting, 43 unit suites (301 tests), and
    foundation `4c5d109`, configuration `cc6749f`, plan `6c5fafc`. See
    [the completion record](./completed/16-on-site-equipment-rentals.md).
    Final implementation verification passes lint, formatting, build, 48 unit
-   suites (380 tests) and 23 E2E suites (132 tests). All three rental migrations
-   remain unapplied; persistence/concurrency tests are mocked. No deployment or
-   seeds were run. Next implementation work requires an agreed scope; rollout
-   verification requires an identified nonproduction target.
-2. Coordinate frontend/backend cutover and verify migrations/concurrency in a
-   designated nonproduction database before rollout. A target environment must
-   be identified and migration application authorized before this work begins.
+   suites (380 tests) and 23 E2E suites (132 tests). All nine pending payment-first, stay and rental migrations were applied on
+   2026-09-13 to the configured database, identified by the owner as development.
+   Prisma reports all 27 migrations up to date. Live rollback-only probes passed:
+   12 validated rental constraints, six permissions, rental retry-key uniqueness,
+   invalid quantity/cutoff/return metadata, positive charges/payments, one initial
+   charge, void metadata and cross-session advisory lock exclusion/release.
+   Temporary rental/charge/payment rows were rolled back. Service race tests
+   remain mocked; no deployment or demo seed was run.
+2. Review/commit the development verification documentation, then complete live
+   service concurrency tests (issuance, return/extension, inventory edits and
+   stay checkout) and coordinate frontend/backend cutover before rollout.
+   Production migrations and deployment remain separately authorized work.
