@@ -13,6 +13,7 @@ import {
   toPaymentSummaryResponse,
 } from '../payments/payment-summary';
 import { ReservationManagementService } from './reservation-management.service';
+import { outstandingRentalBlockers } from '../equipment-rentals/rental-summary';
 import { toStaySchedule } from './stay-schedule';
 import type {
   StayBlocker,
@@ -242,6 +243,9 @@ export class ReservationStaysService {
       checkIn.push('PAYMENT_DUE');
       checkOut.push('PAYMENT_DUE');
     }
+    const rentals = await outstandingRentalBlockers(tx, record.id);
+    if (rentals.unreturned) checkOut.push('RENTAL_ITEMS_OUTSTANDING');
+    if (rentals.unpaid) checkOut.push('RENTAL_PAYMENT_DUE');
     const ids = this.unitIds(record);
     if (
       new Set(ids).size !== ids.length ||

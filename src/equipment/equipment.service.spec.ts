@@ -17,6 +17,13 @@ const categoryId = 'e6734efe-802d-4c48-85cc-b8ee524c23c4';
 
 describe('EquipmentService', () => {
   const database = {
+    equipmentRental: { findMany: jest.fn().mockResolvedValue([]) },
+    equipmentRentalAssetOccupancy: {
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
+    equipmentRentalAssetAssignment: {
+      findFirst: jest.fn().mockResolvedValue(null),
+    },
     equipmentCategory: {
       findFirst: jest.fn(),
       findUnique: jest.fn(),
@@ -45,6 +52,9 @@ describe('EquipmentService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    database.equipmentRental.findMany.mockResolvedValue([]);
+    database.equipmentRentalAssetOccupancy.findUnique.mockResolvedValue(null);
+    database.equipmentRentalAssetAssignment.findFirst.mockResolvedValue(null);
     database.$transaction.mockImplementation(
       (operation: (transaction: typeof database) => unknown) =>
         Promise.resolve(operation(database)),
@@ -82,7 +92,12 @@ describe('EquipmentService', () => {
     );
 
     expect(result.status).toBe('INACTIVE');
-    expect(result.stock).toEqual({ total: 0, unavailable: 0, available: 0 });
+    expect(result.stock).toEqual({
+      total: 0,
+      unavailable: 0,
+      rented: 0,
+      available: 0,
+    });
     // Jest's generic mock call storage is `any`; the service input shape is asserted here.
     // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
     const createInput = database.equipmentType.create.mock.calls[0][0] as {
@@ -149,6 +164,72 @@ describe('EquipmentService', () => {
     ).rejects.toThrow('Interval pricing requires minutes');
   });
 
+  it('prevents stock reductions below outstanding rented quantity and reports rented stock separately', async () => {
+    const record = {
+      id: categoryId,
+      name: 'Vests',
+      description: null,
+      trackingMode: 'QUANTITY',
+      capacity: null,
+      isRentable: true,
+      rentalPrice: new Prisma.Decimal('50'),
+      rentalIntervalMinutes: null,
+      pricingMode: 'PER_USE',
+      totalQuantity: 10,
+      unavailableQuantity: 2,
+      status: 'ACTIVE',
+      category: { id: categoryId, name: 'Safety', isActive: true },
+      _count: { assets: 0 },
+      assets: [],
+      images: [],
+      rentals: [{ quantity: 5, returnedQuantity: 1 }],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    database.equipmentType.findUnique.mockResolvedValue(record);
+    database.equipmentRental.findMany.mockResolvedValue(record.rentals);
+    await expect(
+      service.updateStock(
+        actor,
+        categoryId,
+        { totalQuantity: 5, unavailableQuantity: 2 },
+        context,
+      ),
+    ).rejects.toThrow('lower than outstanding');
+    expect(database.equipmentType.update).not.toHaveBeenCalled();
+    expect((await service.getType(categoryId)).stock).toEqual({
+      total: 10,
+      unavailable: 2,
+      rented: 4,
+      available: 4,
+    });
+    await expect(
+      service.updateType(actor, categoryId, { status: 'INACTIVE' }, context),
+    ).rejects.toThrow('Return outstanding');
+    await expect(
+      service.updateType(actor, categoryId, { isRentable: false }, context),
+    ).rejects.toThrow('Return outstanding');
+  });
+  it('prevents maintenance/type/identity edits to a physically rented asset', async () => {
+    database.equipmentAsset.findUnique.mockResolvedValue({
+      id: categoryId,
+      status: 'AVAILABLE',
+      condition: 'GOOD',
+      equipmentType: { id: categoryId, status: 'ACTIVE' },
+    });
+    database.equipmentRentalAssetOccupancy.findUnique.mockResolvedValue({
+      rentalId: categoryId,
+    });
+    await expect(
+      service.updateAsset(
+        actor,
+        categoryId,
+        { status: 'MAINTENANCE' },
+        context,
+      ),
+    ).rejects.toThrow('Return rented');
+    expect(database.equipmentAsset.update).not.toHaveBeenCalled();
+  });
   it('does not deactivate a category that still has active types', async () => {
     database.equipmentCategory.findUnique.mockResolvedValue({
       id: categoryId,

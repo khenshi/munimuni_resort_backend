@@ -73,8 +73,11 @@ CORS, and structured logging form the HTTP boundary.
   remains hourly. Settings expose same-day rental opening/cutoff clocks. Rental
   ownership/ledger foundation links each rental to a stay and type, with separate
   rental charges/payments and versioned rate snapshots. Individual asset ownership
-  references historical assignments through composite keys. Rental action routes,
-  quantity/inventory mutation guards and stay blockers remain unimplemented.
+  references historical assignments through composite keys. Rental issuance,
+  quantity/inventory mutation guards and stay blockers are now implemented:
+  staff-attested full payment and issuance commit together under reservation/type/
+  asset locks, and rental-only balances feed departure readiness. Returns and
+  charge/correction/extension actions remain unimplemented.
 - Money is persisted as PostgreSQL decimal and serialized as decimal strings.
   Day-tour capacity is shared; overnight capacity and accommodation overlap are
   evaluated separately. Public quotes require full payment but remain estimates; combined submission

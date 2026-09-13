@@ -112,7 +112,7 @@ export class ReservationStaysController {
   @ApiOperation({
     summary: 'Record departure using server time',
     description:
-      'Requires an active stay, complete guests and zero verified balance. Early/overdue departure keeps saved dates/prices and scheduled blocking; only current occupancy is released.',
+      'Requires an active stay, complete guests, zero verified booking balance and no unreturned equipment or unpaid rental charges. Early/overdue departure keeps saved dates/prices and scheduled blocking; only current occupancy is released.',
   })
   @ApiResponse(stayConflict)
   @ApiSuccessExample(

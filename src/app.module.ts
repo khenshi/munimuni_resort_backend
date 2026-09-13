@@ -12,6 +12,7 @@ import { PermissionsGuard } from './auth/guards/permissions.guard';
 import { Environment, validateEnvironment } from './config/environment.schema';
 import { HealthModule } from './health/health.module';
 import { GuestsModule } from './guests/guests.module';
+import { EquipmentRentalsModule } from './equipment-rentals/equipment-rentals.module';
 import { EquipmentModule } from './equipment/equipment.module';
 import { PermissionsModule } from './permissions/permissions.module';
 import { PackagesModule } from './packages/packages.module';
@@ -70,6 +71,7 @@ import { SettingsModule } from './settings/settings.module';
     PrismaModule,
     AccommodationsModule,
     EquipmentModule,
+    EquipmentRentalsModule,
     AuditModule,
     AuthModule,
     HealthModule,

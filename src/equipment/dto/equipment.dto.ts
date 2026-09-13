@@ -47,6 +47,7 @@ const equipmentTypeResponse = z.object({
   stock: z.object({
     total: z.number().int().nonnegative(),
     unavailable: z.number().int().nonnegative(),
+    rented: z.number().int().nonnegative(),
     available: z.number().int().nonnegative(),
   }),
   createdAt: z.iso.datetime(),

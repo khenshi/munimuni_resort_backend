@@ -45,6 +45,7 @@ function baseRecord() {
 describe('Reservation stay actions (mocked persistence)', () => {
   let record = baseRecord();
   const tx = {
+    equipmentRental: { findMany: jest.fn() },
     reservation: { findUnique: jest.fn(), update: jest.fn() },
     reservationUnitOccupancy: {
       findFirst: jest.fn(),
@@ -63,6 +64,62 @@ describe('Reservation stay actions (mocked persistence)', () => {
     audit as unknown as AuditService,
     management as unknown as ReservationManagementService,
   );
+  it.each([
+    {
+      quantity: 1,
+      returnedQuantity: 0,
+      status: 'ISSUED',
+      charges: [{ amount: new Prisma.Decimal('50') }],
+      payments: [{ amount: new Prisma.Decimal('50'), voidedAt: null }],
+      blocker: 'RENTAL_ITEMS_OUTSTANDING',
+    },
+    {
+      quantity: 1,
+      returnedQuantity: 1,
+      status: 'RETURNED',
+      charges: [{ amount: new Prisma.Decimal('70') }],
+      payments: [{ amount: new Prisma.Decimal('50'), voidedAt: null }],
+      blocker: 'RENTAL_PAYMENT_DUE',
+    },
+    {
+      quantity: 1,
+      returnedQuantity: 1,
+      status: 'RETURNED',
+      charges: [{ amount: new Prisma.Decimal('50') }],
+      payments: [{ amount: new Prisma.Decimal('50'), voidedAt: new Date() }],
+      blocker: 'RENTAL_PAYMENT_DUE',
+    },
+  ])(
+    'blocks readiness and departure for $blocker without releasing occupancy',
+    async ({ blocker, ...rental }) => {
+      record.status = 'CHECKED_IN';
+      tx.equipmentRental.findMany.mockResolvedValue([rental]);
+      expect((await service.readiness(id)).checkOut).toMatchObject({
+        eligible: false,
+        blockers: [blocker],
+      });
+      await expect(service.checkOut(actor, id, {})).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(tx.reservationUnitOccupancy.deleteMany).not.toHaveBeenCalled();
+      expect(tx.reservation.update).not.toHaveBeenCalled();
+    },
+  );
+  it('permits checkout after equipment and the independent rental balance are cleared', async () => {
+    record.status = 'CHECKED_IN';
+    tx.equipmentRental.findMany.mockResolvedValue([
+      {
+        status: 'RETURNED',
+        quantity: 1,
+        returnedQuantity: 1,
+        charges: [{ amount: new Prisma.Decimal('50') }],
+        payments: [{ amount: new Prisma.Decimal('50'), voidedAt: null }],
+      },
+    ]);
+    expect((await service.readiness(id)).checkOut.eligible).toBe(true);
+    await service.checkOut(actor, id, {});
+    expect(tx.reservationUnitOccupancy.deleteMany).toHaveBeenCalled();
+  });
   function withRoom() {
     record.packageType = 'OVERNIGHT';
     record.checkInTime = '14:00';
@@ -92,6 +149,7 @@ describe('Reservation stay actions (mocked persistence)', () => {
     jest.useFakeTimers({ now: new Date('2026-09-05T00:00:00Z') });
     jest.resetAllMocks();
     record = baseRecord();
+    tx.equipmentRental.findMany.mockResolvedValue([]);
     tx.reservation.findUnique.mockImplementation(() => Promise.resolve(record));
     tx.reservation.update.mockImplementation(
       ({ data }: { data: { status: string } }) => {

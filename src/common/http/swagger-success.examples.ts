@@ -397,7 +397,7 @@ export const EQUIPMENT_TYPE_EXAMPLE = {
   pricingMode: 'PER_HOUR',
   status: 'INACTIVE',
   images: EQUIPMENT_TYPE_IMAGE_LIST_EXAMPLE.images,
-  stock: { total: 0, unavailable: 0, available: 0 },
+  stock: { rented: 0, total: 0, unavailable: 0, available: 0 },
   createdAt: '2026-08-21T08:00:00.000Z',
   updatedAt: '2026-08-21T08:00:00.000Z',
 };

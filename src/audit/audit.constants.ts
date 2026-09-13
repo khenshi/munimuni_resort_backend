@@ -42,6 +42,7 @@ export const AUDIT_ACTIONS = [
   'RESERVATION_STATUS_UPDATED',
   'RESERVATION_NOTES_UPDATED',
   'RESERVATION_UNITS_ASSIGNED',
+  'equipment_rental.issued',
   'reservation.checked_in',
   'reservation.checked_out',
   'reservation.expired',
@@ -80,6 +81,7 @@ export const AUDIT_TARGET_TYPES = [
   'PAYMENT',
   'PAYMENT_REFUND',
   'PAYMENT_SUBMISSION',
+  'EQUIPMENT_RENTAL',
   'BOOKING_PAYMENT_REQUEST',
 ] as const;
 

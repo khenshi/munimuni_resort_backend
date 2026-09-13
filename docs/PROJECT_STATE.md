@@ -101,16 +101,22 @@ Verification passes: lint, build, formatting, 43 unit suites (301 tests), and
 
 ## Next planned work
 
-1. Review Milestone 16 Part 1b rental ownership/ledger foundation. Part 1a
-   configuration is approved and committed as `cc6749f`; plan commit `6c5fafc`.
-   Part 1b is uncommitted: rental/stay links, saved equipment/hours, asset
-   assignments and unique current ownership, rental-only charges/payments,
-   versioned purchased rates and role permissions. Pure rate calculation covers
-   whole-minute blocks, quantity totals, legacy hours and same-day cutoffs.
-   Verification: lint, formatting, build, Prisma validation/schema diff,
-   46 unit suites (343 tests), and 22 E2E suites (110 tests).
-   Both rental migrations remain unapplied. No rental routes or records are
-   created by this increment; full-payment issuance, inventory mutation guards,
-   returns/charges and stay checkout blockers remain to be implemented.
+1. Review Milestone 16 Part 2 paid on-site issuance. Part 1b foundation is
+   approved and committed as `4c5d109`; configuration `cc6749f`, plan `6c5fafc`.
+   Part 2 is implemented and uncommitted: combined staff-attested full payment
+   and issuance, immediate non-binding capacity/rate lookup, rental detail,
+   individual/quantity ownership protection and retries. Stored rate changes,
+   wrong stay status, non-full amounts, unavailable equipment and purchases past
+   closing reject without rental/payment creation. Booking payment balances stay
+   separate. Readiness/checkout now block unreturned rental items and unpaid
+   rental charges under the shared reservation lock. Stock reports rented counts;
+   stock/status/asset changes cannot bypass issued ownership.
+   Verification passes lint, formatting, build, 47 unit suites (364 tests), and
+   23 E2E suites (121 tests). Persistence/serialization/rollback are mocked; live
+   PostgreSQL verification remains. No new migration is needed for Part 2; both
+   rental migrations remain unapplied.
+   Next: review/commit, then implement returns, staff-assessed extra charges,
+   independent charge payments/corrections and prepaid timed extensions. Do not
+   roll out issuance before the return workflow and live migration checks.
 2. Coordinate frontend/backend cutover and verify migrations/concurrency in a
    designated nonproduction database before rollout.

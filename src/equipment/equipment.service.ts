@@ -12,6 +12,10 @@ import {
   EquipmentTrackingMode,
   EquipmentTypeStatus,
 } from '../generated/prisma/enums';
+import {
+  lockEquipmentTypes,
+  outstandingRentalQuantity,
+} from '../equipment-rentals/rental-inventory';
 import { MediaImageResponseDto } from '../media/media.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -63,6 +67,10 @@ const typeSelect = {
   isRentable: true,
   rentalIntervalMinutes: true,
   rentalPrice: true,
+  rentals: {
+    where: { status: 'ISSUED' },
+    select: { quantity: true, returnedQuantity: true },
+  },
   pricingMode: true,
   totalQuantity: true,
   unavailableQuantity: true,
@@ -338,6 +346,12 @@ export class EquipmentService {
           select: typeSelect,
         });
         if (!before) throw new NotFoundException('Equipment type not found');
+        if (dto.status === 'INACTIVE' || dto.isRentable === false) {
+          if ((await outstandingRentalQuantity(transaction, id)) > 0)
+            throw new ConflictException(
+              'Return outstanding equipment before deactivating rental availability',
+            );
+        }
         const categoryId = dto.categoryId ?? before.category.id;
         if (dto.categoryId || dto.status === EquipmentTypeStatus.ACTIVE) {
           await this.assertActiveCategory(transaction, categoryId);
@@ -417,6 +431,7 @@ export class EquipmentService {
     context: SessionContext,
   ): Promise<EquipmentTypeResponseDto> {
     return this.prisma.$transaction(async (transaction) => {
+      await lockEquipmentTypes(transaction, [id]);
       const before = await transaction.equipmentType.findUnique({
         where: { id },
         select: typeSelect,
@@ -433,6 +448,10 @@ export class EquipmentService {
           'Active equipment must retain available stock',
         );
       }
+      if (available < (await outstandingRentalQuantity(transaction, id)))
+        throw new ConflictException(
+          'Usable stock cannot be lower than outstanding rental quantity',
+        );
       const after = await transaction.equipmentType.update({
         where: { id },
         data: dto,
@@ -536,11 +555,50 @@ export class EquipmentService {
   ): Promise<EquipmentAssetResponseDto> {
     try {
       return await this.prisma.$transaction(async (transaction) => {
-        const before = await transaction.equipmentAsset.findUnique({
+        let before = await transaction.equipmentAsset.findUnique({
           where: { id },
           select: assetSelect,
         });
         if (!before) throw new NotFoundException('Equipment asset not found');
+        const originalTypeId = before.equipmentType.id;
+        await lockEquipmentTypes(transaction, [
+          originalTypeId,
+          dto.equipmentTypeId ?? originalTypeId,
+        ]);
+        await transaction.$queryRaw`SELECT id FROM equipment_assets WHERE id = ${id}::uuid FOR UPDATE`;
+        before = await transaction.equipmentAsset.findUnique({
+          where: { id },
+          select: assetSelect,
+        });
+        if (!before) throw new NotFoundException('Equipment asset not found');
+        if (before.equipmentType.id !== originalTypeId)
+          throw new ConflictException('Asset type changed; refresh and retry');
+        const occupied =
+          await transaction.equipmentRentalAssetOccupancy.findUnique({
+            where: { equipmentAssetId: id },
+            select: { rentalId: true },
+          });
+        if (
+          occupied &&
+          (dto.status !== undefined ||
+            dto.condition !== undefined ||
+            dto.equipmentTypeId !== undefined ||
+            dto.code !== undefined)
+        )
+          throw new ConflictException(
+            'Return rented equipment before changing its identity, condition or status',
+          );
+        if (
+          dto.equipmentTypeId &&
+          dto.equipmentTypeId !== originalTypeId &&
+          (await transaction.equipmentRentalAssetAssignment.findFirst({
+            where: { equipmentAssetId: id },
+            select: { rentalId: true },
+          }))
+        )
+          throw new ConflictException(
+            'Equipment with rental history cannot change type',
+          );
         if (dto.equipmentTypeId) {
           await this.assertIndividualType(transaction, dto.equipmentTypeId);
         }
@@ -679,6 +737,10 @@ export class EquipmentService {
       record.trackingMode === EquipmentTrackingMode.INDIVIDUAL
         ? total - record.assets.length
         : (record.unavailableQuantity ?? 0);
+    const rented = (record.rentals ?? []).reduce(
+      (sum, row) => sum + row.quantity - row.returnedQuantity,
+      0,
+    );
     return {
       id: record.id,
       category: record.category,
@@ -692,7 +754,12 @@ export class EquipmentService {
       pricingMode: record.pricingMode,
       status: record.status,
       images: record.images.map((image) => this.toImageResponse(image)),
-      stock: { total, unavailable, available: total - unavailable },
+      stock: {
+        total,
+        unavailable,
+        rented,
+        available: Math.max(total - unavailable - rented, 0),
+      },
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
     };

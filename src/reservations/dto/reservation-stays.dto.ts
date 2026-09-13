@@ -13,6 +13,8 @@ export const stayBlockerSchema = z.enum([
   'PAYMENT_DUE',
   'INVALID_ASSIGNMENTS',
   'UNIT_OCCUPIED',
+  'RENTAL_ITEMS_OUTSTANDING',
+  'RENTAL_PAYMENT_DUE',
 ]);
 export type StayBlocker = z.infer<typeof stayBlockerSchema>;
 export class StayReadinessResponseDto extends createZodDto(

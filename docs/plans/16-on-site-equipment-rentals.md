@@ -9,7 +9,7 @@ extensions, and staff-assessed extra charges with reasons and payment history.
 Owner-configurable daily availability and usage-cutoff clocks apply in
 Asia/Manila; owner-approved defaults are 06:00 opening and 17:00 cutoff.
 Rental settings/rate contracts are implemented; Part 1b introduces models and
-pure purchase calculation. Rental action APIs do not exist yet. Implementation proceeds in owner-reviewed increments; applying
+pure purchase calculation. Part 2 issuance/read APIs are implemented for review. Implementation proceeds in owner-reviewed increments; applying
 migrations and deployment require separate authorization.
 
 ## Confirmed rules
@@ -183,7 +183,7 @@ Next: Part 1b rental ownership, immutable purchased-rate snapshots, ledger and
 permissions. Part 1a does not create/issue rentals, accept rental money, enforce
 cutoffs on usage, or add checkout blockers; those require later transactions.
 
-## Part 1b — ownership, purchased rates and ledger (ready for review)
+## Part 1b — ownership, purchased rates and ledger (approved as `4c5d109`)
 
 - EquipmentRental links one stay and one equipment type per rental, with quantity,
   equipment/tracking snapshots, saved service date/hours, due/actual return times,
@@ -217,3 +217,41 @@ implement inventory locks and stock/status mutation protection, verified full
 payment, safe audits and retries. Stay checkout must reject outstanding rentals
 transactionally before any usable issuance API is released; the checkout guard
 cannot wait for deployment of a later return/charge refinement.
+
+## Part 2 — paid on-site issuance (ready for review)
+
+- POST `/equipment-rentals` requires both rentals:issue and rentals:payments.
+  Staff attest payment already received; there is no gateway verification or
+  unverified proof hold for rentals. Exact full payment, checked-in stay, current
+  expected price/interval, active rentable type/category and free equipment are
+  rechecked before any rental/charge/payment write.
+- Individual assets can be selected explicitly or allocated automatically in
+  stable order. They must match the equipment type and quantity, be operational
+  and free. Quantity issuance subtracts outstanding rented counts from usable
+  stock without changing physical or maintenance totals.
+- Type locks serialize issuance with catalog/stock/asset mutations; assets lock
+  afterward in sorted order. Settings/category share locks protect saved policy.
+  Stay issuance and checkout share reservation locks. Audit/charge/payment/
+  ownership records commit together; errors roll back the operation.
+- A request UUID key plus normalized request/actor fingerprint makes identical
+  retries return original issuance, even after pricing or clock changes. Reusing
+  a key with different details/actor returns 409. Clients must persist the key
+  across retries rather than create one per network attempt.
+- GET `/equipment-rentals/availability/:id` reports non-binding operational
+  quantity, catalog rate and hours; outside-hours flags are separate from physical
+  stock. GET `/equipment-rentals/:id` returns saved rates and independent balances.
+  Both require rentals:read; these routes do not create holds.
+- Stock responses add stock.rented; available = total - unavailable - rented.
+  Deactivating/non-rentable types with equipment out, shrinking usable stock below
+  rented counts, or changing occupied asset identity/condition/status rejects.
+  Asset notes remain editable; assets with rental history cannot change type.
+- Stay readiness/check-out adds RENTAL_ITEMS_OUTSTANDING and RENTAL_PAYMENT_DUE.
+  Returned equipment with charges due remains financially blocking; voided rental
+  payments do not settle charges. Rental money cannot pay booking balances.
+- Verification passes lint/format/build, 47 unit suites (364 tests), and 23 E2E
+  suites (121 tests). Simulated concurrency/rollback is not live PostgreSQL proof.
+  No new migration; foundation/config migrations remain unapplied.
+
+Return, extra-charge, payment-correction and prepaid-extension actions are next.
+Issuance must not be deployed as an isolated operational workflow before returns
+are available. No automatic cutoff release or automatic refund is introduced.

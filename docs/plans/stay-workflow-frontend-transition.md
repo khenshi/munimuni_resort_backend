@@ -78,3 +78,11 @@ For an arrivals queue use `status=CONFIRMED&from=YYYY-MM-DD&to=YYYY-MM-DD`.
 `from`/`to` always filter booked start dates, including on the active and overdue
 queues; they are not departure-date filters. Use readiness immediately before
 an action because occupancy, guests and settlement can change after listing.
+
+## Rental departure protection (Milestone 16 Part 2)
+
+Readiness/check-out blockers include RENTAL_ITEMS_OUTSTANDING and
+RENTAL_PAYMENT_DUE. All rented equipment must be physically returned and rental
+charges settled. These are independent of the booking paymentSummary; paying the
+reservation ledger does not clear rental debt. See the
+[rental integration guide](./equipment-rental-frontend-transition.md).

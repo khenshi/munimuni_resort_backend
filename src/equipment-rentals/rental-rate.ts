@@ -111,7 +111,7 @@ export const rentalRateSnapshotSchema = z
   });
 
 // Pure purchase calculation; inventory, full payment and stay eligibility are
-// rechecked by the future issuance transaction. This function creates no hold.
+// rechecked by the issuance transaction. This function creates no hold.
 export function calculateRentalPurchase(
   input: z.input<typeof purchaseInput>,
 ): z.infer<typeof rentalRateSnapshotSchema> {
