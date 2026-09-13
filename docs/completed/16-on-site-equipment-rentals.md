@@ -98,3 +98,25 @@ Temporary rental, charge and payment records were rolled back. No demo seed or
 deployment ran. These probes do not verify full concurrent service operations;
 competing issuance, return/extension, inventory edits and checkout races remain
 required before rollout. Production rollout is not authorized by development work.
+
+## Live service verification Part 1 — ready for review
+
+The opt-in `npm run verify:rental-concurrency` builds current code, then replays
+committed migrations in a uniquely named synthetic schema on the development
+DIRECT_URL. Enum additions commit before dependent statements. Real Prisma,
+audit, settings and rental services use that schema; checks ensure raw SQL and
+foreign keys are isolated from existing development records. Synthetic fixtures
+and a fixed application clock allow deterministic operating-hour checks. The
+verifier removes only its own schema in cleanup; it does not run the demo seed.
+
+Live tests passed competing quantity and individual issuance (one paid rental,
+one 409 capacity conflict), concurrent identical issuance retries (one rental/
+audit), return versus timed extension (consistent full return and settlement),
+and recorded return retries (one return audit and preserved attendance). This
+exposed an individual issuance bug that mocked persistence missed: nested asset
+assignment creation supplied equipmentTypeId, which Prisma already derives from
+the parent's composite relation. Removing the redundant field fixes issuance.
+
+Lint/build, 380 unit tests and 22 rental route E2E tests pass. This increment is
+uncommitted for owner review. Live inventory-edit and stay-checkout races remain
+for the next increment; these tests do not establish all possible race orderings.

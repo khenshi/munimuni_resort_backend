@@ -116,7 +116,15 @@ Verification passes: lint, build, formatting, 43 unit suites (301 tests), and
    charge, void metadata and cross-session advisory lock exclusion/release.
    Temporary rental/charge/payment rows were rolled back. Service race tests
    remain mocked; no deployment or demo seed was run.
-2. Review/commit the development verification documentation, then complete live
-   service concurrency tests (issuance, return/extension, inventory edits and
-   stay checkout) and coordinate frontend/backend cutover before rollout.
-   Production migrations and deployment remain separately authorized work.
+2. Review live service verification Part 1 (uncommitted). Prior migration/probe
+   notes are approved as `8f0604d`. The new opt-in verifier rebuilds committed
+   migrations in a uniquely named synthetic schema, isolates raw/ORM SQL and
+   foreign keys, exercises real services, and removes only its own schema.
+   Live tests passed competing quantity/individual issuance, concurrent issuance
+   retries, return versus extension and recorded return retries. They exposed
+   and fixed individual issuance passing redundant equipmentTypeId into nested
+   assignment creation; Prisma derives it from the parent composite relation.
+   Lint/build, 380 unit tests and 22 rental route E2E tests pass. No existing
+   development records were changed and no deployment/demo seed ran.
+   Next after review/commit: live inventory-edit and checkout races, then frontend
+   cutover coordination. Production rollout remains separately authorized work.

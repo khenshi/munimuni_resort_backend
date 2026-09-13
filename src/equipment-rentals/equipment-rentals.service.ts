@@ -323,7 +323,6 @@ export class EquipmentRentalsService {
               assets: {
                 create: ids.map((equipmentAssetId) => ({
                   equipmentAssetId,
-                  equipmentTypeId: type.id,
                 })),
               },
               charges: {
