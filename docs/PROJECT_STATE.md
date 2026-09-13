@@ -101,15 +101,16 @@ Verification passes: lint, build, formatting, 43 unit suites (301 tests), and
 
 ## Next planned work
 
-1. Review Milestone 16 Part 1a: configurable rental hours and minute-interval
-   equipment rates. The plan is approved and committed as `6c5fafc`.
-   Implementation is uncommitted for review: settings expose rentalOpeningTime
-   and rentalCutoffTime (06:00–17:00 Asia/Manila); PER_INTERVAL equipment rates
-   use a positive price per 1–1440 whole minutes. Legacy PER_HOUR remains hourly.
-   Verification: lint, formatting, build, Prisma validation, 44 unit suites
-   (315 tests), and 22 E2E suites (110 tests). Migration is unapplied.
-   Next approved increment is rental ownership/ledger foundation, followed by
-   paid issuance, returns/charges and stay checkout protection. No rental APIs
-   exist yet; stored hours do not enforce physical usage by themselves.
+1. Review Milestone 16 Part 1b rental ownership/ledger foundation. Part 1a
+   configuration is approved and committed as `cc6749f`; plan commit `6c5fafc`.
+   Part 1b is uncommitted: rental/stay links, saved equipment/hours, asset
+   assignments and unique current ownership, rental-only charges/payments,
+   versioned purchased rates and role permissions. Pure rate calculation covers
+   whole-minute blocks, quantity totals, legacy hours and same-day cutoffs.
+   Verification: lint, formatting, build, Prisma validation/schema diff,
+   46 unit suites (343 tests), and 22 E2E suites (110 tests).
+   Both rental migrations remain unapplied. No rental routes or records are
+   created by this increment; full-payment issuance, inventory mutation guards,
+   returns/charges and stay checkout blockers remain to be implemented.
 2. Coordinate frontend/backend cutover and verify migrations/concurrency in a
    designated nonproduction database before rollout.

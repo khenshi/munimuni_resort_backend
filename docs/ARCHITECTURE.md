@@ -71,7 +71,10 @@ CORS, and structured logging form the HTTP boundary.
   individual assets inherit their type gallery in API responses. Equipment types
   also support PER_INTERVAL rates with a whole-minute interval; legacy PER_HOUR
   remains hourly. Settings expose same-day rental opening/cutoff clocks. Rental
-  ownership, issuance and financial workflows remain unimplemented.
+  ownership/ledger foundation links each rental to a stay and type, with separate
+  rental charges/payments and versioned rate snapshots. Individual asset ownership
+  references historical assignments through composite keys. Rental action routes,
+  quantity/inventory mutation guards and stay blockers remain unimplemented.
 - Money is persisted as PostgreSQL decimal and serialized as decimal strings.
   Day-tour capacity is shared; overnight capacity and accommodation overlap are
   evaluated separately. Public quotes require full payment but remain estimates; combined submission

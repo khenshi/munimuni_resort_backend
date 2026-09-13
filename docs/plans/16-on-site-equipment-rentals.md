@@ -8,8 +8,8 @@ The owner subsequently selected checked-in guests only, prepaid duration and
 extensions, and staff-assessed extra charges with reasons and payment history.
 Owner-configurable daily availability and usage-cutoff clocks apply in
 Asia/Manila; owner-approved defaults are 06:00 opening and 17:00 cutoff.
-This document proposes incremental implementation; rental APIs and models do
-not exist yet. Implementation proceeds in owner-reviewed increments; applying
+Rental settings/rate contracts are implemented; Part 1b introduces models and
+pure purchase calculation. Rental action APIs do not exist yet. Implementation proceeds in owner-reviewed increments; applying
 migrations and deployment require separate authorization.
 
 ## Confirmed rules
@@ -41,8 +41,8 @@ Owner requested prices for custom time intervals, such as PHP 50.00 per
 3 minutes, PHP 20.00 per 10 minutes, and PHP 40.00 per 60 minutes.
 Extend the equipment type's pricing contract to support a positive whole-minute
 interval with a positive decimal-string price, editable through equipment
-management permissions. This is a planned extension, not currently supported
-by the PER_HOUR contract.
+management permissions. Part 1a implements PER_INTERVAL; PER_HOUR retains
+its existing hourly meaning.
 
 Propose one current rate per equipment type initially. Each example may be a
 rate on a different type or a later edit to the same type. Multiple simultaneous
@@ -57,7 +57,7 @@ block count and quantity. Catalog changes affect new purchases, preserving
 already-paid duration and history. Purchased blocks must fit entirely before
 the permitted cutoff; a 3-minute block at 16:58 cannot fit a 17:00 cutoff.
 PER_USE and same-day PER_DAY prices retain their confirmed meanings.
-Existing PER_HOUR profiles need a compatibility migration/default of 60 minutes;
+Existing PER_HOUR profiles resolve to 60 minutes during purchase calculation;
 minute intervals must not silently change existing per-use or daily pricing.
 
 ## Existing foundations and impact
@@ -71,7 +71,8 @@ stock or maintenance counts. Stock/status edits must not bypass rental ownership
 The existing Payment model belongs to a reservation. Rental money must remain
 separate from accommodation settlement so it cannot accidentally overpay a stay
 or satisfy its booking balance. A rental ledger or explicit financial ownership
-extension needs approval before schema work; historical payment rows stay intact.
+extension is avoided by the Part 1b rental-only ledger; historical payment rows
+stay intact.
 
 Proposed records capture renter/link, staff actor, issued items/quantities,
 price and pricing-mode snapshots, verified payment evidence, and actual issue/
@@ -159,7 +160,7 @@ corrections without changing booking settlement. Validate route schemas and erro
 responses; run lint/unit/build and route E2E checks. Live database verification
 must include competing issuance, stock edits, and issuance versus stay checkout.
 
-## Part 1a — rental hours and interval pricing (ready for review)
+## Part 1a — rental hours and interval pricing (approved as `cc6749f`)
 
 The foundation is split for review. Part 1a implements settings and equipment
 catalog contracts before introducing rental ownership or money records.
@@ -181,3 +182,38 @@ catalog contracts before introducing rental ownership or money records.
 Next: Part 1b rental ownership, immutable purchased-rate snapshots, ledger and
 permissions. Part 1a does not create/issue rentals, accept rental money, enforce
 cutoffs on usage, or add checkout blockers; those require later transactions.
+
+## Part 1b — ownership, purchased rates and ledger (ready for review)
+
+- EquipmentRental links one stay and one equipment type per rental, with quantity,
+  equipment/tracking snapshots, saved service date/hours, due/actual return times,
+  actor metadata and retry identity. ISSUED/RETURNED tracks physical return;
+  financial clearance is determined separately from charges/payments.
+- Historical individual asset assignments use composite foreign keys to enforce
+  matching rental/asset equipment types. Current asset occupancy has a primary
+  key per asset and references its historical assignment. Quantity ownership is
+  outstanding rental quantity; usable-stock checks need locked service mutations.
+- EquipmentRentalCharge stores INITIAL/EXTENSION purchased snapshots or EXTRA
+  staff reasons. EquipmentRentalPayment is independent of reservation Payment,
+  with amount/method/reference, actor and void-correction metadata. Charges and
+  payments retain retry keys/fingerprints. No refund automation or charge deletion
+  flow is introduced. Return does not clear outstanding financial liability.
+- Version 1 rate snapshots validate price, minute interval, blocks, quantity,
+  amount, saved hours/date and start/due instants. Pure calculation uses decimal
+  arithmetic, per-item totals, hourly=60-minute compatibility, and same-day
+  per-use/day cutoffs. It rejects purchases outside hours or beyond the cutoff.
+- Migration `20260913001000_equipment_rental_foundation` creates tables/keys and
+  quantity, clock, timestamp, charge-kind, initial-charge uniqueness and payment
+  void checks. It changes no existing money or inventory records and is unapplied.
+- Default permissions: all four staff roles read/issue/return/take payments;
+  management alone assesses extra charges and voids incorrect rental payments.
+  Permission grants are additive; routes must enforce these keys in later parts.
+- Verification passes lint, formatting, build, Prisma validation/schema diff,
+  46 unit suites (343 tests), and 22 E2E suites (110 tests). Database constraints
+  and concurrent mutation tests require a designated live development database.
+
+No controller/module routes are registered. The next paid-issuance increment must
+implement inventory locks and stock/status mutation protection, verified full
+payment, safe audits and retries. Stay checkout must reject outstanding rentals
+transactionally before any usable issuance API is released; the checkout guard
+cannot wait for deployment of a later return/charge refinement.
