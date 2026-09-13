@@ -14,6 +14,8 @@ Last updated: 2026-09-13
   per-night pricing, unit assignment, guest profiles, and occupant registration.
 - Payment ledger, balances/refunds, deposit deadlines, expiration, customer
   payment-proof submission, and staff review/confirmation.
+- On-site paid equipment rentals, full returns, rental accounting/extensions,
+  independent checkout blockers and paginated staff queues.
 
 Completed milestone details are under [`completed/`](./completed/).
 
@@ -101,19 +103,15 @@ Verification passes: lint, build, formatting, 43 unit suites (301 tests), and
 
 ## Next planned work
 
-1. Review Milestone 16 Part 4 paginated staff rental queues. Part 3 is approved
-   and committed as `323b2de`; Part 2 `9dd9c61`, foundation `4c5d109`,
-   configuration `cc6749f`, plan `6c5fafc`.
-   Part 4 is uncommitted: GET /equipment-rentals supports active/returned status,
-   overdue true/false, stay/type, reference/name search and inclusive saved Manila
-   service dates. Overdue starts at paid dueAt, not just closing; both overdue
-   values select ISSUED rentals. Filters precede pagination/counting using one
-   repeatable-read database snapshot. Returned history retains independent debt.
-   Verification passes lint, formatting, build, 48 unit suites (380 tests) and
-   23 E2E suites (132 tests). Persistence is mocked; live database validation
-   remains required. Part 4 needs no migration. All three earlier rental
-   migrations remain unapplied. Frontend guidance now includes queue contracts
-   and rollout checks. Next: review/commit Part 4, then record approved milestone
-   completion. No deployment or seeds were run.
+1. Milestone 16 implementation and completion documentation are approved. Code is
+   approved through Part 4 (`6c0fc92`), with Part 3 `323b2de`, Part 2 `9dd9c61`,
+   foundation `4c5d109`, configuration `cc6749f`, plan `6c5fafc`. See
+   [the completion record](./completed/16-on-site-equipment-rentals.md).
+   Final implementation verification passes lint, formatting, build, 48 unit
+   suites (380 tests) and 23 E2E suites (132 tests). All three rental migrations
+   remain unapplied; persistence/concurrency tests are mocked. No deployment or
+   seeds were run. Next implementation work requires an agreed scope; rollout
+   verification requires an identified nonproduction target.
 2. Coordinate frontend/backend cutover and verify migrations/concurrency in a
-   designated nonproduction database before rollout.
+   designated nonproduction database before rollout. A target environment must
+   be identified and migration application authorized before this work begins.

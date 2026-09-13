@@ -1,0 +1,84 @@
+# Milestone 16: On-site Equipment Rentals
+
+## Status
+
+Implementation approved through Part 4 on 2026-09-13. Plan `6c5fafc`,
+configuration `cc6749f`, ownership/ledger foundation `4c5d109`, paid issuance and
+checkout guards `9dd9c61`, returns/financial actions `323b2de`, staff queues
+`6c0fc92`. This records code completion, not deployment or live database validation.
+
+## Delivered behavior
+
+- On-site rentals only for CHECKED_IN overnight/day-tour stays. No public
+  advance holds or standalone walk-in rentals. Full staff-attested received
+  payment and current expected rate are required before transactional issuance.
+- Owner-configurable same-day hours default to 06:00–17:00 Asia/Manila.
+  PER_INTERVAL supports positive whole-minute rates such as PHP 50/3 minutes;
+  prepaid whole blocks determine time and price. Legacy PER_HOUR remains 60
+  minutes. PER_DAY/PER_USE purchases end at the saved same-day cutoff.
+- Rental-only charges/payments remain separate from booking money. Purchased
+  prices, durations and operating windows are saved as snapshots. Individual
+  assets have unique current ownership; quantity pools account for rented stock.
+  Inventory edits cannot invalidate outstanding ownership or usable capacity.
+- Full physical returns record staff/time and assessments for every assigned
+  asset, or damaged pool quantity. Only owned inventory is released. Damage makes
+  stock unavailable; a type with no usable stock becomes inactive. Returns can
+  occur after closing, but no automatic return or inventory release occurs.
+- Staff assess positive extra charges with reasons and settle the exact full
+  remaining balance. Payment voids retain reason, actor and time, restoring debt
+  without refunding money or deleting purchased time/charges.
+- Timed extensions fully prepay whole blocks from current dueAt strictly before
+  expiry, checking expected due/rate, ownership, settlement and the intersection
+  of saved/current same-day hours. Daily/per-use rentals cannot extend.
+- Unreturned equipment and rental debt independently block stay checkout.
+  New financial actions require a checked-in stay; identical recorded retries
+  remain safe after departure. Reservation/type/asset locks, request identities
+  and transactional audits protect accounting and checkout coordination.
+- Paginated active, overdue and returned queues filter before count/pagination
+  within one repeatable-read snapshot. At paid dueAt an ISSUED rental is overdue;
+  returned history retains financial debt. Stay/type, reference/name search and
+  inclusive saved Manila service-date filters are available.
+
+## API and integration
+
+All routes use `/api/v1/equipment-rentals`:
+
+| Route | Permission |
+| --- | --- |
+| GET / and GET /:id | rentals:read |
+| GET /availability/:equipmentTypeId | rentals:read |
+| POST / | rentals:issue and rentals:payments |
+| POST /:id/return | rentals:return |
+| POST /:id/charges | rentals:charges |
+| POST /:id/payments | rentals:payments |
+| POST /:id/payments/:paymentId/void | rentals:void-payment |
+| POST /:id/extensions | rentals:issue and rentals:payments |
+
+Availability is advisory and creates no hold. Action bodies use request keys;
+server timestamps and verified accounting cannot be supplied by clients.
+Money returns as decimal strings. See the
+[frontend transition guide](../plans/equipment-rental-frontend-transition.md)
+and [approved plan](../plans/16-on-site-equipment-rentals.md).
+
+## Verification and rollout limits
+
+Final implementation verification passed lint, formatting, build, 48 unit suites
+(380 tests) and 23 E2E suites (132 tests). Schema-bearing increments passed Prisma
+validation and migration/schema comparison. Persistence and concurrency are mocked.
+
+Three rental migrations remain unapplied:
+
+- `20260913000000_rental_hours_and_interval_pricing`
+- `20260913001000_equipment_rental_foundation`
+- `20260913002000_rental_operation_retries`
+
+No seeds, deployment or production changes were run. Verify real PostgreSQL
+constraints, rollback, competing issuance, return/extension, inventory edits,
+retries and checkout coordination in a designated nonproduction database before
+rollout. Coordinate prerequisite stay/payment migrations and frontend contracts.
+
+## Deferred
+
+Live database verification and deployment; partial returns; standalone rentals;
+lost-item/write-off handling; charge voids/refunds; automatic late/damage fees;
+gateway/proof-review rental payments; notifications and automatic collection.

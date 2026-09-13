@@ -8,9 +8,10 @@ The owner subsequently selected checked-in guests only, prepaid duration and
 extensions, and staff-assessed extra charges with reasons and payment history.
 Owner-configurable daily availability and usage-cutoff clocks apply in
 Asia/Manila; owner-approved defaults are 06:00 opening and 17:00 cutoff.
-Rental settings/rate contracts are implemented; Part 1b introduces models and
-pure purchase calculation. Part 2 issuance/read APIs are implemented for review. Implementation proceeds in owner-reviewed increments; applying
-migrations and deployment require separate authorization.
+Implementation is approved through Part 4 (`6c0fc92`); see the
+[completion record](../completed/16-on-site-equipment-rentals.md). This historical
+plan retains decisions and increment details. Migration application and deployment
+remain separately authorized work.
 
 ## Confirmed rules
 
@@ -293,7 +294,7 @@ are available. No automatic cutoff release or automatic refund is introduced.
   48 unit suites (376 tests) and 23 E2E suites (131 tests). All three rental
   migrations remain unapplied; mocked rollback/concurrency needs live validation.
 
-## Part 4 — staff queues and integration guidance (ready for review)
+## Part 4 — staff queues and integration guidance (approved: 6c0fc92)
 
 GET `/equipment-rentals` requires rentals:read. Optional status ISSUED/RETURNED,
 overdue true/false, reservationId/equipmentTypeId, search (reference or saved
@@ -309,4 +310,5 @@ No new migration is needed. Verification: lint, formatting, build, 48 unit suite
 frontend transition guide includes available queues and nonproduction rollout
 checks. All three rental migrations remain unapplied; no deployment occurred.
 
-Next: owner review/commit Part 4, then record approved milestone completion.
+Implementation is approved; the completion record documents delivered scope and
+remaining rollout validation.
