@@ -4,7 +4,10 @@ import type { AuditService } from '../audit/audit.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { SettingsService } from '../settings/settings.service';
 import { EquipmentRentalsService } from './equipment-rentals.service';
-import { IssueEquipmentRentalDto } from './dto/equipment-rentals.dto';
+import {
+  ListEquipmentRentalsQueryDto,
+  IssueEquipmentRentalDto,
+} from './dto/equipment-rentals.dto';
 import { RENTAL_EXAMPLE } from './equipment-rentals.examples';
 import { calculateRentalPurchase } from './rental-rate';
 const id = RENTAL_EXAMPLE.equipmentTypeId;
@@ -338,5 +341,129 @@ describe('Paid on-site issuance (mocked persistence)', () => {
       ConflictException,
     );
     expect(rentals).toHaveLength(0);
+  });
+});
+
+describe('Rental staff queues', () => {
+  afterEach(() => jest.useRealTimers());
+  it.each(['true', 'false'])(
+    'filters overdue=%s before counting and pagination at the paid due boundary',
+    async (overdue) => {
+      jest.useFakeTimers().setSystemTime(new Date(RENTAL_EXAMPLE.dueAt));
+      const findMany = jest
+        .fn<
+          Promise<ReturnType<typeof rentalFixture>[]>,
+          [Prisma.EquipmentRentalFindManyArgs]
+        >()
+        .mockResolvedValue([rentalFixture()]);
+      const count = jest.fn().mockResolvedValue(21);
+      const transaction = jest.fn(
+        (
+          callback: (tx: {
+            equipmentRental: { findMany: typeof findMany; count: typeof count };
+          }) => Promise<unknown>,
+          options?: unknown,
+        ) => {
+          expect(options).toEqual({ isolationLevel: 'RepeatableRead' });
+          return callback({ equipmentRental: { findMany, count } });
+        },
+      );
+      const service = new EquipmentRentalsService(
+        { $transaction: transaction } as unknown as PrismaService,
+        {} as AuditService,
+        {} as SettingsService,
+      );
+      const query = ListEquipmentRentalsQueryDto.schema.parse({
+        overdue,
+        page: '2',
+        limit: '20',
+        from: '2026-09-13',
+        to: '2026-09-13',
+        reservationId: RENTAL_EXAMPLE.reservationId,
+        equipmentTypeId: id,
+        search: 'Kayak',
+      });
+      const result = await service.findAll(query);
+      const where = findMany.mock.calls[0][0].where!;
+      expect(where).toMatchObject({
+        status: 'ISSUED',
+        reservationId: RENTAL_EXAMPLE.reservationId,
+        equipmentTypeId: id,
+        dueAt:
+          overdue === 'true'
+            ? { lte: new Date(RENTAL_EXAMPLE.dueAt) }
+            : { gt: new Date(RENTAL_EXAMPLE.dueAt) },
+        serviceDate: {
+          gte: new Date('2026-09-13T00:00:00Z'),
+          lte: new Date('2026-09-13T00:00:00Z'),
+        },
+      });
+      expect(where.OR).toHaveLength(2);
+      expect(count).toHaveBeenCalledWith({ where });
+      expect(findMany.mock.calls[0][0]).toMatchObject({
+        skip: 20,
+        take: 20,
+        orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
+      });
+      expect(result.pagination).toEqual({
+        page: 2,
+        limit: 20,
+        total: 21,
+        totalPages: 2,
+      });
+      expect(result.data[0].paymentSummary).toEqual(
+        RENTAL_EXAMPLE.paymentSummary,
+      );
+      expect(transaction.mock.calls[0][1]).toEqual({
+        isolationLevel: 'RepeatableRead',
+      });
+    },
+  );
+  it('rejects incompatible queues, reversed dates and invalid pagination', () => {
+    for (const query of [
+      { status: 'RETURNED', overdue: 'false' },
+      { overdue: 'yes' },
+      { from: '2026-09-14', to: '2026-09-13' },
+      { limit: '101' },
+      { page: '0' },
+      { from: '2026-02-30' },
+    ]) {
+      expect(ListEquipmentRentalsQueryDto.schema.safeParse(query).success).toBe(
+        false,
+      );
+    }
+  });
+  it('allows returned history without imposing an overdue or date filter', async () => {
+    const findMany = jest
+        .fn<
+          Promise<ReturnType<typeof rentalFixture>[]>,
+          [Prisma.EquipmentRentalFindManyArgs]
+        >()
+        .mockResolvedValue([]),
+      count = jest.fn().mockResolvedValue(0);
+    const service = new EquipmentRentalsService(
+      {
+        $transaction: (
+          callback: (tx: {
+            equipmentRental: { findMany: typeof findMany; count: typeof count };
+          }) => Promise<unknown>,
+        ) => callback({ equipmentRental: { findMany, count } }),
+      } as unknown as PrismaService,
+      {} as AuditService,
+      {} as SettingsService,
+    );
+    expect(
+      await service.findAll(
+        ListEquipmentRentalsQueryDto.schema.parse({ status: 'RETURNED' }),
+      ),
+    ).toEqual({
+      data: [],
+      pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
+    });
+    expect(findMany.mock.calls[0][0].where).toEqual({
+      status: 'RETURNED',
+      reservationId: undefined,
+      equipmentTypeId: undefined,
+    });
   });
 });

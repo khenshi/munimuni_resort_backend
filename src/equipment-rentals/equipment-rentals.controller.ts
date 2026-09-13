@@ -7,6 +7,7 @@ import {
   Param,
   Post,
   Req,
+  Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
@@ -26,6 +27,8 @@ import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
 import { EquipmentRentalOperationsService } from './equipment-rental-operations.service';
 import { EquipmentRentalsService } from './equipment-rentals.service';
 import {
+  EquipmentRentalListResponseDto,
+  ListEquipmentRentalsQueryDto,
   EquipmentRentalAvailabilityDto,
   EquipmentRentalIdDto,
   EquipmentRentalResponseDto,
@@ -57,6 +60,21 @@ export class EquipmentRentalsController {
     private readonly rentals: EquipmentRentalsService,
     private readonly operations: EquipmentRentalOperationsService,
   ) {}
+  @Get()
+  @RequirePermissions('rentals:read')
+  @ApiOperation({
+    summary: 'List active, overdue or historical equipment rentals',
+    description:
+      'All filters apply before pagination/counting. overdue=true selects ISSUED rentals at or past dueAt; false selects ISSUED rentals before dueAt. Dates filter inclusive saved Manila service dates. Search matches rental reference or saved equipment name. Returned history retains independent rental debt.',
+  })
+  @ApiSuccessExample(EquipmentRentalListResponseDto, {
+    data: [RENTAL_EXAMPLE],
+    pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+  })
+  @ZodResponse({ status: HttpStatus.OK, type: EquipmentRentalListResponseDto })
+  findAll(@Query() query: ListEquipmentRentalsQueryDto) {
+    return this.rentals.findAll(query);
+  }
   @Get('availability/:id')
   @RequirePermissions('rentals:read')
   @ApiOperation({

@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types';
+import { EquipmentRentalListResponseDto } from '../src/equipment-rentals/dto/equipment-rentals.dto';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { TokenService } from '../src/auth/services/token.service';
@@ -30,6 +31,7 @@ const body = {
 describe('Paid equipment rental contracts (e2e)', () => {
   let app: INestApplication<App>, tokens: TokenService;
   const rentals = {
+    findAll: jest.fn(),
     issue: jest.fn(),
     findOne: jest.fn(),
     availability: jest.fn(),
@@ -60,6 +62,10 @@ describe('Paid equipment rental contracts (e2e)', () => {
     operations.recordPayment.mockResolvedValue(SETTLED_RENTAL_EXAMPLE);
     operations.voidPayment.mockResolvedValue(VOIDED_RENTAL_EXAMPLE);
     operations.extend.mockResolvedValue(EXTENDED_RENTAL_EXAMPLE);
+    rentals.findAll.mockResolvedValue({
+      data: [RENTAL_EXAMPLE],
+      pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+    });
     rentals.issue.mockResolvedValue(RENTAL_EXAMPLE);
     rentals.findOne.mockResolvedValue(RENTAL_EXAMPLE);
     rentals.availability.mockResolvedValue(RENTAL_AVAILABILITY_EXAMPLE);
@@ -74,6 +80,50 @@ describe('Paid equipment rental contracts (e2e)', () => {
       mustChangePassword: false,
       permissions,
     });
+  it('protects and validates paginated staff rental queues', async () => {
+    const url = '/api/v1/equipment-rentals';
+    await request(app.getHttpServer()).get(url).expect(401);
+    await request(app.getHttpServer())
+      .get(url)
+      .set('Authorization', `Bearer ${await token(['equipment:read'])}`)
+      .expect(403);
+    const auth = `Bearer ${await token(['rentals:read'])}`;
+    for (const query of [
+      'overdue=yes',
+      'status=RETURNED&overdue=true',
+      'limit=101',
+      'from=2026-09-14&to=2026-09-13',
+    ]) {
+      await request(app.getHttpServer())
+        .get(`${url}?${query}`)
+        .set('Authorization', auth)
+        .expect(400);
+    }
+    expect(rentals.findAll).not.toHaveBeenCalled();
+    const response = await request(app.getHttpServer())
+      .get(`${url}?overdue=true&page=1&limit=20`)
+      .set('Authorization', auth)
+      .expect(200);
+    expect(rentals.findAll).toHaveBeenCalledWith({
+      overdue: true,
+      page: 1,
+      limit: 20,
+    });
+    const list = EquipmentRentalListResponseDto.schema.parse(response.body);
+    expect(list.data[0].paymentSummary).toEqual(RENTAL_EXAMPLE.paymentSummary);
+    expect(list.pagination.total).toBe(1);
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().addBearerAuth().build(),
+    );
+    expect(document.paths[url].get?.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'overdue' }),
+        expect.objectContaining({ name: 'reservationId' }),
+      ]),
+    );
+    expect(document.paths[url].get?.responses['200']).toBeDefined();
+  });
   it('requires authentication and both issuance and payment grants', async () => {
     await request(app.getHttpServer())
       .post('/api/v1/equipment-rentals')

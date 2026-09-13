@@ -12,6 +12,8 @@ import { AuditService } from '../audit/audit.service';
 import { SettingsService } from '../settings/settings.service';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import {
+  ListEquipmentRentalsQueryDto,
+  EquipmentRentalListResponseDto,
   ReturnEquipmentRentalDto,
   IssueEquipmentRentalDto,
   EquipmentRentalResponseDto,
@@ -91,6 +93,64 @@ export class EquipmentRentalsService {
           : null,
       };
     });
+  }
+  async findAll(
+    query: ListEquipmentRentalsQueryDto,
+  ): Promise<EquipmentRentalListResponseDto> {
+    const now = new Date();
+    const where: Prisma.EquipmentRentalWhereInput = {
+      status: query.overdue === undefined ? query.status : 'ISSUED',
+      reservationId: query.reservationId,
+      equipmentTypeId: query.equipmentTypeId,
+      ...(query.overdue === undefined
+        ? {}
+        : { dueAt: query.overdue ? { lte: now } : { gt: now } }),
+      ...(query.from || query.to
+        ? {
+            serviceDate: {
+              ...(query.from
+                ? { gte: new Date(`${query.from}T00:00:00Z`) }
+                : {}),
+              ...(query.to ? { lte: new Date(`${query.to}T00:00:00Z`) } : {}),
+            },
+          }
+        : {}),
+      ...(query.search
+        ? {
+            OR: [
+              { reference: { contains: query.search, mode: 'insensitive' } },
+              {
+                equipmentTypeName: {
+                  contains: query.search,
+                  mode: 'insensitive',
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+    return this.prisma.$transaction(
+      async (tx) => {
+        const rows = await tx.equipmentRental.findMany({
+          where,
+          include: rentalInclude,
+          orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
+          skip: (query.page - 1) * query.limit,
+          take: query.limit,
+        });
+        const total = await tx.equipmentRental.count({ where });
+        return {
+          data: rows.map((row) => this.toResponse(row)),
+          pagination: {
+            page: query.page,
+            limit: query.limit,
+            total,
+            totalPages: Math.ceil(total / query.limit),
+          },
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
   async findOne(id: string): Promise<EquipmentRentalResponseDto> {
     const row = await this.prisma.equipmentRental.findUnique({

@@ -256,7 +256,7 @@ Return, extra-charge, payment-correction and prepaid-extension actions are next.
 Issuance must not be deployed as an isolated operational workflow before returns
 are available. No automatic cutoff release or automatic refund is introduced.
 
-## Part 3 — full returns and rental financial actions (ready for review)
+## Part 3 — full returns and rental financial actions (approved: 323b2de)
 
 - POST `/equipment-rentals/:id/return` records an entire rental return with a
   condition for every individual asset, or damagedQuantity for a quantity pool.
@@ -293,5 +293,20 @@ are available. No automatic cutoff release or automatic refund is introduced.
   48 unit suites (376 tests) and 23 E2E suites (131 tests). All three rental
   migrations remain unapplied; mocked rollback/concurrency needs live validation.
 
-Next Part 4: paginated active/history/overdue staff queues, final integration
-notes and milestone completion record after approval. No deployment occurred.
+## Part 4 — staff queues and integration guidance (ready for review)
+
+GET `/equipment-rentals` requires rentals:read. Optional status ISSUED/RETURNED,
+overdue true/false, reservationId/equipmentTypeId, search (reference or saved
+name), inclusive Manila service-date from/to and page/limit apply before counting
+and pagination. Both overdue values imply ISSUED; RETURNED plus overdue rejects.
+At dueAt a rental is overdue; before dueAt it is not. Physical return alone ends
+active ownership, so returned history still exposes any rental debt. Stable
+issuedAt/id descending ordering and a repeatable-read transaction keep each
+response's page and total consistent. Defaults page 1/limit 20; maximum limit 100.
+
+No new migration is needed. Verification: lint, formatting, build, 48 unit suites
+(380 tests) and 23 E2E suites (132 tests). Persistence remains mocked. The
+frontend transition guide includes available queues and nonproduction rollout
+checks. All three rental migrations remain unapplied; no deployment occurred.
+
+Next: owner review/commit Part 4, then record approved milestone completion.

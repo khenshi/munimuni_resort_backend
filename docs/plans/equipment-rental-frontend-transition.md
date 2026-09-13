@@ -145,3 +145,35 @@ fit the saved/current hours on the same date; extending closing settings later
 does not move an existing rental's saved cutoff. Daily/per-use rentals cannot
 extend. Refresh and have staff review payment after a conflict before changing
 an operation. Extensions atomically record charge/payment and the new due time.
+
+## Staff queues
+
+GET `/api/v1/equipment-rentals` requires rentals:read and returns data (the same
+rental detail shape) plus pagination {page, limit, total, totalPages}.
+
+- Active equipment: `?status=ISSUED`.
+- Collect overdue equipment: `?overdue=true`.
+- Active equipment still within paid time: `?overdue=false`.
+- Returned history: `?status=RETURNED`; omit status for all rental history.
+- Rentals linked to a stay: `?reservationId=<uuid>`.
+
+Combine equipmentTypeId, search (rental reference or saved equipment name),
+from/to (`YYYY-MM-DD`, inclusive saved Manila service dates) and page/limit.
+Defaults are page 1/limit 20, maximum limit 100. Reversed dates, invalid booleans
+and RETURNED combined with either overdue value return 400. All filters apply
+before counting/pagination. Rows sort newest issuance first, with id as tie-break.
+At the exact paid dueAt an unreturned rental enters the overdue queue, even
+before closing. It remains owned until staff records actual collection; returned
+history retains unpaid rental charges. Refresh queues after actions and while
+monitoring time; queue reads create no holds or automated returns.
+
+## Rollout verification
+
+Before rollout, apply the three rental migrations in a designated nonproduction
+database and verify real PostgreSQL constraints/locking: competing issuances,
+return versus extension, action retries, inventory edits versus rental ownership,
+and checkout versus unpaid/outstanding rentals. Test default/custom permission
+grants and saved-rate/window behavior after owner edits. Confirm Manila opening,
+paid due and closing boundaries with actual equipment collection. Automated tests
+mock persistence and do not establish live database concurrency behavior.
+Migration application, deployment and production data changes remain separate.

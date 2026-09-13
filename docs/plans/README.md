@@ -26,8 +26,9 @@ in the draft, with prepaid whole blocks and saved rates.
 Part 1a rental hours and interval pricing is approved as `cc6749f`. Part 1b
 ownership/ledger foundation is approved as `4c5d109`. Part 2 paid issuance
 and inventory/checkout guards are approved as `9dd9c61`. Part 3 full returns,
-charges, payments/corrections and timed extensions are ready for review.
-Paginated staff queues and final milestone closeout remain pending.
+charges, payments/corrections and timed extensions are approved as `323b2de`.
+Part 4 paginated staff queues and final integration guidance are ready for review;
+the approved milestone completion record follows review/commit.
 
 [Milestone 15: Check-in, Active Stay, and Check-out](./15-check-in-active-stay-and-check-out.md)
 is implemented and approved; see its [completion record](../completed/15-check-in-active-stay-and-check-out.md).

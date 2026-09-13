@@ -101,22 +101,19 @@ Verification passes: lint, build, formatting, 43 unit suites (301 tests), and
 
 ## Next planned work
 
-1. Review Milestone 16 Part 3 returns, charges, payments/corrections and timed
-   extensions. Part 2 is approved and committed as `9dd9c61`; foundation
-   `4c5d109`, configuration `cc6749f`, plan `6c5fafc`.
-   Part 3 is uncommitted: full physical returns release only owned equipment,
-   save assessments/actual attendance and mark damaged inventory unavailable.
-   Rentals retain independent debt after return. Staff assess positive extra
-   charges with reasons, settle the exact remaining balance and void incorrect
-   payments without deleting purchased time or refunding money automatically.
-   Timed extensions prepay whole blocks from current due time, before expiry,
-   respecting both saved/current same-day windows and current rate snapshots.
-   New financial changes require CHECKED_IN; return is allowed after closing.
-   Action retry metadata prevents duplicate inventory, charge and payment changes.
-   Verification passes lint, formatting, build, Prisma validation/schema diff,
-   48 unit suites (376 tests), and 23 E2E suites (131 tests). Persistence and
-   serialization/rollback are mocked. The additive retry/return-assessment
-   migration is unapplied, as are both earlier rental migrations.
-   Next: review/commit Part 3, then paginated staff queues and milestone closeout.
+1. Review Milestone 16 Part 4 paginated staff rental queues. Part 3 is approved
+   and committed as `323b2de`; Part 2 `9dd9c61`, foundation `4c5d109`,
+   configuration `cc6749f`, plan `6c5fafc`.
+   Part 4 is uncommitted: GET /equipment-rentals supports active/returned status,
+   overdue true/false, stay/type, reference/name search and inclusive saved Manila
+   service dates. Overdue starts at paid dueAt, not just closing; both overdue
+   values select ISSUED rentals. Filters precede pagination/counting using one
+   repeatable-read database snapshot. Returned history retains independent debt.
+   Verification passes lint, formatting, build, 48 unit suites (380 tests) and
+   23 E2E suites (132 tests). Persistence is mocked; live database validation
+   remains required. Part 4 needs no migration. All three earlier rental
+   migrations remain unapplied. Frontend guidance now includes queue contracts
+   and rollout checks. Next: review/commit Part 4, then record approved milestone
+   completion. No deployment or seeds were run.
 2. Coordinate frontend/backend cutover and verify migrations/concurrency in a
    designated nonproduction database before rollout.

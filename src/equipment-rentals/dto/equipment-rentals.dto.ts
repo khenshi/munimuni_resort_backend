@@ -199,3 +199,42 @@ export class ExtendEquipmentRentalDto extends createZodDto(
     })
     .strict(),
 ) {}
+
+export class ListEquipmentRentalsQueryDto extends createZodDto(
+  z
+    .object({
+      status: z.enum(['ISSUED', 'RETURNED']).optional(),
+      overdue: z
+        .enum(['true', 'false'])
+        .transform((value) => value === 'true')
+        .optional(),
+      reservationId: z.uuid().optional(),
+      equipmentTypeId: z.uuid().optional(),
+      search: z.string().trim().min(1).max(150).optional(),
+      from: z.iso.date().optional(),
+      to: z.iso.date().optional(),
+      page: z.coerce.number().int().positive().default(1),
+      limit: z.coerce.number().int().min(1).max(100).default(20),
+    })
+    .strict()
+    .refine(({ from, to }) => !from || !to || from <= to, {
+      path: ['to'],
+      message: '`to` must be after or equal to `from`',
+    })
+    .refine(
+      ({ overdue, status }) =>
+        overdue === undefined || !status || status === 'ISSUED',
+      { path: ['status'], message: '`overdue` requires ISSUED status' },
+    ),
+) {}
+export class EquipmentRentalListResponseDto extends createZodDto(
+  z.object({
+    data: z.array(EquipmentRentalResponseDto.schema),
+    pagination: z.object({
+      page: z.number().int().positive(),
+      limit: z.number().int().positive(),
+      total: z.number().int().nonnegative(),
+      totalPages: z.number().int().nonnegative(),
+    }),
+  }),
+) {}
