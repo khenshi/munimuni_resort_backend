@@ -1,0 +1,159 @@
+# Milestone 16 Plan: On-site Equipment Rentals
+
+## Status
+
+Scope definition, 2026-09-13. The owner confirmed on-site rental only, full
+payment before issuance, and outstanding rentals blocking stay checkout.
+The owner subsequently selected checked-in guests only, prepaid duration and
+extensions, and staff-assessed extra charges with reasons and payment history.
+Owner-configurable daily availability and usage-cutoff clocks apply in
+Asia/Manila; owner-approved defaults are 06:00 opening and 17:00 cutoff.
+This document proposes incremental implementation; rental APIs and models do
+not exist yet. No code, migrations or deployment are authorized by this draft.
+
+## Confirmed rules
+
+- Equipment is rented on the spot while the customer is already at the resort.
+  No advance rental booking, public reservation or inventory hold is in scope.
+- Only guests linked to a CHECKED_IN reservation may rent equipment. Both
+  overnight and day-tour stays qualify; standalone walk-in rentals do not.
+- Full rental payment must be verified before physical equipment is issued.
+- Timed rental duration is selected and fully prepaid before issue; extensions require
+  additional payment before extending. PER_DAY covers the remaining service day
+  until the configured cutoff; PER_USE remains a fixed charge with the same cutoff.
+- Owner-configurable opening and cutoff clocks define same-day rental hours,
+  using the existing settings authorization (`settings:update`) and audit patterns.
+  Clocks must be valid HH:mm, with opening strictly before cutoff; no overnight
+  availability window. Defaults are 06:00 opening / 17:00 cutoff, Asia/Manila.
+- All rental modes must stop being used and be returned by their saved cutoff.
+  Issuance is allowed at/after opening and strictly before cutoff. Extensions
+  must stay within the allowed window; timed requests ending beyond it are rejected rather
+  than silently shortened or charged as a full hour for less time.
+- Staff assess late/damage charges manually, recording the amount, reason and
+  actor; retain charge and payment history. Automatic fee calculation is deferred.
+- Unreturned equipment and unpaid rental charges block linked stay checkout.
+- Existing stay rules and immutable booking prices remain unchanged.
+
+## Configurable timed prices
+
+Owner requested prices for custom time intervals, such as PHP 50.00 per
+3 minutes, PHP 20.00 per 10 minutes, and PHP 40.00 per 60 minutes.
+Extend the equipment type's pricing contract to support a positive whole-minute
+interval with a positive decimal-string price, editable through equipment
+management permissions. This is a planned extension, not currently supported
+by the PER_HOUR contract.
+
+Propose one current rate per equipment type initially. Each example may be a
+rate on a different type or a later edit to the same type. Multiple simultaneous
+packages on one type would require a selectable rate catalog and is not assumed.
+For timed rentals, staff select a positive whole number of prepaid blocks:
+price = rate price × blocks × issued item quantity; duration = interval minutes
+× blocks. For example, two 3-minute blocks at PHP 50 cost PHP 100 per item
+and provide 6 minutes. No fractional blocks or automatic prorating.
+
+Initial issuance and each paid extension snapshot the price, minute interval,
+block count and quantity. Catalog changes affect new purchases, preserving
+already-paid duration and history. Purchased blocks must fit entirely before
+the permitted cutoff; a 3-minute block at 16:58 cannot fit a 17:00 cutoff.
+PER_USE and same-day PER_DAY prices retain their confirmed meanings.
+Existing PER_HOUR profiles need a compatibility migration/default of 60 minutes;
+minute intervals must not silently change existing per-use or daily pricing.
+
+## Existing foundations and impact
+
+Equipment types already support INDIVIDUAL assets and QUANTITY stock, with
+PER_USE, PER_HOUR and PER_DAY prices. Operational availability currently means
+inventory minus unavailable stock; it does not account for issued rentals.
+Rental availability must subtract active issuance without overwriting physical
+stock or maintenance counts. Stock/status edits must not bypass rental ownership.
+
+The existing Payment model belongs to a reservation. Rental money must remain
+separate from accommodation settlement so it cannot accidentally overpay a stay
+or satisfy its booking balance. A rental ledger or explicit financial ownership
+extension needs approval before schema work; historical payment rows stay intact.
+
+Proposed records capture renter/link, staff actor, issued items/quantities,
+price and pricing-mode snapshots, verified payment evidence, and actual issue/
+return timestamps. Daily rentals end at the configured cutoff on the issuance date.
+Individual assets require one current rental owner; quantity issuance must stay
+within usable stock under transaction locks. Retry handling must avoid duplicate
+payments, issuance and returns, while retaining safe audit history.
+
+Linked issuance, payment correction and stay checkout must share the existing
+reservation lock, then acquire equipment locks in a consistent order. Readiness
+and checkout must use the same outstanding-rental check inside the transaction;
+a UI warning alone is insufficient. Every rental links to an existing stay;
+there is no standalone renter flow. Returned equipment can release inventory
+while outstanding charges continue to block stay checkout.
+
+## Closing and outstanding equipment
+
+The usage cutoff applies to all equipment, including overnight guests; it
+defaults to 17:00 Philippine time and is configurable by the owner. No cross-day
+rental or extension is permitted. With the default cutoff, one prepaid hour issued at 16:00 ends at 17:00; the same request
+at 16:30 cannot fit before closing and is rejected. A daily rental at 15:00
+still pays the configured daily price and ends at 17:00.
+
+The API enforces issuance and extension times, but physical cessation and
+collection require staff action. Never automatically mark equipment returned or
+release inventory at the cutoff. Unreturned items remain outstanding/overdue,
+block stay checkout, and appear in staff queues until an actual return is recorded.
+Returns and charge payments remain recordable after closing so staff can resolve
+outstanding rentals. The cutoff does not alter saved stay schedules.
+
+## Settings changes
+
+Propose snapshotting the operating window at issuance, alongside prices, so an
+owner edit does not unexpectedly shorten an already-paid rental. New issuance
+uses the new window; extensions must respect both the saved cutoff and the
+current operating window and cannot extend a daily/per-use rental beyond its
+saved same-day cutoff. Applying a new cutoff to equipment already issued would
+require an explicit staff workflow rather than changing history silently.
+
+Owner confirmed the default opening time is 06:00. These rental clocks are
+separate from overnight/day-tour check-in/out settings.
+
+## Proposed implementation defaults for review
+
+- Positive whole prepaid time blocks with exact minute-based due times; daily rental
+  charges cover the remaining issuance date until the saved cutoff. No
+  automatic late-time rounding or automatic late charges.
+- Price snapshots for initial issuance and each paid extension; catalog edits
+  do not change existing purchased time.
+- Rental-specific charges/payments keep booking balances untouched. Extra
+  charges must be settled before stay checkout, even after all items return.
+- Outstanding issued items continue blocking checkout until their return is
+  recorded. Loss/write-off resolution is not silently treated as a return;
+  its policy can be defined separately if required.
+
+## Proposed owner-reviewed parts
+
+1. Foundation: rental opening/cutoff settings, configurable minute-interval
+   equipment pricing, approved policy, Prisma ownership/ledger models and constraints,
+   snapshots, permissions and DTO contracts. Add migration and validation tests;
+   expose no issuance action until its transaction is implemented.
+2. Paid issuance: staff-only immediate availability, verified full payment and
+   issuance as one atomic operation; individual/quantity allocation, retry and
+   audit protection; preserve existing reservation financial behavior.
+3. Returns and stay protection: return accounting, operational condition updates,
+   policy-approved charge settlement, and transactional checkout blockers.
+   Partial returns require an explicit supported contract or clear rejection.
+4. Staff queues and integration: paginated active/history listings, approved
+   overdue semantics, Swagger examples, frontend guide and milestone closeout.
+
+Implement one approved part at a time, stop for review, and commit only after
+owner approval. No frontend contract guide will describe rental APIs as available
+before implementation. Deployment and live PostgreSQL verification are separate.
+
+## Verification expectations
+
+Cover full-payment rejection, inactive/non-rentable equipment, unavailable assets,
+insufficient quantity, repeated issuance/return requests, price snapshot stability,
+return ownership, permissions, safe audits and stay checkout blockers. Cover
+configured opening/cutoff boundaries (including default 17:00), invalid clock
+windows, settings snapshots, custom 3/10/60-minute prices, whole-block totals,
+invalid intervals, rate snapshots, legacy hourly compatibility, all pricing modes, no cross-day use, and
+unreturned inventory remaining blocked after closing. Test ledger
+corrections without changing booking settlement. Validate route schemas and error
+responses; run lint/unit/build and route E2E checks. Live database verification
+must include competing issuance, stock edits, and issuance versus stay checkout.
