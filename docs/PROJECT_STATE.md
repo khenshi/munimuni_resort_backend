@@ -101,22 +101,22 @@ Verification passes: lint, build, formatting, 43 unit suites (301 tests), and
 
 ## Next planned work
 
-1. Review Milestone 16 Part 2 paid on-site issuance. Part 1b foundation is
-   approved and committed as `4c5d109`; configuration `cc6749f`, plan `6c5fafc`.
-   Part 2 is implemented and uncommitted: combined staff-attested full payment
-   and issuance, immediate non-binding capacity/rate lookup, rental detail,
-   individual/quantity ownership protection and retries. Stored rate changes,
-   wrong stay status, non-full amounts, unavailable equipment and purchases past
-   closing reject without rental/payment creation. Booking payment balances stay
-   separate. Readiness/checkout now block unreturned rental items and unpaid
-   rental charges under the shared reservation lock. Stock reports rented counts;
-   stock/status/asset changes cannot bypass issued ownership.
-   Verification passes lint, formatting, build, 47 unit suites (364 tests), and
-   23 E2E suites (121 tests). Persistence/serialization/rollback are mocked; live
-   PostgreSQL verification remains. No new migration is needed for Part 2; both
-   rental migrations remain unapplied.
-   Next: review/commit, then implement returns, staff-assessed extra charges,
-   independent charge payments/corrections and prepaid timed extensions. Do not
-   roll out issuance before the return workflow and live migration checks.
+1. Review Milestone 16 Part 3 returns, charges, payments/corrections and timed
+   extensions. Part 2 is approved and committed as `9dd9c61`; foundation
+   `4c5d109`, configuration `cc6749f`, plan `6c5fafc`.
+   Part 3 is uncommitted: full physical returns release only owned equipment,
+   save assessments/actual attendance and mark damaged inventory unavailable.
+   Rentals retain independent debt after return. Staff assess positive extra
+   charges with reasons, settle the exact remaining balance and void incorrect
+   payments without deleting purchased time or refunding money automatically.
+   Timed extensions prepay whole blocks from current due time, before expiry,
+   respecting both saved/current same-day windows and current rate snapshots.
+   New financial changes require CHECKED_IN; return is allowed after closing.
+   Action retry metadata prevents duplicate inventory, charge and payment changes.
+   Verification passes lint, formatting, build, Prisma validation/schema diff,
+   48 unit suites (376 tests), and 23 E2E suites (131 tests). Persistence and
+   serialization/rollback are mocked. The additive retry/return-assessment
+   migration is unapplied, as are both earlier rental migrations.
+   Next: review/commit Part 3, then paginated staff queues and milestone closeout.
 2. Coordinate frontend/backend cutover and verify migrations/concurrency in a
    designated nonproduction database before rollout.

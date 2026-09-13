@@ -1,7 +1,8 @@
 # Equipment Rental Configuration: Frontend Transition
 
 Parts 1a/1b provide configuration and foundations. Part 2 exposes combined
-issuance/payment and read APIs; return/charge/extension actions remain pending.
+issuance/payment and read APIs; Part 3 adds full returns, charges, payments/voids
+and timed extensions. Staff list/queue APIs remain pending.
 
 GET/PATCH `/api/v1/settings` adds rentalOpeningTime and rentalCutoffTime in
 HH:mm Philippine time (Asia/Manila), default 06:00 and 17:00. Existing settings
@@ -77,5 +78,70 @@ must not be treated as proof that the item is free to rent.
 Stay readiness/check-out can now report RENTAL_ITEMS_OUTSTANDING or
 RENTAL_PAYMENT_DUE. Guide staff to clear the rental, not to add the amount to
 booking payments. Equipment is never automatically returned at closing.
-Return/charge/extension APIs are not yet available: coordinate their completion
-and database verification before an operational frontend/backend rollout.
+Part 3 provides return/charge/extension APIs below. Coordinate migrations and
+live database verification before operational frontend/backend rollout.
+
+## Returns, charges and financial corrections
+
+All action requests require a UUID idempotencyKey. Keep the same key and identical
+payload for retries; changed payload/actor with a used key conflicts. Responses
+return the current rental detail, preserving original action timestamps/history.
+No action accepts client attendance/payment/void timestamps.
+
+POST `/:id/return` (rentals:return, 200) returns the full rental. Individual
+rentals require assetConditions with one equipmentAssetId/condition for every
+assigned item. Conditions are NEW/GOOD/FAIR/POOR/DAMAGED. Quantity rentals send
+no asset list and may specify damagedQuantity (0 through issued quantity).
+Optional note is saved with the assessment. Example individual return:
+
+```json
+{
+  "assetConditions": [{ "equipmentAssetId": "61532103-f237-4b09-883f-04c20d969e27", "condition": "GOOD" }],
+  "idempotencyKey": "d629857b-f83f-4a26-83c4-8da9ca947dc2"
+}
+```
+
+Partial returns are rejected; there is no quantity-to-return field. Returns can
+be recorded after closing, but must represent actual collection. Damaged items
+become unavailable; a type with no usable stock is deactivated. The response
+adds returnedByUserId and returnAssessment. Return does not clear rental debt.
+
+POST `/:id/charges` (rentals:charges, 201) sends amount, reason and request key.
+Staff assess late/damage amounts; no fee is calculated automatically. Charges
+persist independently of return and booking balances. There is no charge-void,
+automatic refund or loss/write-off endpoint.
+
+POST `/:id/payments` (rentals:payments, 201) sends amount, method, optional
+externalReference and request key. Amount must equal the full remaining rental
+balance. Staff attest receipt; partial, over- and zero-due payments reject.
+
+POST `/:id/payments/:paymentId/void` (rentals:void-payment, 200) sends reason and
+request key. This corrects an erroneous ledger entry, retains void metadata and
+restores rental debt. It does not refund funds, release equipment or remove the
+purchased time. The response adds voidedByUserId and voidReason to payments.
+New charge/payment/void actions require the linked stay to remain CHECKED_IN;
+settlement can occur after equipment hours. Clear both inventory and debt before
+calling stay checkout, which rechecks both atomically.
+
+## Prepaid timed extensions
+
+POST `/:id/extensions` (rentals:issue AND rentals:payments, 201) sends blocks,
+expectedDueAt, expectedRate, payment and request key. For example, one more block:
+
+```json
+{
+  "blocks": 1,
+  "expectedDueAt": "2026-09-13T08:03:00.000Z",
+  "expectedRate": { "price": "50.00", "pricingMode": "PER_INTERVAL", "intervalMinutes": 3 },
+  "payment": { "amount": "50.00", "method": "CASH" },
+  "idempotencyKey": "d629857b-f83f-4a26-83c4-8da9ca947dc2"
+}
+```
+
+Purchase before the current due time; the new block starts at that due time,
+not at submission time. The rental must be ISSUED and settled, the stay checked
+in, and rate/due time current. Only timed rates qualify. The whole purchase must
+fit the saved/current hours on the same date; extending closing settings later
+does not move an existing rental's saved cutoff. Daily/per-use rentals cannot
+extend. Refresh and have staff review payment after a conflict before changing
+an operation. Extensions atomically record charge/payment and the new due time.

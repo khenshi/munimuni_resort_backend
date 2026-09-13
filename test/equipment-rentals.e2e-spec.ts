@@ -7,10 +7,16 @@ import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { TokenService } from '../src/auth/services/token.service';
+import { EquipmentRentalOperationsService } from '../src/equipment-rentals/equipment-rental-operations.service';
 import { EquipmentRentalsService } from '../src/equipment-rentals/equipment-rentals.service';
 import {
   RENTAL_EXAMPLE,
   RENTAL_AVAILABILITY_EXAMPLE,
+  RETURNED_RENTAL_EXAMPLE,
+  CHARGED_RENTAL_EXAMPLE,
+  SETTLED_RENTAL_EXAMPLE,
+  VOIDED_RENTAL_EXAMPLE,
+  EXTENDED_RENTAL_EXAMPLE,
 } from '../src/equipment-rentals/equipment-rentals.examples';
 const body = {
   reservationId: RENTAL_EXAMPLE.reservationId,
@@ -28,10 +34,19 @@ describe('Paid equipment rental contracts (e2e)', () => {
     findOne: jest.fn(),
     availability: jest.fn(),
   };
+  const operations = {
+    returnRental: jest.fn(),
+    addCharge: jest.fn(),
+    recordPayment: jest.fn(),
+    voidPayment: jest.fn(),
+    extend: jest.fn(),
+  };
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(EquipmentRentalsService)
       .useValue(rentals)
+      .overrideProvider(EquipmentRentalOperationsService)
+      .useValue(operations)
       .compile();
     app = module.createNestApplication();
     configureApp(app, app.get(ConfigService));
@@ -40,6 +55,11 @@ describe('Paid equipment rental contracts (e2e)', () => {
   });
   beforeEach(() => {
     jest.resetAllMocks();
+    operations.returnRental.mockResolvedValue(RETURNED_RENTAL_EXAMPLE);
+    operations.addCharge.mockResolvedValue(CHARGED_RENTAL_EXAMPLE);
+    operations.recordPayment.mockResolvedValue(SETTLED_RENTAL_EXAMPLE);
+    operations.voidPayment.mockResolvedValue(VOIDED_RENTAL_EXAMPLE);
+    operations.extend.mockResolvedValue(EXTENDED_RENTAL_EXAMPLE);
     rentals.issue.mockResolvedValue(RENTAL_EXAMPLE);
     rentals.findOne.mockResolvedValue(RENTAL_EXAMPLE);
     rentals.availability.mockResolvedValue(RENTAL_AVAILABILITY_EXAMPLE);
@@ -138,6 +158,122 @@ describe('Paid equipment rental contracts (e2e)', () => {
       .send(body)
       .expect(409);
   });
+  it.each([
+    [
+      'return',
+      ['rentals:return'],
+      {
+        assetConditions: [
+          {
+            equipmentAssetId: RENTAL_EXAMPLE.equipmentAssetIds[0],
+            condition: 'GOOD',
+          },
+        ],
+        idempotencyKey: body.idempotencyKey,
+      },
+      200,
+      RETURNED_RENTAL_EXAMPLE,
+    ],
+    [
+      'charges',
+      ['rentals:charges'],
+      {
+        amount: '20.00',
+        reason: 'Late return',
+        idempotencyKey: body.idempotencyKey,
+      },
+      201,
+      CHARGED_RENTAL_EXAMPLE,
+    ],
+    [
+      'payments',
+      ['rentals:payments'],
+      { amount: '20.00', method: 'CASH', idempotencyKey: body.idempotencyKey },
+      201,
+      SETTLED_RENTAL_EXAMPLE,
+    ],
+    [
+      `payments/${RENTAL_EXAMPLE.payments[0].id}/void`,
+      ['rentals:void-payment'],
+      { reason: 'Incorrect cash entry', idempotencyKey: body.idempotencyKey },
+      200,
+      VOIDED_RENTAL_EXAMPLE,
+    ],
+    [
+      'extensions',
+      ['rentals:issue', 'rentals:payments'],
+      {
+        blocks: 1,
+        expectedDueAt: RENTAL_EXAMPLE.dueAt,
+        expectedRate: body.expectedRate,
+        payment: { amount: '50.00', method: 'CASH' },
+        idempotencyKey: body.idempotencyKey,
+      },
+      201,
+      EXTENDED_RENTAL_EXAMPLE,
+    ],
+  ] as const)(
+    'protects and serializes rental %s actions',
+    async (action, permissions, payload, status, response) => {
+      const route = `/api/v1/equipment-rentals/${RENTAL_EXAMPLE.id}/${action}`;
+      await request(app.getHttpServer()).post(route).send(payload).expect(401);
+      await request(app.getHttpServer())
+        .post(route)
+        .set('Authorization', `Bearer ${await token(['rentals:read'])}`)
+        .send(payload)
+        .expect(403);
+      await request(app.getHttpServer())
+        .post(route)
+        .set('Authorization', `Bearer ${await token([...permissions])}`)
+        .send(payload)
+        .expect(status)
+        .expect(response);
+    },
+  );
+  it.each([
+    [
+      'return',
+      ['rentals:return'],
+      { returnedAt: RENTAL_EXAMPLE.dueAt, idempotencyKey: body.idempotencyKey },
+    ],
+    [
+      'return',
+      ['rentals:return'],
+      { quantity: 1, idempotencyKey: body.idempotencyKey },
+    ],
+    [
+      'charges',
+      ['rentals:charges'],
+      { amount: '20.00', reason: ' ', idempotencyKey: body.idempotencyKey },
+    ],
+    [
+      'payments',
+      ['rentals:payments'],
+      { amount: '0.00', method: 'CASH', idempotencyKey: body.idempotencyKey },
+    ],
+    [
+      'extensions',
+      ['rentals:issue', 'rentals:payments'],
+      {
+        blocks: 1,
+        payment: { amount: '50.00', method: 'CASH' },
+        idempotencyKey: body.idempotencyKey,
+      },
+    ],
+  ] as const)(
+    'rejects invalid rental %s metadata',
+    async (action, permissions, payload) => {
+      await request(app.getHttpServer())
+        .post(`/api/v1/equipment-rentals/${RENTAL_EXAMPLE.id}/${action}`)
+        .set('Authorization', `Bearer ${await token([...permissions])}`)
+        .send(payload)
+        .expect(400);
+      expect(operations.returnRental).not.toHaveBeenCalled();
+      expect(operations.addCharge).not.toHaveBeenCalled();
+      expect(operations.recordPayment).not.toHaveBeenCalled();
+      expect(operations.extend).not.toHaveBeenCalled();
+    },
+  );
   it('publishes the issuance, availability and checkout blocker contracts', () => {
     const document = SwaggerModule.createDocument(
       app,

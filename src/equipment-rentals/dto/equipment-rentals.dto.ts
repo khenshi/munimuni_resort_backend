@@ -87,6 +87,19 @@ export class EquipmentRentalResponseDto extends createZodDto(
     dueAt: z.iso.datetime(),
     returnedAt: z.iso.datetime().nullable(),
     issuedByUserId: z.uuid(),
+    returnedByUserId: z.uuid().nullable(),
+    returnAssessment: z
+      .object({
+        assetConditions: z.array(
+          z.object({
+            equipmentAssetId: z.uuid(),
+            condition: z.enum(['NEW', 'GOOD', 'FAIR', 'POOR', 'DAMAGED']),
+          }),
+        ),
+        damagedQuantity: z.number().int().nonnegative(),
+        note: z.string().nullable(),
+      })
+      .nullable(),
     equipmentAssetIds: z.array(z.uuid()),
     charges: z.array(
       z.object({
@@ -106,6 +119,8 @@ export class EquipmentRentalResponseDto extends createZodDto(
         externalReference: z.string().nullable(),
         receivedAt: z.iso.datetime(),
         voidedAt: z.iso.datetime().nullable(),
+        voidedByUserId: z.uuid().nullable(),
+        voidReason: z.string().nullable(),
       }),
     ),
     paymentSummary: z.object({
@@ -114,4 +129,73 @@ export class EquipmentRentalResponseDto extends createZodDto(
       balanceDue: money,
     }),
   }),
+) {}
+
+const paymentFields = z.object({
+  amount: money.refine((value) => value !== '0.00', 'Amount must be positive'),
+  method: z.enum(['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER']),
+  externalReference: z.string().trim().min(1).max(150).nullable().optional(),
+});
+export class ReturnEquipmentRentalDto extends createZodDto(
+  z
+    .object({
+      assetConditions: z
+        .array(
+          z
+            .object({
+              equipmentAssetId: z.uuid(),
+              condition: z.enum(['NEW', 'GOOD', 'FAIR', 'POOR', 'DAMAGED']),
+            })
+            .strict(),
+        )
+        .max(10000)
+        .default([])
+        .refine(
+          (rows) =>
+            new Set(rows.map((row) => row.equipmentAssetId)).size ===
+            rows.length,
+          'Asset IDs must be unique',
+        ),
+      damagedQuantity: z.number().int().min(0).max(10000).default(0),
+      note: z.string().trim().min(1).max(500).nullable().optional(),
+      idempotencyKey: z.uuid(),
+    })
+    .strict(),
+) {}
+export class AddEquipmentRentalChargeDto extends createZodDto(
+  z
+    .object({
+      amount: money.refine(
+        (value) => value !== '0.00',
+        'Charge must be positive',
+      ),
+      reason: z.string().trim().min(1).max(500),
+      idempotencyKey: z.uuid(),
+    })
+    .strict(),
+) {}
+export class RecordEquipmentRentalPaymentDto extends createZodDto(
+  paymentFields.extend({ idempotencyKey: z.uuid() }).strict(),
+) {}
+export class VoidEquipmentRentalPaymentDto extends createZodDto(
+  z
+    .object({
+      reason: z.string().trim().min(1).max(500),
+      idempotencyKey: z.uuid(),
+    })
+    .strict(),
+) {}
+export class EquipmentRentalPaymentParamsDto extends createZodDto(
+  z.object({ id: z.uuid(), paymentId: z.uuid() }),
+) {}
+export class ExtendEquipmentRentalDto extends createZodDto(
+  z
+    .object({
+      blocks: z.number().int().min(1).max(1440),
+      expectedDueAt: z.iso.datetime(),
+      expectedRate: rentalCatalogRateSchema,
+      payment: paymentFields.strict(),
+      idempotencyKey: z.uuid(),
+    })
+    .strict(),
 ) {}

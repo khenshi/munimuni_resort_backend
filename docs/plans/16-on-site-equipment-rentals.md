@@ -218,7 +218,7 @@ payment, safe audits and retries. Stay checkout must reject outstanding rentals
 transactionally before any usable issuance API is released; the checkout guard
 cannot wait for deployment of a later return/charge refinement.
 
-## Part 2 — paid on-site issuance (ready for review)
+## Part 2 — paid on-site issuance (approved as `9dd9c61`)
 
 - POST `/equipment-rentals` requires both rentals:issue and rentals:payments.
   Staff attest payment already received; there is no gateway verification or
@@ -255,3 +255,43 @@ cannot wait for deployment of a later return/charge refinement.
 Return, extra-charge, payment-correction and prepaid-extension actions are next.
 Issuance must not be deployed as an isolated operational workflow before returns
 are available. No automatic cutoff release or automatic refund is introduced.
+
+## Part 3 — full returns and rental financial actions (ready for review)
+
+- POST `/equipment-rentals/:id/return` records an entire rental return with a
+  condition for every individual asset, or damagedQuantity for a quantity pool.
+  Partial returns are explicitly unsupported. It verifies ownership, locks
+  equipment, clears only this rental's current ownership, preserves assignments,
+  records actual return/actor/assessment and retains charges/payment history.
+- Damaged assets become DAMAGED/MAINTENANCE; damaged pool items increment
+  unavailableQuantity without changing total. If no usable physical inventory
+  remains, the type becomes INACTIVE. Retry identity/assessment prevents counting
+  damage twice. Returns remain allowed after closing; no automatic return occurs.
+- POST `/:id/charges` assesses a positive EXTRA charge with a staff reason.
+  POST `/:id/payments` takes the exact full outstanding rental balance; partial,
+  zero-due and overpayments reject. POST `/:id/payments/:paymentId/void` retains
+  reason/actor/time and restores debt without refunding cash or deleting charges
+  or purchased time. Incorrect charges/refunds/loss write-offs have no new action.
+- POST `/:id/extensions` fully prepays timed blocks from the existing due time.
+  Current expectedDueAt/rate must match; the stay/rental must remain active and
+  financially settled before purchase. Only PER_INTERVAL/PER_HOUR qualify;
+  extensions must be purchased strictly before the current due time, within the
+  same service day and saved/current opening/cutoff intersection. Settings edits
+  cannot extend an already-issued rental beyond its saved closing clock.
+- Return requires rentals:return; charges require rentals:charges; payment
+  requires rentals:payments; void requires rentals:void-payment; extension
+  requires rentals:issue plus rentals:payments. New financial actions require a
+  linked CHECKED_IN stay; identical recorded retries remain safe after departure.
+- Shared reservation locks serialize all actions with stay checkout; row/type/
+  asset locks protect current accounting. Request keys/fingerprints, server times
+  and transactional safe audits prevent duplicate writes and retain evidence.
+  Response includes returnAssessment/returnedByUserId and payment void reason/actor.
+- Migration `20260913002000_rental_operation_retries` adds nullable return/void
+  request identity and return assessment with all-or-none checks. Historical
+  absent metadata stays absent; no fabricated attendance or financial backfill.
+- Verification passes lint/format/build, Prisma validation/schema diff,
+  48 unit suites (376 tests) and 23 E2E suites (131 tests). All three rental
+  migrations remain unapplied; mocked rollback/concurrency needs live validation.
+
+Next Part 4: paginated active/history/overdue staff queues, final integration
+notes and milestone completion record after approval. No deployment occurred.

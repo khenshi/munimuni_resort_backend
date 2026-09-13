@@ -46,6 +46,8 @@ function rentalFixture() {
     dueAt: new Date(RENTAL_EXAMPLE.dueAt),
     serviceDate: new Date('2026-09-13T00:00:00Z'),
     returnedAt: null,
+    returnedByUserId: null,
+    returnAssessment: null,
     assets: RENTAL_EXAMPLE.equipmentAssetIds.map((equipmentAssetId) => ({
       equipmentAssetId,
     })),

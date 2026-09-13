@@ -15,6 +15,8 @@ export const RENTAL_EXAMPLE = {
   issuedAt: '2026-09-13T08:00:00.000Z',
   dueAt: '2026-09-13T08:03:00.000Z',
   returnedAt: null,
+  returnedByUserId: null,
+  returnAssessment: null,
   issuedByUserId: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
   equipmentAssetIds: ['61532103-f237-4b09-883f-04c20d969e27'],
   charges: [
@@ -49,6 +51,8 @@ export const RENTAL_EXAMPLE = {
       externalReference: null,
       receivedAt: '2026-09-13T08:00:00.000Z',
       voidedAt: null,
+      voidedByUserId: null,
+      voidReason: null,
     },
   ],
   paymentSummary: {
@@ -68,4 +72,107 @@ export const RENTAL_AVAILABILITY_EXAMPLE = {
   trackingMode: 'INDIVIDUAL',
   availableQuantity: 2,
   rate: { pricingMode: 'PER_INTERVAL', price: '50.00', intervalMinutes: 3 },
+};
+export const RETURNED_RENTAL_EXAMPLE = {
+  ...RENTAL_EXAMPLE,
+  status: 'RETURNED',
+  returnedQuantity: 1,
+  returnedAt: '2026-09-13T08:03:00.000Z',
+  returnedByUserId: RENTAL_EXAMPLE.issuedByUserId,
+  returnAssessment: {
+    assetConditions: [
+      {
+        equipmentAssetId: RENTAL_EXAMPLE.equipmentAssetIds[0],
+        condition: 'GOOD',
+      },
+    ],
+    damagedQuantity: 0,
+    note: null,
+  },
+};
+export const CHARGED_RENTAL_EXAMPLE = {
+  ...RETURNED_RENTAL_EXAMPLE,
+  returnedAt: '2026-09-13T08:05:00.000Z',
+  charges: [
+    ...RENTAL_EXAMPLE.charges,
+    {
+      id: 'e6734efe-802d-4c48-85cc-b8ee524c23c4',
+      kind: 'EXTRA',
+      amount: '20.00',
+      reason: 'Late return',
+      rateSnapshot: null,
+    },
+  ],
+  paymentSummary: {
+    chargedAmount: '70.00',
+    paidAmount: '50.00',
+    balanceDue: '20.00',
+  },
+};
+export const SETTLED_RENTAL_EXAMPLE = {
+  ...CHARGED_RENTAL_EXAMPLE,
+  payments: [
+    ...RENTAL_EXAMPLE.payments,
+    {
+      id: '6e5a64b5-7e6e-48bc-b13c-4b29a0245d52',
+      reference: 'RPay-ABCDEF123456789012345678',
+      amount: '20.00',
+      method: 'CASH',
+      externalReference: null,
+      receivedAt: '2026-09-13T08:06:00.000Z',
+      voidedAt: null,
+      voidedByUserId: null,
+      voidReason: null,
+    },
+  ],
+  paymentSummary: {
+    chargedAmount: '70.00',
+    paidAmount: '70.00',
+    balanceDue: '0.00',
+  },
+};
+export const VOIDED_RENTAL_EXAMPLE = {
+  ...RENTAL_EXAMPLE,
+  payments: RENTAL_EXAMPLE.payments.map((payment) => ({
+    ...payment,
+    voidedAt: '2026-09-13T08:01:00.000Z',
+    voidedByUserId: RENTAL_EXAMPLE.issuedByUserId,
+    voidReason: 'Incorrect cash entry',
+  })),
+  paymentSummary: {
+    chargedAmount: '50.00',
+    paidAmount: '0.00',
+    balanceDue: '50.00',
+  },
+};
+export const EXTENDED_RENTAL_EXAMPLE = {
+  ...RENTAL_EXAMPLE,
+  dueAt: '2026-09-13T08:06:00.000Z',
+  charges: [
+    ...RENTAL_EXAMPLE.charges,
+    {
+      ...RENTAL_EXAMPLE.charges[0],
+      id: 'e6734efe-802d-4c48-85cc-b8ee524c23c4',
+      kind: 'EXTENSION',
+      rateSnapshot: {
+        ...RENTAL_EXAMPLE.charges[0].rateSnapshot,
+        startsAt: RENTAL_EXAMPLE.dueAt,
+        dueAt: '2026-09-13T08:06:00.000Z',
+      },
+    },
+  ],
+  payments: [
+    ...RENTAL_EXAMPLE.payments,
+    {
+      ...RENTAL_EXAMPLE.payments[0],
+      id: '6e5a64b5-7e6e-48bc-b13c-4b29a0245d52',
+      reference: 'RPay-ABCDEF123456789012345678',
+      receivedAt: '2026-09-13T08:01:00.000Z',
+    },
+  ],
+  paymentSummary: {
+    chargedAmount: '100.00',
+    paidAmount: '100.00',
+    balanceDue: '0.00',
+  },
 };

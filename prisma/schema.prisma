@@ -777,34 +777,37 @@ model EquipmentAsset {
 
 // One equipment type per rental; records are created only by paid issuance.
 model EquipmentRental {
-  id                     String                           @id @default(uuid()) @db.Uuid
-  reference              String                           @unique @db.VarChar(32)
-  reservationId          String                           @map("reservation_id") @db.Uuid
-  reservation            Reservation                      @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  equipmentTypeId        String                           @map("equipment_type_id") @db.Uuid
-  equipmentType          EquipmentType                    @relation(fields: [equipmentTypeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  equipmentTypeName      String                           @map("equipment_type_name") @db.VarChar(150)
-  trackingMode           EquipmentTrackingMode            @map("tracking_mode")
-  quantity               Int
-  returnedQuantity       Int                              @default(0) @map("returned_quantity")
-  status                 EquipmentRentalStatus            @default(ISSUED)
-  serviceDate            DateTime                         @map("service_date") @db.Date
-  openingTime            String                           @map("opening_time") @db.VarChar(5)
-  cutoffTime             String                           @map("cutoff_time") @db.VarChar(5)
-  issuedAt               DateTime                         @map("issued_at") @db.Timestamptz(3)
-  dueAt                  DateTime                         @map("due_at") @db.Timestamptz(3)
-  returnedAt             DateTime?                        @map("returned_at") @db.Timestamptz(3)
-  issuedByUserId         String                           @map("issued_by_user_id") @db.Uuid
-  issuedBy               User                             @relation("RentalIssuer", fields: [issuedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  returnedByUserId       String?                          @map("returned_by_user_id") @db.Uuid
-  returnedBy             User?                            @relation("RentalReturner", fields: [returnedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  idempotencyKey         String                           @unique @map("idempotency_key") @db.Uuid
-  idempotencyFingerprint String                           @map("idempotency_fingerprint") @db.VarChar(64)
-  assets                 EquipmentRentalAssetAssignment[]
-  charges                EquipmentRentalCharge[]
-  payments               EquipmentRentalPayment[]
-  createdAt              DateTime                         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt              DateTime                         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                           String                           @id @default(uuid()) @db.Uuid
+  reference                    String                           @unique @db.VarChar(32)
+  reservationId                String                           @map("reservation_id") @db.Uuid
+  reservation                  Reservation                      @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  equipmentTypeId              String                           @map("equipment_type_id") @db.Uuid
+  equipmentType                EquipmentType                    @relation(fields: [equipmentTypeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  equipmentTypeName            String                           @map("equipment_type_name") @db.VarChar(150)
+  trackingMode                 EquipmentTrackingMode            @map("tracking_mode")
+  quantity                     Int
+  returnedQuantity             Int                              @default(0) @map("returned_quantity")
+  status                       EquipmentRentalStatus            @default(ISSUED)
+  serviceDate                  DateTime                         @map("service_date") @db.Date
+  openingTime                  String                           @map("opening_time") @db.VarChar(5)
+  cutoffTime                   String                           @map("cutoff_time") @db.VarChar(5)
+  issuedAt                     DateTime                         @map("issued_at") @db.Timestamptz(3)
+  dueAt                        DateTime                         @map("due_at") @db.Timestamptz(3)
+  returnedAt                   DateTime?                        @map("returned_at") @db.Timestamptz(3)
+  issuedByUserId               String                           @map("issued_by_user_id") @db.Uuid
+  issuedBy                     User                             @relation("RentalIssuer", fields: [issuedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  returnedByUserId             String?                          @map("returned_by_user_id") @db.Uuid
+  returnedBy                   User?                            @relation("RentalReturner", fields: [returnedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  returnIdempotencyKey         String?                          @unique @map("return_idempotency_key") @db.Uuid
+  returnIdempotencyFingerprint String?                          @map("return_idempotency_fingerprint") @db.VarChar(64)
+  returnAssessment             Json?                            @map("return_assessment")
+  idempotencyKey               String                           @unique @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint       String                           @map("idempotency_fingerprint") @db.VarChar(64)
+  assets                       EquipmentRentalAssetAssignment[]
+  charges                      EquipmentRentalCharge[]
+  payments                     EquipmentRentalPayment[]
+  createdAt                    DateTime                         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                    DateTime                         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([id, equipmentTypeId])
   @@index([reservationId, status])
@@ -859,23 +862,25 @@ model EquipmentRentalCharge {
 
 // Rental money never contributes to the reservation Payment balance.
 model EquipmentRentalPayment {
-  id                     String          @id @default(uuid()) @db.Uuid
-  reference              String          @unique @db.VarChar(32)
-  rentalId               String          @map("rental_id") @db.Uuid
-  rental                 EquipmentRental @relation(fields: [rentalId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  amount                 Decimal         @db.Decimal(12, 2)
-  method                 PaymentMethod
-  externalReference      String?         @map("external_reference") @db.VarChar(150)
-  receivedAt             DateTime        @map("received_at") @db.Timestamptz(3)
-  recordedByUserId       String          @map("recorded_by_user_id") @db.Uuid
-  recordedBy             User            @relation("RentalPaymentRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  voidedAt               DateTime?       @map("voided_at") @db.Timestamptz(3)
-  voidedByUserId         String?         @map("voided_by_user_id") @db.Uuid
-  voidedBy               User?           @relation("RentalPaymentVoider", fields: [voidedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  voidReason             String?         @map("void_reason") @db.VarChar(500)
-  idempotencyKey         String          @unique @map("idempotency_key") @db.Uuid
-  idempotencyFingerprint String          @map("idempotency_fingerprint") @db.VarChar(64)
-  createdAt              DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  id                         String          @id @default(uuid()) @db.Uuid
+  reference                  String          @unique @db.VarChar(32)
+  rentalId                   String          @map("rental_id") @db.Uuid
+  rental                     EquipmentRental @relation(fields: [rentalId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  amount                     Decimal         @db.Decimal(12, 2)
+  method                     PaymentMethod
+  externalReference          String?         @map("external_reference") @db.VarChar(150)
+  receivedAt                 DateTime        @map("received_at") @db.Timestamptz(3)
+  recordedByUserId           String          @map("recorded_by_user_id") @db.Uuid
+  recordedBy                 User            @relation("RentalPaymentRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  voidedAt                   DateTime?       @map("voided_at") @db.Timestamptz(3)
+  voidedByUserId             String?         @map("voided_by_user_id") @db.Uuid
+  voidedBy                   User?           @relation("RentalPaymentVoider", fields: [voidedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  voidReason                 String?         @map("void_reason") @db.VarChar(500)
+  voidIdempotencyKey         String?         @unique @map("void_idempotency_key") @db.Uuid
+  voidIdempotencyFingerprint String?         @map("void_idempotency_fingerprint") @db.VarChar(64)
+  idempotencyKey             String          @unique @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint     String          @map("idempotency_fingerprint") @db.VarChar(64)
+  createdAt                  DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([rentalId, receivedAt])
   @@map("equipment_rental_payments")

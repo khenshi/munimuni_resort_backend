@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   HttpStatus,
+  HttpCode,
   Param,
   Post,
   Req,
@@ -22,16 +23,28 @@ import {
   ApiValidationError,
 } from '../common/http/swagger-error.decorators';
 import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
+import { EquipmentRentalOperationsService } from './equipment-rental-operations.service';
 import { EquipmentRentalsService } from './equipment-rentals.service';
 import {
   EquipmentRentalAvailabilityDto,
   EquipmentRentalIdDto,
   EquipmentRentalResponseDto,
   IssueEquipmentRentalDto,
+  AddEquipmentRentalChargeDto,
+  ExtendEquipmentRentalDto,
+  RecordEquipmentRentalPaymentDto,
+  ReturnEquipmentRentalDto,
+  VoidEquipmentRentalPaymentDto,
+  EquipmentRentalPaymentParamsDto,
 } from './dto/equipment-rentals.dto';
 import {
   RENTAL_EXAMPLE,
   RENTAL_AVAILABILITY_EXAMPLE,
+  RETURNED_RENTAL_EXAMPLE,
+  CHARGED_RENTAL_EXAMPLE,
+  SETTLED_RENTAL_EXAMPLE,
+  VOIDED_RENTAL_EXAMPLE,
+  EXTENDED_RENTAL_EXAMPLE,
 } from './equipment-rentals.examples';
 @ApiTags('Equipment Rentals')
 @ApiBearerAuth()
@@ -40,7 +53,10 @@ import {
 @ApiNotFoundError('Equipment rental, type or reservation not found')
 @Controller('equipment-rentals')
 export class EquipmentRentalsController {
-  constructor(private readonly rentals: EquipmentRentalsService) {}
+  constructor(
+    private readonly rentals: EquipmentRentalsService,
+    private readonly operations: EquipmentRentalOperationsService,
+  ) {}
   @Get('availability/:id')
   @RequirePermissions('rentals:read')
   @ApiOperation({
@@ -109,5 +125,141 @@ export class EquipmentRentalsController {
           ? req.headers['user-agent']
           : undefined,
     });
+  }
+  @Post(':id/return')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('rentals:return')
+  @ApiOperation({
+    summary: 'Record a full physical rental return',
+    description:
+      'All assigned individual assets require condition assessments; quantity rentals can record damagedQuantity. Partial returns are rejected. Returns are allowed after closing, release only owned inventory and retain unpaid charges. Retry the same key/details.',
+  })
+  @ApiConflictError('Rental return ownership or request conflict')
+  @ApiSuccessExample(EquipmentRentalResponseDto, RETURNED_RENTAL_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: EquipmentRentalResponseDto })
+  returnRental(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: EquipmentRentalIdDto,
+    @Body() dto: ReturnEquipmentRentalDto,
+    @Req() req: Request,
+  ) {
+    return this.operations.returnRental(
+      actor,
+      params.id,
+      dto,
+      this.context(req),
+    );
+  }
+
+  @Post(':id/charges')
+  @RequirePermissions('rentals:charges')
+  @ApiOperation({
+    summary: 'Assess an extra rental charge with a staff reason',
+    description:
+      'Requires a checked-in linked stay. Charges are separate from booking payments and must settle before stay checkout. No automatic late/damage charge is calculated.',
+  })
+  @ApiConflictError('Rental charge or stay conflict')
+  @ApiSuccessExample(
+    EquipmentRentalResponseDto,
+    CHARGED_RENTAL_EXAMPLE,
+    HttpStatus.CREATED,
+  )
+  @ZodResponse({ status: HttpStatus.CREATED, type: EquipmentRentalResponseDto })
+  addCharge(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: EquipmentRentalIdDto,
+    @Body() dto: AddEquipmentRentalChargeDto,
+    @Req() req: Request,
+  ) {
+    return this.operations.addCharge(actor, params.id, dto, this.context(req));
+  }
+
+  @Post(':id/payments')
+  @RequirePermissions('rentals:payments')
+  @ApiOperation({
+    summary: 'Record payment for the full outstanding rental balance',
+    description:
+      'Staff attest received payment. Partial payments and overpayments reject; after-closing settlement is allowed for a checked-in linked stay.',
+  })
+  @ApiConflictError('Rental payment or stay conflict')
+  @ApiSuccessExample(
+    EquipmentRentalResponseDto,
+    SETTLED_RENTAL_EXAMPLE,
+    HttpStatus.CREATED,
+  )
+  @ZodResponse({ status: HttpStatus.CREATED, type: EquipmentRentalResponseDto })
+  recordPayment(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: EquipmentRentalIdDto,
+    @Body() dto: RecordEquipmentRentalPaymentDto,
+    @Req() req: Request,
+  ) {
+    return this.operations.recordPayment(
+      actor,
+      params.id,
+      dto,
+      this.context(req),
+    );
+  }
+
+  @Post(':id/payments/:paymentId/void')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('rentals:void-payment')
+  @ApiOperation({
+    summary: 'Void an incorrect rental payment with a reason',
+    description:
+      'Retains payment history and restores debt; does not refund funds or remove purchased time. Requires a checked-in linked stay. Retries preserve original void metadata.',
+  })
+  @ApiConflictError('Rental payment correction or stay conflict')
+  @ApiSuccessExample(EquipmentRentalResponseDto, VOIDED_RENTAL_EXAMPLE)
+  @ZodResponse({ status: HttpStatus.OK, type: EquipmentRentalResponseDto })
+  voidPayment(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: EquipmentRentalPaymentParamsDto,
+    @Body() dto: VoidEquipmentRentalPaymentDto,
+    @Req() req: Request,
+  ) {
+    return this.operations.voidPayment(
+      actor,
+      params.id,
+      params.paymentId,
+      dto,
+      this.context(req),
+    );
+  }
+
+  @Post(':id/extensions')
+  @RequirePermissions('rentals:issue', 'rentals:payments')
+  @ApiOperation({
+    summary: 'Fully prepay a timed rental extension',
+    description:
+      'Requires an active, settled timed rental before its current due time. Current catalog rate and expectedDueAt must match. Whole blocks extend from current due time, respecting saved/current same-day hours; daily/per-use rentals cannot extend.',
+  })
+  @ApiConflictError(
+    'Rental extension time, rate, payment or ownership conflict',
+  )
+  @ApiSuccessExample(
+    EquipmentRentalResponseDto,
+    EXTENDED_RENTAL_EXAMPLE,
+    HttpStatus.CREATED,
+  )
+  @ZodResponse({ status: HttpStatus.CREATED, type: EquipmentRentalResponseDto })
+  extend(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: EquipmentRentalIdDto,
+    @Body() dto: ExtendEquipmentRentalDto,
+    @Req() req: Request,
+  ) {
+    return this.operations.extend(actor, params.id, dto, this.context(req));
+  }
+
+  private context(req: Request) {
+    return {
+      ipAddress: req.ip,
+      userAgent:
+        typeof req.headers['user-agent'] === 'string'
+          ? req.headers['user-agent']
+          : undefined,
+    };
   }
 }

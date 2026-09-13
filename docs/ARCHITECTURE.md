@@ -76,8 +76,10 @@ CORS, and structured logging form the HTTP boundary.
   references historical assignments through composite keys. Rental issuance,
   quantity/inventory mutation guards and stay blockers are now implemented:
   staff-attested full payment and issuance commit together under reservation/type/
-  asset locks, and rental-only balances feed departure readiness. Returns and
-  charge/correction/extension actions remain unimplemented.
+  asset locks, and rental-only balances feed departure readiness. Full returns
+  release only owned inventory and retain debt; staff charge/payment/void actions
+  and prepaid timed extensions share reservation locks. Return assessments and
+  retry metadata retain evidence; queue endpoints remain planned.
 - Money is persisted as PostgreSQL decimal and serialized as decimal strings.
   Day-tour capacity is shared; overnight capacity and accommodation overlap are
   evaluated separately. Public quotes require full payment but remain estimates; combined submission

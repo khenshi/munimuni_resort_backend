@@ -5,13 +5,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SettingsService } from '../settings/settings.service';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import {
+  ReturnEquipmentRentalDto,
   IssueEquipmentRentalDto,
   EquipmentRentalResponseDto,
   EquipmentRentalAvailabilityDto,
@@ -351,6 +352,14 @@ export class EquipmentRentalsService {
       dueAt: row.dueAt.toISOString(),
       returnedAt: row.returnedAt?.toISOString() ?? null,
       issuedByUserId: row.issuedByUserId,
+      returnedByUserId: row.returnedByUserId,
+      returnAssessment:
+        row.returnAssessment === null
+          ? null
+          : ReturnEquipmentRentalDto.schema
+              .omit({ idempotencyKey: true })
+              .extend({ note: z.string().nullable() })
+              .parse(row.returnAssessment),
       equipmentAssetIds: row.assets.map((asset) => asset.equipmentAssetId),
       charges: row.charges.map((charge) => ({
         id: charge.id,
@@ -370,6 +379,8 @@ export class EquipmentRentalsService {
         externalReference: payment.externalReference,
         receivedAt: payment.receivedAt.toISOString(),
         voidedAt: payment.voidedAt?.toISOString() ?? null,
+        voidedByUserId: payment.voidedByUserId,
+        voidReason: payment.voidReason,
       })),
       paymentSummary: rentalPaymentSummary(row),
     };
