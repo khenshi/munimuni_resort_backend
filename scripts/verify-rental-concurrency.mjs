@@ -27,6 +27,28 @@ const {
   ReturnEquipmentRentalDto,
   ExtendEquipmentRentalDto,
 } = require('../dist/equipment-rentals/dto/equipment-rentals.dto.js');
+const { EquipmentService } = require('../dist/equipment/equipment.service.js');
+const {
+  ReservationStaysService,
+} = require('../dist/reservations/reservation-stays.service.js');
+const {
+  ReservationManagementService,
+} = require('../dist/reservations/reservation-management.service.js');
+const {
+  ReservationExpirationService,
+} = require('../dist/reservations/reservation-expiration.service.js');
+const {
+  ReservationConfirmationService,
+} = require('../dist/reservations/reservation-confirmation.service.js');
+const {
+  UpdateEquipmentStockDto,
+  UpdateEquipmentAssetDto,
+} = require('../dist/equipment/dto/equipment.dto.js');
+const {
+  AddEquipmentRentalChargeDto,
+  RecordEquipmentRentalPaymentDto,
+  VoidEquipmentRentalPaymentDto,
+} = require('../dist/equipment-rentals/dto/equipment-rentals.dto.js');
 neonConfig.webSocketConstructor = WebSocket;
 const schema = `rental_verify_${randomUUID().replaceAll('-', '')}`;
 assert(/^rental_verify_[a-f0-9]{32}$/.test(schema));
@@ -103,6 +125,14 @@ try {
     settings,
     rentals,
   );
+  const inventory = new EquipmentService(db, audit);
+  const management = new ReservationManagementService(
+    db,
+    audit,
+    new ReservationExpirationService(db, audit),
+    new ReservationConfirmationService(audit),
+  );
+  const stays = new ReservationStaysService(db, audit, management);
   await db.resortSetting.findUniqueOrThrow({ where: { id: 1 } });
   const role = await db.role.create({
     data: { key: 'VERIFY', name: 'Verification' },
@@ -320,6 +350,319 @@ try {
   );
   results.push(
     'Concurrent recorded return retries preserve attendance and one audit',
+  );
+  function oneWinner(attempts) {
+    assert.equal(attempts.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.equal(
+      attempts.find((r) => r.status === 'rejected').reason.getStatus(),
+      409,
+    );
+  }
+  async function checkoutReady() {
+    const row = await stay();
+    await db.reservationOccupant.create({
+      data: {
+        reservationId: row.id,
+        firstName: 'Synthetic',
+        lastName: 'Guest',
+        category: 'ADULT',
+        position: 1,
+      },
+    });
+    await db.payment.create({
+      data: {
+        reservationId: row.id,
+        reference: 'VERIFY-' + randomUUID().slice(0, 20),
+        amount: '100.00',
+        method: 'CASH',
+        receivedAt: fixed,
+        recordedByUserId: actor.sub,
+      },
+    });
+    assert.equal((await stays.readiness(row.id)).checkOut.blockers.length, 0);
+    return row;
+  }
+  const stockType = await equipment('QUANTITY'),
+    stockStay = await stay();
+  await db.equipmentType.update({
+    where: { id: stockType.id },
+    data: { totalQuantity: 2 },
+  });
+  const stockRequest = IssueEquipmentRentalDto.schema.parse({
+    ...input(stockStay.id, stockType.id),
+    quantity: 2,
+    payment: { amount: '100.00', method: 'CASH' },
+  });
+  oneWinner(
+    await Promise.allSettled([
+      rentals.issue(actor, stockRequest, {}),
+      inventory.updateStock(
+        actor,
+        stockType.id,
+        UpdateEquipmentStockDto.schema.parse({
+          totalQuantity: 2,
+          unavailableQuantity: 1,
+        }),
+        {},
+      ),
+    ]),
+  );
+  const stock = await db.equipmentType.findUniqueOrThrow({
+    where: { id: stockType.id },
+  });
+  const owned = await db.equipmentRental.findMany({
+    where: { equipmentTypeId: stockType.id, status: 'ISSUED' },
+  });
+  assert(
+    stock.totalQuantity - stock.unavailableQuantity >=
+      owned.reduce((sum, r) => sum + r.quantity - r.returnedQuantity, 0),
+  );
+  results.push(
+    'Quantity stock edit versus issuance preserves enough usable stock for every issued item',
+  );
+
+  const assetType = await equipment('INDIVIDUAL'),
+    assetStay = await stay();
+  await db.equipmentAsset.create({
+    data: { equipmentTypeId: assetType.id, code: 'VERIFY-' + randomUUID() },
+  });
+  const asset = await db.equipmentAsset.findFirstOrThrow({
+    where: { equipmentTypeId: assetType.id },
+  });
+  oneWinner(
+    await Promise.allSettled([
+      rentals.issue(
+        actor,
+        IssueEquipmentRentalDto.schema.parse({
+          ...input(assetStay.id, assetType.id),
+          equipmentAssetIds: [asset.id],
+        }),
+        {},
+      ),
+      inventory.updateAsset(
+        actor,
+        asset.id,
+        UpdateEquipmentAssetDto.schema.parse({ status: 'MAINTENANCE' }),
+        {},
+      ),
+    ]),
+  );
+  const assetAfter = await db.equipmentAsset.findUniqueOrThrow({
+    where: { id: asset.id },
+  });
+  const occupancy = await db.equipmentRentalAssetOccupancy.findUnique({
+    where: { equipmentAssetId: asset.id },
+  });
+  assert.equal(assetAfter.status, occupancy ? 'AVAILABLE' : 'MAINTENANCE');
+  results.push(
+    'Individual asset edit versus issuance cannot put rented equipment into maintenance',
+  );
+
+  const departing = await checkoutReady(),
+    departingType = await equipment('QUANTITY');
+  oneWinner(
+    await Promise.allSettled([
+      rentals.issue(actor, input(departing.id, departingType.id), {}),
+      stays.checkOut(actor, departing.id, {}),
+    ]),
+  );
+  const departingAfter = await db.reservation.findUniqueOrThrow({
+    where: { id: departing.id },
+  });
+  const departingRentals = await db.equipmentRental.count({
+    where: { reservationId: departing.id, status: 'ISSUED' },
+  });
+  assert.equal(
+    departingAfter.status,
+    departingRentals ? 'CHECKED_IN' : 'CHECKED_OUT',
+  );
+  results.push(
+    'New paid rental versus checkout cannot leave equipment owned by a checked-out stay',
+  );
+
+  const collecting = await checkoutReady(),
+    collectingType = await equipment('QUANTITY');
+  const collectingRental = await rentals.issue(
+    actor,
+    input(collecting.id, collectingType.id),
+    {},
+  );
+  assert(
+    (await stays.readiness(collecting.id)).checkOut.blockers.includes(
+      'RENTAL_ITEMS_OUTSTANDING',
+    ),
+  );
+  const collected = await Promise.allSettled([
+    operations.returnRental(
+      actor,
+      collectingRental.id,
+      ReturnEquipmentRentalDto.schema.parse({ idempotencyKey: randomUUID() }),
+      {},
+    ),
+    stays.checkOut(actor, collecting.id, {}),
+  ]);
+  assert.equal(collected[0].status, 'fulfilled');
+  if (collected[1].status === 'rejected')
+    assert.equal(collected[1].reason.getStatus(), 409);
+  assert.equal((await rentals.findOne(collectingRental.id)).status, 'RETURNED');
+  await stays.checkOut(actor, collecting.id, {});
+  assert.equal(
+    (await db.reservation.findUniqueOrThrow({ where: { id: collecting.id } }))
+      .status,
+    'CHECKED_OUT',
+  );
+  assert.equal(
+    await db.auditLog.count({
+      where: { targetId: collecting.id, action: 'reservation.checked_out' },
+    }),
+    1,
+  );
+  results.push(
+    'Full return versus checkout clears ownership before departure and preserves one checkout audit',
+  );
+
+  const charging = await checkoutReady(),
+    chargingType = await equipment('QUANTITY');
+  const chargingRental = await rentals.issue(
+    actor,
+    input(charging.id, chargingType.id),
+    {},
+  );
+  await operations.returnRental(
+    actor,
+    chargingRental.id,
+    ReturnEquipmentRentalDto.schema.parse({ idempotencyKey: randomUUID() }),
+    {},
+  );
+  const assessed = await Promise.allSettled([
+    operations.addCharge(
+      actor,
+      chargingRental.id,
+      AddEquipmentRentalChargeDto.schema.parse({
+        amount: '20.00',
+        reason: 'Synthetic damage charge',
+        idempotencyKey: randomUUID(),
+      }),
+      {},
+    ),
+    stays.checkOut(actor, charging.id, {}),
+  ]);
+  oneWinner(assessed);
+  const chargingAfter = await db.reservation.findUniqueOrThrow({
+    where: { id: charging.id },
+  });
+  const chargedAfter = await rentals.findOne(chargingRental.id);
+  assert.equal(
+    chargingAfter.status,
+    chargedAfter.paymentSummary.balanceDue === '0.00'
+      ? 'CHECKED_OUT'
+      : 'CHECKED_IN',
+  );
+  results.push(
+    'Extra charge versus checkout cannot create unpaid debt after departure',
+  );
+
+  const settling = await checkoutReady(),
+    settlingType = await equipment('QUANTITY');
+  const settlingRental = await rentals.issue(
+    actor,
+    input(settling.id, settlingType.id),
+    {},
+  );
+  await operations.returnRental(
+    actor,
+    settlingRental.id,
+    ReturnEquipmentRentalDto.schema.parse({ idempotencyKey: randomUUID() }),
+    {},
+  );
+  await operations.addCharge(
+    actor,
+    settlingRental.id,
+    AddEquipmentRentalChargeDto.schema.parse({
+      amount: '20.00',
+      reason: 'Synthetic charge',
+      idempotencyKey: randomUUID(),
+    }),
+    {},
+  );
+  assert(
+    (await stays.readiness(settling.id)).checkOut.blockers.includes(
+      'RENTAL_PAYMENT_DUE',
+    ),
+  );
+  const settled = await Promise.allSettled([
+    operations.recordPayment(
+      actor,
+      settlingRental.id,
+      RecordEquipmentRentalPaymentDto.schema.parse({
+        amount: '20.00',
+        method: 'CASH',
+        idempotencyKey: randomUUID(),
+      }),
+      {},
+    ),
+    stays.checkOut(actor, settling.id, {}),
+  ]);
+  assert.equal(settled[0].status, 'fulfilled');
+  if (settled[1].status === 'rejected')
+    assert.equal(settled[1].reason.getStatus(), 409);
+  assert.equal(
+    (await rentals.findOne(settlingRental.id)).paymentSummary.balanceDue,
+    '0.00',
+  );
+  await stays.checkOut(actor, settling.id, {});
+  assert.equal(
+    await db.payment.count({ where: { reservationId: settling.id } }),
+    1,
+    'Rental settlement must not add booking payments',
+  );
+  results.push(
+    'Rental settlement versus checkout requires clearance first and does not alter booking payments',
+  );
+
+  const correcting = await checkoutReady(),
+    correctingType = await equipment('QUANTITY');
+  const correctingRental = await rentals.issue(
+    actor,
+    input(correcting.id, correctingType.id),
+    {},
+  );
+  await operations.returnRental(
+    actor,
+    correctingRental.id,
+    ReturnEquipmentRentalDto.schema.parse({ idempotencyKey: randomUUID() }),
+    {},
+  );
+  // Database-generated payment createdAt uses the real clock; advance only this
+  // isolated process so the test void timestamp respects that historical clock.
+  fixed.setTime(Math.max(fixed.getTime(), new RealDate().getTime() + 1000));
+  oneWinner(
+    await Promise.allSettled([
+      operations.voidPayment(
+        actor,
+        correctingRental.id,
+        correctingRental.payments[0].id,
+        VoidEquipmentRentalPaymentDto.schema.parse({
+          reason: 'Synthetic payment correction',
+          idempotencyKey: randomUUID(),
+        }),
+        {},
+      ),
+      stays.checkOut(actor, correcting.id, {}),
+    ]),
+  );
+  const correctionAfter = await rentals.findOne(correctingRental.id);
+  const correctionStay = await db.reservation.findUniqueOrThrow({
+    where: { id: correcting.id },
+  });
+  assert.equal(
+    correctionStay.status,
+    correctionAfter.paymentSummary.balanceDue === '0.00'
+      ? 'CHECKED_OUT'
+      : 'CHECKED_IN',
+  );
+  results.push(
+    'Payment void versus checkout cannot restore rental debt after departure',
   );
   console.log(JSON.stringify({ passed: results }, null, 2));
 } catch (error) {

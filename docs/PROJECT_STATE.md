@@ -114,9 +114,9 @@ Verification passes: lint, build, formatting, 43 unit suites (301 tests), and
    12 validated rental constraints, six permissions, rental retry-key uniqueness,
    invalid quantity/cutoff/return metadata, positive charges/payments, one initial
    charge, void metadata and cross-session advisory lock exclusion/release.
-   Temporary rental/charge/payment rows were rolled back. Service race tests
-   remain mocked; no deployment or demo seed was run.
-2. Review live service verification Part 1 (uncommitted). Prior migration/probe
+   Temporary rental/charge/payment rows were rolled back. Live rental service
+   verification follows below; no deployment or demo seed was run.
+2. Live service verification Part 1 is approved as `6ee2033`. Prior migration/probe
    notes are approved as `8f0604d`. The new opt-in verifier rebuilds committed
    migrations in a uniquely named synthetic schema, isolates raw/ORM SQL and
    foreign keys, exercises real services, and removes only its own schema.
@@ -126,5 +126,10 @@ Verification passes: lint, build, formatting, 43 unit suites (301 tests), and
    assignment creation; Prisma derives it from the parent composite relation.
    Lint/build, 380 unit tests and 22 rental route E2E tests pass. No existing
    development records were changed and no deployment/demo seed ran.
-   Next after review/commit: live inventory-edit and checkout races, then frontend
-   cutover coordination. Production rollout remains separately authorized work.
+   Part 2 expands the same script with real inventory-edit and checkout races.
+   All 12 live scenarios pass, including the seven added inventory/checkout
+   races. Build, lint and script formatting pass. The synthetic schema was
+   removed; existing development records remain untouched. Part 2 is approved.
+   Rental verification is complete within the agreed scope; next coordinate
+   frontend cutover.
+   Production rollout remains separately authorized work.

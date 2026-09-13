@@ -99,7 +99,7 @@ deployment ran. These probes do not verify full concurrent service operations;
 competing issuance, return/extension, inventory edits and checkout races remain
 required before rollout. Production rollout is not authorized by development work.
 
-## Live service verification Part 1 — ready for review
+## Live service verification Part 1 — approved: 6ee2033
 
 The opt-in `npm run verify:rental-concurrency` builds current code, then replays
 committed migrations in a uniquely named synthetic schema on the development
@@ -118,5 +118,26 @@ assignment creation supplied equipmentTypeId, which Prisma already derives from
 the parent's composite relation. Removing the redundant field fixes issuance.
 
 Lint/build, 380 unit tests and 22 rental route E2E tests pass. This increment is
-uncommitted for owner review. Live inventory-edit and stay-checkout races remain
-for the next increment; these tests do not establish all possible race orderings.
+approved and committed. Live inventory-edit and stay-checkout races follow
+in Part 2; these tests do not establish all possible race orderings.
+
+## Live service verification Part 2 — approved
+
+The same verifier now invokes the real EquipmentService, ReservationStaysService
+and supporting reservation management/expiration/confirmation services. Synthetic
+checkout fixtures include complete occupants and settled booking payments.
+
+Additional races cover quantity stock edits and individual asset maintenance
+versus issuance; new issuance versus checkout; full return versus checkout;
+extra charges versus checkout; rental settlement versus checkout; and payment
+voids versus checkout. Assertions ensure issued stock remains usable, checked-out
+stays cannot own equipment or gain rental debt, rental settlement does not change
+booking payments, and retried checkout produces one audit. These runs accept either
+valid serialized winner and do not claim exhaustive scheduling coverage.
+
+No new module, migration, route or production feature is added in this increment.
+All 12 live scenarios passed (five Part 1, seven Part 2), together with build,
+lint and script formatting. The synthetic schema was removed. Existing
+development records were untouched; no deployment or demo seed ran. This final
+rental verifier increment is approved. No additional
+implementation defect was found by the Part 2 run.
