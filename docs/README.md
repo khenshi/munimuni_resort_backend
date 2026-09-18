@@ -26,6 +26,8 @@ only after their scope has been agreed upon.
 
 ## Other maintained documentation
 
+- [Frontend integration guide](./frontend-integration-guide.md) — consolidated
+	customer and staff API workflows, contracts, and release requirements
 - [Test accounts](./test-accounts.md) — development databases only
 
 ## Historical plans
