@@ -12,7 +12,7 @@ frontends must adopt these changes together with the backend release.
    `paymentWindowHours`; remove deposit choices and payment countdowns.
 2. Collect checkout/contact details and exactly one private proof image.
    Submit them together to `POST /api/v1/public/booking-payment-requests` using
-   multipart fields documented in the [prerequisite plan](./15a-full-payment-and-minute-booking-holds.md).
+   multipart fields documented in the [prerequisite plan](./plan-15a-full-payment-and-minute-booking-holds.md).
    Send `quotedTotalAmount` from the quote, the full claimed `amount`, and a UUID
    `idempotencyKey`. Retain the key for identical retries; changed booking or proof
    requires a fresh key. Never initiate a booking before proof submission.

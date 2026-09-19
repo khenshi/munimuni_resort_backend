@@ -20,7 +20,6 @@ release requirements that are not fully represented by OpenAPI.
 Do not infer behavior from old frontend flows, old screenshots, or deprecated
 request types. When this guide and Swagger disagree, report the mismatch before
 shipping and treat the runtime API contract as authoritative.
-
 ## Shared API rules
 
 - Use the backend base URL configured for the environment. Do not hard-code a
@@ -82,6 +81,44 @@ Important permissions used by the workflows below include:
   `rentals:payments`, and `rentals:void-payment` for equipment operations.
 
 A capability in the UI is not a substitute for the server permission check.
+
+## Reservation refunds
+
+Reservation payment refunds are supported as staff-recorded financial actions.
+They are not automatic when a reservation is cancelled, rejected, or checked
+out. Refunds remain possible after cancellation when refundable payment money
+exists.
+
+Record a full or partial refund with:
+
+`POST /api/v1/payments/:paymentId/refunds`
+
+This requires `payments:refund`. The JSON body is:
+
+- `amount`: positive decimal string with exactly two fractional digits
+- `method`: `CASH`, `BANK_TRANSFER`, `E_WALLET`, `CARD`, or `OTHER`
+- optional `externalReference`
+- required nonempty `reason`
+- `refundedAt`: ISO timestamp, not more than five minutes in the future
+- optional UUID `idempotencyKey`
+
+The refund cannot exceed the remaining refundable amount for that payment.
+Multiple partial refunds are allowed. The response returns the updated payment
+and reservation `paymentSummary`, where `refundedAmount` includes active refunds
+and the payment state can become `REFUNDED`.
+
+Refunds and payments are immutable. Do not edit or delete them. To correct an
+incorrect refund, use:
+
+`POST /api/v1/payment-refunds/:refundId/void`
+
+This requires `payments:void` and a nonempty `reason`. Voiding a refund restores
+the balance without deleting the original refund history. A payment with an
+active refund cannot itself be voided until its refund is voided.
+
+The frontend must not treat a refund as rental credit, must not add refund money
+to the reservation ledger as a new payment, and must show the staff-entered
+reason and recorded timestamps from the response.
 
 ## Customer booking flow
 
@@ -178,6 +215,25 @@ Existing reservation lookup, occupants, assignments, status/notes, reservation
 ledger, refunds, legacy proof submission/lookup/review, and pending deadline
 extension routes remain available for historical or otherwise compatible flows.
 Do not remove those screens solely because new bookings use payment requests.
+
+### Payment status models
+
+The backend has two payment-proof models. Do not combine their status values:
+
+- `PaymentSubmission` is the legacy model for an already-created reservation.
+  Its `PaymentSubmissionStatus` values are `PENDING`, `APPROVED`, and `REJECTED`.
+  Use the legacy `payment-submissions` routes only for historical or compatible
+  existing reservations.
+- `BookingPaymentRequest` is the current model for a new booking before a
+  reservation exists. Its `BookingPaymentRequestStatus` values are
+  `PENDING_REVIEW`, `REQUIRES_RECONCILIATION`, `APPROVED`, and `REJECTED`.
+  Use the `booking-payment-requests` routes for all new bookings.
+
+An approved legacy `PaymentSubmission` creates a payment on its existing
+reservation. An approved `BookingPaymentRequest` creates the reservation and
+its full verified payment together. A `BookingPaymentRequest` in
+`PENDING_REVIEW` or `REQUIRES_RECONCILIATION` has no `PaymentSubmission` and no
+verified `Payment` record yet.
 
 ## Staff payment review
 

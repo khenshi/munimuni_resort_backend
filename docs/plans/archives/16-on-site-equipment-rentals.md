@@ -57,8 +57,8 @@ All routes use `/api/v1/equipment-rentals`:
 Availability is advisory and creates no hold. Action bodies use request keys;
 server timestamps and verified accounting cannot be supplied by clients.
 Money returns as decimal strings. See the
-[frontend transition guide](../plans/equipment-rental-frontend-transition.md)
-and [approved plan](../plans/16-on-site-equipment-rentals.md).
+[frontend transition guide](./equipment-rental-frontend-transition.md)
+and [approved plan](./plan-16-on-site-equipment-rentals.md).
 
 ## Verification and rollout limits
 

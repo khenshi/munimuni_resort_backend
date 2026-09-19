@@ -9,7 +9,7 @@ extensions, and staff-assessed extra charges with reasons and payment history.
 Owner-configurable daily availability and usage-cutoff clocks apply in
 Asia/Manila; owner-approved defaults are 06:00 opening and 17:00 cutoff.
 Implementation is approved through Part 4 (`6c0fc92`); see the
-[completion record](../completed/16-on-site-equipment-rentals.md). This historical
+[completion record](./16-on-site-equipment-rentals.md). This historical
 plan retains decisions and increment details. Migration application and deployment
 remain separately authorized work.
 

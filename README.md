@@ -93,7 +93,7 @@ Superadmins can manage all initial roles. Admins can manage only manager and
 front-desk accounts. Role changes, suspension, and password resets revoke the
 target account's active refresh sessions; the final active superadmin cannot be
 demoted or suspended. See the
-[Milestone 4 documentation](./docs/completed/04-staff-account-administration.md) for the
+[Milestone 4 documentation](./docs/plans/archives/04-staff-account-administration.md) for the
 permission and lifecycle rules.
 
 ## Audit-log route
@@ -106,7 +106,7 @@ Audit-log access requires both the `audit:read` permission and the
 `SUPERADMIN` role. Results support actor, action, target, and date filtering.
 Passwords, password hashes, tokens, cookies, and authorization headers are
 never stored. See the
-[Milestone 5 documentation](./docs/completed/05-audit-logging.md) for the event contract.
+[Milestone 5 documentation](./docs/plans/archives/05-audit-logging.md) for the event contract.
 
 ## Accommodation inventory routes
 
@@ -118,7 +118,7 @@ the `accommodations:read`, `accommodations:create`, and
 
 `GET /api/v1/public/accommodation-types` is public and returns only active types
 that have an active physical unit. See the
-[Milestone 7 documentation](./docs/completed/07-accommodation-inventory.md) for routes and
+[Milestone 7 documentation](./docs/plans/archives/07-accommodation-inventory.md) for routes and
 activation rules.
 
 ## Package routes
@@ -131,7 +131,7 @@ using the `packages:read`, `packages:create`, and `packages:update` permissions.
 | GET    | `/api/v1/public/packages`       | List active packages    |
 | GET    | `/api/v1/public/packages/:slug` | View an active package  |
 
-See the [Milestone 8 documentation](./docs/completed/08-packages.md) for pricing and
+See the [Milestone 8 documentation](./docs/plans/archives/08-packages.md) for pricing and
 composition rules.
 
 ## Commands

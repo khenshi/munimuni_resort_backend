@@ -3,7 +3,7 @@
 ## Status and goal
 
 Owner update, 2026-09-12: implement the
-[combined checkout/proof payment prerequisite](./15a-full-payment-and-minute-booking-holds.md)
+[combined checkout/proof payment prerequisite](./plan-15a-full-payment-and-minute-booking-holds.md)
 first. Its four code parts are now approved and committed, ending with
 `2fa4089`. Database migration application and live concurrency verification
 remain before deployment. The owner decisions below supersede earlier drafts.
@@ -11,7 +11,7 @@ remain before deployment. The owner decisions below supersede earlier drafts.
 Implementation approved, 2026-09-13. Parts 1 and 2 are approved and committed
 as `b47f646` and `6ab6626`. Part 3 readiness/actions and cooperating guards are
 approved and committed as `f720f38`; Part 4 overdue filtering is approved and committed as `3d4fd01`.
-See the [completion record](../completed/15-check-in-active-stay-and-check-out.md). Frontend
+See the [completion record](./15-check-in-active-stay-and-check-out.md). Frontend
 integration completion predates these new contracts. No deployment has occurred.
 
 Allow authorized front-desk staff to record arrival, identify guests currently

@@ -46,9 +46,9 @@ their payment policies and evidence.
 - `GET /reservations?overdue=true` — `reservations:read`
 
 Action bodies are empty objects; clients cannot supply attendance timestamps.
-See the [stay integration guide](../plans/stay-workflow-frontend-transition.md)
-and [payment-first guide](../plans/payment-first-frontend-transition.md).
-The [approved plan](../plans/15-check-in-active-stay-and-check-out.md) retains
+See the [stay integration guide](./stay-workflow-frontend-transition.md)
+and [payment-first guide](./payment-first-frontend-transition.md).
+The [approved plan](./plan-15-check-in-active-stay-and-check-out.md) retains
 business decisions and implementation history.
 
 ## Verification and rollout limits

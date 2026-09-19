@@ -1,0 +1,40 @@
+# Archived Plans and Milestones
+
+This directory contains implemented milestone records and finished or
+historical planning documents. It is intentionally outside the active-plan
+path so agents can work from `../current.md` without loading old plans.
+
+## Completed milestone records
+
+The numbered files are the final implementation records for Milestones 1–16:
+
+1. [Application foundation](./01-application-foundation.md)
+2. [Staff identity persistence](./02-staff-identity-persistence.md)
+3. [Staff authentication](./03-staff-authentication.md)
+4. [Staff account administration](./04-staff-account-administration.md)
+5. [Audit logging](./05-audit-logging.md)
+6. [Role and permission administration](./06-role-permission-administration.md)
+7. [Accommodation inventory](./07-accommodation-inventory.md)
+8. [Packages](./08-packages.md)
+9. [Equipment inventory](./09-equipment-inventory.md)
+10. [Reservations and unit assignment](./10-reservations.md)
+11. [Media and profile images](./11-media-and-profile-images.md)
+12. [Guest profiles and occupants](./12-guest-profiles-and-occupants.md)
+13. [Payments and balances](./13-payments-and-balances.md)
+14. [Reservation deposits and payment proofs](./14-reservation-deposits-and-payment-proofs.md)
+15. [Check-in, active stay, and check-out](./15-check-in-active-stay-and-check-out.md)
+16. [On-site equipment rentals](./16-on-site-equipment-rentals.md)
+
+## Historical plan records
+
+Files prefixed with `plan-` preserve the original approved plans and decision
+logs for Milestones 10–16, including the payment-first prerequisite. The three
+frontend transition records are also retained here as historical rollout notes:
+
+- [Payment-first transition](./payment-first-frontend-transition.md)
+- [Stay workflow transition](./stay-workflow-frontend-transition.md)
+- [Equipment rental transition](./equipment-rental-frontend-transition.md)
+
+Use current Swagger and the canonical
+[frontend integration guide](../../frontend-integration-guide.md) for present
+API behavior; archived plans are historical context, not active instructions.

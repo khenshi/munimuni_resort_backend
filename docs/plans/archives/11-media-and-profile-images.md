@@ -193,4 +193,4 @@ Before marking the production rollout healthy:
 
 ## Related documentation
 
-- [Implementation plan](../plans/11-media-and-profile-images.md)
+- [Implementation plan](./plan-11-media-and-profile-images.md)
