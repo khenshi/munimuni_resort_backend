@@ -102,11 +102,13 @@ const publicReservationResponse = z.object({
     phone: z.string(),
   }),
   specialRequests: z.string().nullable(),
+  extras: z.array(bookingExtraSnapshotSchema),
   occupantRegistration: occupantRegistrationSummary,
   pricing: z.object({
     chargedEntranceGuestCount: z.number().int().nonnegative(),
     packageSubtotal: money,
     entranceSubtotal: money,
+    extrasSubtotal: money,
     totalAmount: money,
   }),
   paymentSummary: paymentSummarySchema,

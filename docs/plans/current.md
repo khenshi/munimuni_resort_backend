@@ -1,7 +1,7 @@
 # Current Plan: Milestone 17 — Booking Extras
 
-**Status:** In progress. Parts 1 and 2 are implemented; Part 3 reservation
-persistence and stay behavior is next.
+**Status:** In progress. Parts 1–3 are implemented; Part 4 integration,
+verification, and frontend handoff is next.
 Backend implementation before this milestone is complete through Milestone 16.
 
 **Last updated:** 2026-09-20
@@ -139,6 +139,13 @@ reflected in the quoted and snapshotted effective schedule.
   extras, and include extras in the exact full-payment requirement.
 
 ### Part 3 — approval, reservation persistence, and stay behavior
+
+**Implemented 2026-09-20.** Approval materializes immutable reservation-extra
+rows in the reservation transaction, stores `extrasSubtotal`, and preserves the
+version 3 effective schedule. Public and staff reservation responses return
+the saved lines without consulting the mutable catalog. Database constraints
+enforce nonnegative, internally consistent reservation totals and extra-line
+subtotals.
 
 - Materialize immutable reservation-extra rows during payment approval in the
   same transaction as reservation and payment creation.

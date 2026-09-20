@@ -149,6 +149,67 @@ describe('ReservationsService availability', () => {
     expect(database.reservationUnitAssignment.update).not.toHaveBeenCalled();
   });
 
+  it('materializes immutable extra snapshots during payment approval', async () => {
+    database.reservation.create.mockResolvedValue({
+      id: 'reservation-id',
+      bookingReference: 'MUNI-A1B2C3D4E5F60708',
+      accommodationRequirements: [],
+    });
+    await service.createFromReviewedPayment(
+      database as unknown as Prisma.TransactionClient,
+      requestId,
+      {
+        ...paidSnapshot,
+        version: 3,
+        schedule: { checkInTime: '08:00', checkOutTime: '17:00' },
+        extras: [
+          {
+            id: 'b9271c63-36dc-4c1e-adc6-27d58b019ba8',
+            name: 'Corkage',
+            pricingMode: 'PER_QUANTITY',
+            unitPrice: '500.00',
+            quantity: 2,
+            subtotal: '1000.00',
+            effect: 'NONE',
+            earlyCheckInTime: null,
+          },
+        ],
+        pricing: {
+          ...paidSnapshot.pricing,
+          extrasSubtotal: '1000.00',
+          totalAmount: '2200.00',
+        },
+      },
+      actor,
+      {},
+    );
+
+    // Jest's untyped mock-call tuple is narrowed immediately to the asserted shape.
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+    const createInput = database.reservation.create.mock.calls[0]?.[0] as
+      | {
+          data: {
+            extrasSubtotal: string;
+            totalAmount: string;
+            extras: unknown;
+          };
+        }
+      | undefined;
+    expect(createInput?.data).toMatchObject({
+      extrasSubtotal: '1000.00',
+      totalAmount: '2200.00',
+      extras: {
+        create: [
+          expect.objectContaining({
+            name: 'Corkage',
+            subtotal: '1000.00',
+            position: 0,
+          }),
+        ],
+      },
+    });
+  });
+
   it('transfers review-held rooms in place and preserves saved prices and inclusions', async () => {
     database.reservationUnitAssignment.findMany.mockResolvedValue([hold]);
     database.reservation.create.mockResolvedValue({

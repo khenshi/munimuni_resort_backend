@@ -55,6 +55,7 @@ const staffReservationSelect = {
   chargedEntranceGuestCount: true,
   packageSubtotal: true,
   entranceSubtotal: true,
+  extrasSubtotal: true,
   totalAmount: true,
   depositPercentage: true,
   requiredDepositAmount: true,
@@ -67,6 +68,19 @@ const staffReservationSelect = {
   checkOutTime: true,
   inclusions: {
     select: { text: true },
+    orderBy: { position: 'asc' as const },
+  },
+  extras: {
+    select: {
+      bookingExtraId: true,
+      name: true,
+      pricingMode: true,
+      unitPrice: true,
+      quantity: true,
+      subtotal: true,
+      effect: true,
+      earlyCheckInTime: true,
+    },
     orderBy: { position: 'asc' as const },
   },
   accommodationRequirements: {
@@ -656,6 +670,16 @@ export class ReservationManagementService {
         phone: record.contactPhone,
       },
       specialRequests: record.specialRequests,
+      extras: record.extras.map((extra) => ({
+        id: extra.bookingExtraId,
+        name: extra.name,
+        pricingMode: extra.pricingMode,
+        unitPrice: extra.unitPrice.toFixed(2),
+        quantity: extra.quantity,
+        subtotal: extra.subtotal.toFixed(2),
+        effect: extra.effect,
+        earlyCheckInTime: extra.earlyCheckInTime,
+      })),
       occupantRegistration: {
         expectedCount: record.guestCount,
         registeredCount: record._count.occupants,
@@ -676,6 +700,7 @@ export class ReservationManagementService {
         chargedEntranceGuestCount: record.chargedEntranceGuestCount,
         packageSubtotal: record.packageSubtotal.toFixed(2),
         entranceSubtotal: record.entranceSubtotal.toFixed(2),
+        extrasSubtotal: record.extrasSubtotal.toFixed(2),
         totalAmount: record.totalAmount.toFixed(2),
       },
       paymentSummary: toPaymentSummaryResponse(paymentSummary),

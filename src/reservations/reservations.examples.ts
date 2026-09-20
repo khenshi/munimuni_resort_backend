@@ -99,6 +99,7 @@ export const PUBLIC_RESERVATION_EXAMPLE = {
     phone: '+63 917 123 4567',
   },
   specialRequests: null,
+  extras: [],
   occupantRegistration: {
     expectedCount: 4,
     registeredCount: 2,
@@ -108,6 +109,7 @@ export const PUBLIC_RESERVATION_EXAMPLE = {
     chargedEntranceGuestCount: 4,
     packageSubtotal: '0.00',
     entranceSubtotal: '1200.00',
+    extrasSubtotal: '0.00',
     totalAmount: '1200.00',
   },
   paymentSummary: {
