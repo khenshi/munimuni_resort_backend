@@ -124,12 +124,26 @@ reason and recorded timestamps from the response.
 
 ### 1. Quote
 
+Discover currently selectable extras with:
+
+`GET /api/v1/public/booking-extras?packageType=DAY_TOUR|OVERNIGHT`
+
+The response contains active catalog entries only. Pricing modes are `FLAT`,
+`PER_GUEST`, `PER_NIGHT`, and `PER_QUANTITY`. Send `quantity` only for
+`PER_QUANTITY`, within `maxQuantity`; the server derives all other quantities.
+Catalog prices are advisory until checkout.
+
 Continue to use:
 
 `POST /api/v1/public/reservations/quote`
 
 Quotes are non-binding. They create no reservation, guest profile, payment, or
 inventory hold. A quote can become unavailable before submission.
+
+Include `selectedExtras` as an array of `{ extraId, quantity? }`. Each extra may
+appear once. Read the authoritative `extras` line snapshots and
+`pricing.extrasSubtotal`; never calculate the payable amount from cached catalog
+prices. Early check-in is already reflected in `schedule.checkInTime`.
 
 Read and display:
 
@@ -156,6 +170,7 @@ Swagger. The supported multipart fields are:
 - `guestCount`
 - `firstName`, `lastName`, `email`, and `phone`
 - optional `specialRequests`
+- `selectedExtras` as JSON text containing the same quote selection array
 - `quotedTotalAmount` and `amount`, as decimal strings with two fractional digits
 - `method`
 - optional `externalReference`
@@ -168,7 +183,8 @@ incorrectly sized proof must not create a hold.
 
 The frontend must not call an unpaid reservation creation endpoint first. Keep
 the idempotency key when retrying an identical request. A changed booking, amount,
-or proof requires a new key.
+or proof requires a new key. Changing an extra or quantity also requires a new
+quote and idempotency key.
 
 A successful `201` response is a payment review request, not a confirmed booking.
 
@@ -259,8 +275,9 @@ a nonempty reason. Repeated identical approval or rejection requests must displa
 the original result rather than creating duplicate records.
 
 Approval creates the fully paid confirmed reservation and preserves its saved
-price, policy, guest, and schedule snapshots. New bookings have a 100% payment
-snapshot and no payment deadline.
+price, extra lines, policy, guest, and schedule snapshots. Later catalog edits
+do not alter an existing request or reservation. New bookings have a 100%
+payment snapshot and no payment deadline.
 
 Approval is valid only for an eligible `PENDING_REVIEW` request without a
 conflict. A reconciliation request is readable and rejectable but cannot be
@@ -274,9 +291,14 @@ lists should support the reservation statuses exposed by Swagger, including
 `CONFIRMED`, `CHECKED_IN`, and `CHECKED_OUT`.
 
 Reservation detail and public lookup expose saved booking prices, payment
-summary, occupants, assignments, and schedule snapshots. Public lifecycle data
+summary, extras, occupants, assignments, and schedule snapshots. Public lifecycle data
 contains attendance timestamps/status but never staff actor IDs, readiness
 details, or another guest's private information.
+
+Staff catalog management uses `GET/POST/PATCH /api/v1/booking-extras` and the
+`booking-extras:read`, `booking-extras:create`, and `booking-extras:update`
+permissions. Inactivating or repricing an item affects only fresh quotes and
+submissions.
 
 ### Arrival and active-stay queues
 

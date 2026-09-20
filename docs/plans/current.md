@@ -1,7 +1,8 @@
 # Current Plan: Milestone 17 — Booking Extras
 
-**Status:** In progress. Parts 1–3 are implemented; Part 4 integration,
-verification, and frontend handoff is next.
+**Status:** In progress. Parts 1–3 and the Part 4 contract/documentation pass
+are implemented. Database-backed E2E and migration verification remain pending
+an explicitly approved test PostgreSQL target.
 Backend implementation before this milestone is complete through Milestone 16.
 
 **Last updated:** 2026-09-20
@@ -156,6 +157,12 @@ subtotals.
   catalog changes cannot alter an existing stay.
 
 ### Part 4 — integration, verification, and handoff
+
+**In progress 2026-09-20.** Swagger schemas/examples and the frontend guide now
+cover discovery, selection, authoritative totals, snapshots, saved schedule,
+and staff catalog permissions. Formatting, lint, unit tests, build, and Prisma
+validation pass. Database-backed route, migration, and constraint verification
+has not been run because no test PostgreSQL target has been explicitly approved.
 
 - Add Swagger examples and update the frontend integration guide only after the
   corresponding APIs exist.

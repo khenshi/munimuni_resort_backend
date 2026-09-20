@@ -24,6 +24,12 @@ import {
   ApiProtectedErrors,
   ApiValidationError,
 } from '../common/http/swagger-error.decorators';
+import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
+import {
+  BOOKING_EXTRA_EXAMPLE,
+  BOOKING_EXTRA_LIST_EXAMPLE,
+  PUBLIC_BOOKING_EXTRA_LIST_EXAMPLE,
+} from './booking-extras.examples';
 import { BookingExtrasService } from './booking-extras.service';
 import {
   BookingExtraIdParamsDto,
@@ -48,6 +54,11 @@ export class BookingExtrasController {
   @ApiOperation({ summary: 'Create a booking extra' })
   @ApiValidationError()
   @ApiConflictError('Booking extra name or slug is already in use')
+  @ApiSuccessExample(
+    BookingExtraResponseDto,
+    BOOKING_EXTRA_EXAMPLE,
+    HttpStatus.CREATED,
+  )
   @ZodResponse({ status: HttpStatus.CREATED, type: BookingExtraResponseDto })
   create(
     @CurrentUser() actor: AccessTokenPayload,
@@ -61,6 +72,7 @@ export class BookingExtrasController {
   @RequirePermissions('booking-extras:read')
   @ApiOperation({ summary: 'List booking extras for staff' })
   @ApiValidationError()
+  @ApiSuccessExample(BookingExtraListResponseDto, BOOKING_EXTRA_LIST_EXAMPLE)
   @ZodResponse({ status: HttpStatus.OK, type: BookingExtraListResponseDto })
   findAll(@Query() query: ListBookingExtrasQueryDto) {
     return this.extras.findAll(query);
@@ -69,6 +81,7 @@ export class BookingExtrasController {
   @Get(':id')
   @RequirePermissions('booking-extras:read')
   @ApiNotFoundError('Booking extra not found')
+  @ApiSuccessExample(BookingExtraResponseDto, BOOKING_EXTRA_EXAMPLE)
   @ZodResponse({ status: HttpStatus.OK, type: BookingExtraResponseDto })
   findOne(@Param() params: BookingExtraIdParamsDto) {
     return this.extras.findOne(params.id);
@@ -79,6 +92,7 @@ export class BookingExtrasController {
   @ApiValidationError()
   @ApiNotFoundError('Booking extra not found')
   @ApiConflictError('Booking extra name or slug is already in use')
+  @ApiSuccessExample(BookingExtraResponseDto, BOOKING_EXTRA_EXAMPLE)
   @ZodResponse({ status: HttpStatus.OK, type: BookingExtraResponseDto })
   update(
     @CurrentUser() actor: AccessTokenPayload,
@@ -106,6 +120,10 @@ export class PublicBookingExtrasController {
   @Get()
   @ApiOperation({ summary: 'List active booking extras for a package type' })
   @ApiValidationError()
+  @ApiSuccessExample(
+    PublicBookingExtraListResponseDto,
+    PUBLIC_BOOKING_EXTRA_LIST_EXAMPLE,
+  )
   @ZodResponse({
     status: HttpStatus.OK,
     type: PublicBookingExtraListResponseDto,
