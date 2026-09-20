@@ -22,6 +22,7 @@ import { ReservationsModule } from './reservations/reservations.module';
 import { UsersModule } from './users/users.module';
 import { PaymentsModule } from './payments/payments.module';
 import { SettingsModule } from './settings/settings.module';
+import { BookingExtrasModule } from './booking-extras/booking-extras.module';
 
 @Module({
   imports: [
@@ -69,6 +70,7 @@ import { SettingsModule } from './settings/settings.module';
       }),
     }),
     PrismaModule,
+    BookingExtrasModule,
     AccommodationsModule,
     EquipmentModule,
     EquipmentRentalsModule,

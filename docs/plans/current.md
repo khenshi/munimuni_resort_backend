@@ -1,81 +1,184 @@
-# Current Plan: Frontend Cutover and Rollout Readiness
+# Current Plan: Milestone 17 — Booking Extras
 
-**Status:** Backend implementation is complete through Milestone 16. The
-active work is coordinated frontend cutover and non-production rollout
-readiness.
+**Status:** In progress. Part 1 catalog foundation is implemented; Part 2
+authoritative quote, checkout pricing, and payment-request snapshots is next.
+Backend implementation before this milestone is complete through Milestone 16.
 
-**Last updated:** 2026-09-19
+**Last updated:** 2026-09-20
 
-## Current state
+## Goal
 
-- Payment-first booking requests, proof review holds, stay lifecycle actions,
-  overdue queues, and on-site equipment rentals are implemented and documented.
-- The canonical frontend contract is
-  [`docs/frontend-integration-guide.md`](../frontend-integration-guide.md).
-- The development database has the approved payment-first, stay, and rental
-  migrations applied as of 2026-09-13. Production rollout is separate and has
-  not been authorized by that work.
-- The backend has passed the recorded repository unit, E2E, lint, build, and
-  live rental verification checks. Real-target booking/stay/rental concurrency
-  verification remains a release-readiness activity.
+Add optional, priced extras to the booking flow, beginning with extras such as
+early check-in and corkage. Extras must participate in the authoritative quote,
+full-payment proof, review, reservation creation, payment balance, and stay
+workflow without weakening the existing inventory or financial guarantees.
 
-## Objectives
+## Existing foundation
 
-1. Coordinate the frontend cutover to the current payment-first booking flow.
-2. Verify staff stay operations against the saved Manila schedule, complete
-   guest lists, physical occupancy, payment, and rental blockers.
-3. Verify the frontend equipment-rental workflow: checked-in eligibility,
-   paid issuance, queues, returns, assessed charges, payments, voids, and
-   prepaid timed extensions.
-4. Validate the current contract against a non-production deployed target,
-   including ordered migrations, permissions, retries, private proof access,
-   and conflict handling.
-5. Record release findings here, then archive this plan only after the owner
-   approves the cutover/readiness outcome and a replacement current plan exists.
+- Public quotes are advisory. Combined checkout/payment-proof submission
+  recalculates price and availability transactionally.
+- Approved payment requests create fully paid confirmed reservations from an
+  immutable booking snapshot.
+- Package pricing, inclusions, policies, and stay schedules are preserved on the
+  booking. Extras must follow the same historical-snapshot rule.
+- Reservation money uses decimal strings at the API boundary and PostgreSQL
+  decimals in storage. The existing reservation ledger remains the source of
+  truth for settlement.
+- Saved check-in/check-out times drive readiness and lifecycle rules in
+  `Asia/Manila`. An early-check-in extra therefore changes the saved stay
+  schedule as well as the price; it cannot be an unstructured note or fee-only
+  line.
 
-## Required frontend checks
+## Proposed product rules
 
-- New bookings use quote → combined checkout/payment-proof submission → review
-  state. Do not call the retired unpaid creation routes; they return `410`.
-- Keep idempotency keys stable for identical retries and generate a new key for
-  changed payloads. Treat availability and readiness as advisory until the
-  transactional action succeeds.
-- Support `PENDING_REVIEW`, `REQUIRES_RECONCILIATION`, `APPROVED`, and `REJECTED`
-  payment-request states without promising inventory for reconciliation cases.
-- Support complete occupants before check-in, active-stay guest corrections,
-  and the independent rental blockers before check-out.
-- Preserve decimal money strings, `Asia/Manila` schedule values, refresh-cookie
-  behavior, permission-aware actions, and explicit `400/401/403/409/410/429/503`
-  handling.
+These product rules were approved by the owner on 2026-09-20:
 
-See the frontend guide for exact routes and request/response behavior. Do not
-copy historical transition notes from the archive into new implementation work
-without checking them against current Swagger.
+- Maintain a reusable extras catalog. An extra has a name, optional public
+  description, active/inactive status, package-type applicability, pricing
+  rule, and optional operational effect.
+- Initial pricing rules are `FLAT`, `PER_GUEST`, `PER_NIGHT`, and
+  `PER_QUANTITY`. Every calculated amount is a nonnegative decimal and is
+  returned as a two-decimal string. Quantity is a positive whole number and is
+  accepted only where the catalog item permits it.
+- A booking may select only active extras applicable to its package type.
+  Duplicate selections are rejected; the server never accepts a client-supplied
+  unit price or subtotal.
+- Corkage is initially a normal priced extra with no inventory ownership. The
+  chosen catalog definition decides whether it is flat or quantity-based.
+- Early check-in is an overnight-only operational extra with a configured
+  `HH:mm` arrival time. Its time must be earlier than the normal overnight
+  arrival and earlier than checkout. The selected time is snapshotted as the
+  reservation's effective check-in time.
+- The first release supports at most one schedule-changing extra per booking.
+  Conflicting operational effects are rejected explicitly rather than resolved
+  by ordering.
+- Extras are optional and do not consume accommodation or day-tour capacity in
+  the first release. Any future extra with finite stock, staffing capacity, or
+  a separate reservation window requires its own transactional availability
+  design.
+- Catalog edits affect only new quotes/submissions. Existing payment requests
+  and reservations retain extra name, pricing rule, unit price, quantity,
+  subtotal, applicability, and operational-effect snapshots.
+- Selected extras form part of the idempotency fingerprint. A changed selection
+  or quantity requires a new idempotency key and fresh authoritative quote.
+- Extras are paid as part of the booking's required full payment. They are not
+  equipment-rental charges and do not create a second ledger.
+- Extras cannot be silently added, removed, repriced, or edited after payment
+  submission. Post-booking adjustments, waivers, refunds, and substitutions are
+  deferred until an explicit append-only financial workflow is approved.
 
-## Release verification
+## Data and contract design
 
-- Apply the ordered migrations to a non-production target with the appropriate
-  direct migration URL; do not use demo seed data in production.
-- Exercise booking overlap/capacity, payment-request submission/approval,
-  occupancy uniqueness, shared reservation locks, rental issuance/returns/
-  extensions, inventory edits, idempotent retries, and checkout races against
-  real PostgreSQL.
-- Verify default and custom Manila stay/rental clocks, saved schedule snapshots,
-  full-payment amounts, private proof expiry, permission differences, and
-  historical reservation/proof/balance readability.
-- Deploy frontend changes before or with backend cutover, then monitor conflict,
-  authentication, validation, rate-limit, retired-route, and readiness errors.
+Plan the smallest schema that keeps catalog state separate from historical
+booking facts:
+
+- `BookingExtra` (working name): mutable catalog identity, slug/name,
+  description, status, allowed package types, pricing mode, current price,
+  quantity rules, optional early-check-in time, and timestamps.
+- Payment-request snapshot: selected extra ID plus immutable display, pricing,
+  quantity, subtotal, and operational-effect fields. Increment the booking
+  snapshot version while retaining parsers for versions 1 and 2.
+- `ReservationExtra` (working name): immutable approved-booking snapshot rows
+  linked to the reservation. Do not depend on the live catalog to render or
+  enforce historical bookings.
+- Reservation pricing: retain package and entrance subtotals, add an extras
+  subtotal, and define total as package + entrance + extras. Database checks
+  should prevent negative amounts and inconsistent snapshot totals.
+
+Expected frontend-facing contract changes:
+
+- Public active-extra discovery filtered by package or package type.
+- Staff CRUD/status management for the extras catalog with explicit permissions
+  and audit events.
+- Quote and combined checkout inputs accept selected extra IDs and allowed
+  quantities.
+- Quote, payment-request detail, reservation detail, and public lookup return
+  selected extra snapshots and `extrasSubtotal` alongside the authoritative
+  total.
+- Early check-in is reflected in the returned saved schedule so clients do not
+  need to interpret operational-effect metadata to know the arrival window.
+
+Exact route names, DTOs, permissions, enums, limits, and migration constraints
+will be finalized during Part 1 using existing feature patterns.
+
+## Implementation sequence
+
+### Part 1 — decisions and catalog foundation
+
+**Implemented 2026-09-20.** The initial catalog contains active Early Check-in
+(PHP 500 flat, all overnight packages, effective arrival 10:00) and Corkage
+(PHP 500 per quantity, day-tour and overnight, maximum 10). Staff may create
+arbitrary extras within the supported pricing/effect rules. Catalog edits
+apply prospectively; immutable request/reservation snapshots arrive in Parts 2
+and 3.
+
+- Confirm the initial extras, prices, applicability, quantity limits, and early
+  check-in time.
+- Finalize pricing/effect enums and compatibility rules.
+- Add Prisma catalog models, constraints, migration, permissions, audit actions,
+  Zod DTOs, staff management routes, and public active-extra discovery.
+- Do not expose selections in checkout until quote and submission use the same
+  authoritative calculator.
+
+### Part 2 — authoritative pricing and snapshots
+
+- Add selections to quote and checkout inputs.
+- Resolve catalog rows and calculate extra line subtotals inside the existing
+  pricing/availability transaction.
+- Version the payment-request snapshot and idempotency fingerprint.
+- Recalculate selections at submission, reject stale/inactive/inapplicable
+  extras, and include extras in the exact full-payment requirement.
+
+### Part 3 — approval, reservation persistence, and stay behavior
+
+- Materialize immutable reservation-extra rows during payment approval in the
+  same transaction as reservation and payment creation.
+- Persist `extrasSubtotal` and the effective saved schedule.
+- Return snapshot lines in public/staff reservation responses and payment-review
+  responses.
+- Verify that early-check-in readiness uses the saved effective time and that
+  catalog changes cannot alter an existing stay.
+
+### Part 4 — integration, verification, and handoff
+
+- Add Swagger examples and update the frontend integration guide only after the
+  corresponding APIs exist.
+- Cover permissions, audit redaction, validation, stale quotes, idempotent
+  retries, price changes, review approval, public lookup, and historical
+  compatibility.
+- Run formatting, lint, unit tests, build, route E2E tests, Prisma validation,
+  and schema-diff checks. Run concurrency and constraint verification only
+  against an explicitly approved development/test PostgreSQL database.
+- Record the completed milestone in `archives/`, then decide whether
+  non-production rollout/readiness or another approved feature becomes the next
+  active plan.
+
+## Part 1 decision record
+
+The owner confirmed:
+
+1. Early Check-in at PHP 500 flat for all overnight packages, with a 10:00
+   effective arrival and fixed quantity one.
+2. Corkage at PHP 500 per quantity for day-tour and overnight packages, with a
+   maximum quantity of 10.
+3. Staff may create arbitrary catalog extras using the supported pricing rules
+   and the predefined early-check-in operational effect.
 
 ## Explicitly deferred
 
-- Automated reconciliation resolution, refunds or alternative booking
-  substitution for conflicted payment requests.
+- Non-production rollout/readiness verification; its preserved plan is in
+  [`archives/frontend-cutover-and-rollout-readiness-deferred.md`](./archives/frontend-cutover-and-rollout-readiness-deferred.md).
+- Extras with scarce inventory, per-date quotas, time-slot capacity, automatic
+  tax/service-charge rules, coupons, bundles, or dependencies between extras.
+- Post-submission extra changes, staff waivers, partial refunds, substitutions,
+  and automated reconciliation.
 - Payment-gateway automation, notifications, offline synchronization, and
   production deployment/data changes unless separately authorized.
 
 ## Completion rule
 
-When the owner approves the cutover and rollout-readiness result, record the
-verification outcome in the relevant frontend/completion documentation, move
-this plan to [`archives/`](./archives/), and create a new `current.md` only if
-another active plan exists.
+Milestone 17 is complete only when catalog management, authoritative quote and
+submission pricing, immutable payment/reservation snapshots, early-check-in
+schedule enforcement, permissions/audit, tests, Swagger, and frontend handoff
+documentation are aligned. Archive this plan and update the milestone index
+only after the owner approves the verified result.

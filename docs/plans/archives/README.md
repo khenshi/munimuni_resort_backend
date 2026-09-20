@@ -29,11 +29,14 @@ The numbered files are the final implementation records for Milestones 1–16:
 
 Files prefixed with `plan-` preserve the original approved plans and decision
 logs for Milestones 10–16, including the payment-first prerequisite. The three
-frontend transition records are also retained here as historical rollout notes:
+frontend transition records are also retained here as historical rollout notes.
+The later combined cutover/readiness plan was deferred while booking extras
+became the active backend milestone:
 
 - [Payment-first transition](./payment-first-frontend-transition.md)
 - [Stay workflow transition](./stay-workflow-frontend-transition.md)
 - [Equipment rental transition](./equipment-rental-frontend-transition.md)
+- [Deferred frontend cutover and rollout readiness](./frontend-cutover-and-rollout-readiness-deferred.md)
 
 Use current Swagger and the canonical
 [frontend integration guide](../../frontend-integration-guide.md) for present

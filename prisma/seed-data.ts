@@ -1,4 +1,10 @@
 export const permissions = [
+  { key: 'booking-extras:read', description: 'View booking extra definitions' },
+  { key: 'booking-extras:create', description: 'Create booking extras' },
+  {
+    key: 'booking-extras:update',
+    description: 'Update booking extras and availability',
+  },
   { key: 'rentals:read', description: 'View equipment rentals and balances' },
   { key: 'rentals:issue', description: 'Issue fully paid equipment rentals' },
   { key: 'rentals:return', description: 'Record equipment rental returns' },
@@ -172,6 +178,9 @@ export const roles = [
       'packages:read',
       'packages:create',
       'packages:update',
+      'booking-extras:read',
+      'booking-extras:create',
+      'booking-extras:update',
       'rentals:read',
       'rentals:issue',
       'rentals:return',
@@ -207,6 +216,9 @@ export const roles = [
       'packages:read',
       'packages:create',
       'packages:update',
+      'booking-extras:read',
+      'booking-extras:create',
+      'booking-extras:update',
       'rentals:read',
       'rentals:issue',
       'rentals:return',
@@ -238,6 +250,7 @@ export const roles = [
     permissions: [
       'accommodations:read',
       'packages:read',
+      'booking-extras:read',
       'rentals:read',
       'rentals:issue',
       'rentals:return',

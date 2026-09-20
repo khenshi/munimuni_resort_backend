@@ -2,6 +2,10 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import type { Prisma, ResortSetting } from '../generated/prisma/client';
+import {
+  BookingExtraEffect,
+  BookingExtraStatus,
+} from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   ResortSettingsResponseDto,
@@ -49,6 +53,26 @@ export class SettingsService {
         (dto.rentalCutoffTime ?? current.rentalCutoffTime)
       ) {
         throw new BadRequestException('Rental opening must be before cutoff');
+      }
+      const overnightCheckInTime =
+        dto.overnightCheckInTime ?? current.overnightCheckInTime;
+      const overnightCheckOutTime =
+        dto.overnightCheckOutTime ?? current.overnightCheckOutTime;
+      const conflictingExtra = await transaction.bookingExtra.findFirst({
+        where: {
+          status: BookingExtraStatus.ACTIVE,
+          effect: BookingExtraEffect.EARLY_CHECK_IN,
+          OR: [
+            { earlyCheckInTime: { gte: overnightCheckInTime } },
+            { earlyCheckInTime: { gte: overnightCheckOutTime } },
+          ],
+        },
+        select: { name: true },
+      });
+      if (conflictingExtra) {
+        throw new BadRequestException(
+          `Overnight schedule conflicts with active booking extra: ${conflictingExtra.name}`,
+        );
       }
       const after = await transaction.resortSetting.update({
         where: { id: 1 },

@@ -19,6 +19,7 @@ describe('SettingsService', () => {
   };
   const database = {
     resortSetting: { findUniqueOrThrow: jest.fn(), update: jest.fn() },
+    bookingExtra: { findFirst: jest.fn() },
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
   };
@@ -31,6 +32,7 @@ describe('SettingsService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     database.resortSetting.findUniqueOrThrow.mockResolvedValue(record);
+    database.bookingExtra.findFirst.mockResolvedValue(null);
     database.$transaction.mockImplementation(
       (operation: (transaction: typeof database) => unknown) =>
         operation(database),
@@ -146,5 +148,22 @@ describe('SettingsService', () => {
       ),
     ).resolves.toMatchObject({ overnightCheckInTime: '15:00' });
     expect(database.resortSetting.update).toHaveBeenCalled();
+  });
+
+  it('rejects a schedule that invalidates an active early check-in extra', async () => {
+    database.bookingExtra.findFirst.mockResolvedValue({
+      name: 'Early Check-in',
+    });
+
+    await expect(
+      service.update(
+        { sub: 'user-id' } as never,
+        { overnightCheckInTime: '09:00' },
+        {},
+      ),
+    ).rejects.toThrow(
+      'Overnight schedule conflicts with active booking extra: Early Check-in',
+    );
+    expect(database.resortSetting.update).not.toHaveBeenCalled();
   });
 });
