@@ -6,7 +6,7 @@ path so agents can work from `../current.md` without loading old plans.
 
 ## Completed milestone records
 
-The numbered files are the final implementation records for Milestones 1–16:
+The numbered files are the final implementation records for Milestones 1–17:
 
 1. [Application foundation](./01-application-foundation.md)
 2. [Staff identity persistence](./02-staff-identity-persistence.md)
@@ -24,6 +24,7 @@ The numbered files are the final implementation records for Milestones 1–16:
 14. [Reservation deposits and payment proofs](./14-reservation-deposits-and-payment-proofs.md)
 15. [Check-in, active stay, and check-out](./15-check-in-active-stay-and-check-out.md)
 16. [On-site equipment rentals](./16-on-site-equipment-rentals.md)
+17. [Booking extras](./17-booking-extras.md)
 
 ## Historical plan records
 
@@ -31,12 +32,11 @@ Files prefixed with `plan-` preserve the original approved plans and decision
 logs for Milestones 10–16, including the payment-first prerequisite. The three
 frontend transition records are also retained here as historical rollout notes.
 The later combined cutover/readiness plan was deferred while booking extras
-became the active backend milestone:
+became the active backend milestone and resumed after Milestone 17:
 
 - [Payment-first transition](./payment-first-frontend-transition.md)
 - [Stay workflow transition](./stay-workflow-frontend-transition.md)
 - [Equipment rental transition](./equipment-rental-frontend-transition.md)
-- [Deferred frontend cutover and rollout readiness](./frontend-cutover-and-rollout-readiness-deferred.md)
 
 Use current Swagger and the canonical
 [frontend integration guide](../../frontend-integration-guide.md) for present
