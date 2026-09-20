@@ -64,6 +64,7 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
       {
         ...fields,
         guestCount: 2,
+        selectedExtras: [],
         firstName: 'Maria',
         lastName: 'Santos',
         email: 'maria@example.com',

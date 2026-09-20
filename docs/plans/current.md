@@ -1,8 +1,7 @@
 # Current Plan: Milestone 17 — Booking Extras
 
-**Status:** In progress. Parts 1–3 and the Part 4 contract/documentation pass
-are implemented. Database-backed E2E and migration verification remain pending
-an explicitly approved test PostgreSQL target.
+**Status:** Implementation and verification complete; awaiting owner approval
+to archive Milestone 17 and select the next active plan.
 Backend implementation before this milestone is complete through Milestone 16.
 
 **Last updated:** 2026-09-20
@@ -158,11 +157,14 @@ subtotals.
 
 ### Part 4 — integration, verification, and handoff
 
-**In progress 2026-09-20.** Swagger schemas/examples and the frontend guide now
+**Completed 2026-09-20.** Swagger schemas/examples and the frontend guide now
 cover discovery, selection, authoritative totals, snapshots, saved schedule,
 and staff catalog permissions. Formatting, lint, unit tests, build, and Prisma
 validation pass. Database-backed route, migration, and constraint verification
-has not been run because no test PostgreSQL target has been explicitly approved.
+completed against the isolated repository Docker PostgreSQL target: all 29
+migrations applied from empty, migration status is current, schema diff reports
+no difference, and all 23 E2E suites (132 tests) pass. Lint, all 50 unit suites
+(393 tests), build, formatting, and Prisma validation also pass.
 
 - Add Swagger examples and update the frontend integration guide only after the
   corresponding APIs exist.

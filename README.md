@@ -143,12 +143,30 @@ npm run lint:fix
 npm run format:check
 npm test
 npm run test:e2e
+npm run verify:test-db
 npm run prisma:generate
 npm run prisma:migrate:dev -- --name <migration-name>
 npm run prisma:migrate:deploy
 npm run prisma:seed
 npm run prisma:studio
 ```
+
+### Local test database
+
+Database verification uses an isolated Docker PostgreSQL instance on
+`127.0.0.1:55439`. Its credentials are test-only and its data directory is a
+container tmpfs, so stopping the Compose project discards all data.
+
+```bash
+npm run db:test:up
+npm run prisma:migrate:test
+npm run test:e2e
+npm run db:test:down
+```
+
+`npm run verify:test-db` performs startup, ordered migration deployment, and
+the route E2E suite. Use `npm run db:test:reset` for a completely fresh test
+database. Never replace these test URLs with a production database.
 
 For a new environment, apply the committed migrations and then run the seed:
 

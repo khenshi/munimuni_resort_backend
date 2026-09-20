@@ -153,6 +153,7 @@ describe('Reservation routes (e2e)', () => {
       startDate: '2026-09-10',
       endDate: '2026-09-13',
       guestCount: 8,
+      selectedExtras: [],
     });
   });
 
