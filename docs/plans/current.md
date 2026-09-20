@@ -1,15 +1,15 @@
-# Current Plan: Frontend Cutover and Non-Production Rollout Readiness
+# Current Plan: Non-Production Rollout Readiness
 
-**Status:** Active. Resumed on 2026-09-20 after the verified completion of
-Milestone 17 booking extras.
+**Status:** Active. Frontend contract integration is complete through Milestone
+17; remaining work is non-production validation and coordinated rollout.
 
 **Last updated:** 2026-09-20
 
 ## Goal
 
-Coordinate frontend adoption of the implemented payment-first booking, booking
-extras, stay, and equipment-rental contracts, then validate the combined system
-against a non-production target. Production deployment and production data
+Validate the implemented payment-first booking, booking extras, stay, and
+equipment-rental contracts against an approved non-production target, then
+record rollout findings and risks. Production deployment and production data
 changes remain separately authorized.
 
 ## Current foundation
@@ -17,27 +17,30 @@ changes remain separately authorized.
 - Backend milestones 1–17 are implemented and verified.
 - The canonical frontend contract is
   [`docs/frontend-integration-guide.md`](../frontend-integration-guide.md).
+- Frontend contract integration for Milestones 1–16 was already complete;
+  Milestone 17 booking extras was the only remaining frontend integration and
+  is now documented in the guide.
 - The isolated Docker test target passes all 29 migrations with no schema drift,
   393 unit tests, and 132 route E2E tests.
 - Booking extras cover catalog management, authoritative pricing, immutable
   snapshots, and saved early-check-in schedules.
 
-## Frontend cutover checks
+## Frontend contract handoff (complete)
 
-- Use quote → combined checkout/payment-proof submission → review. Retired
-  unpaid creation routes continue to return `410`.
-- Discover active extras by package type, submit only IDs and permitted
-  quantities, and render authoritative lines plus `extrasSubtotal`.
-- Keep idempotency keys stable only for identical retries. Changed booking,
+- The frontend uses quote → combined checkout/payment-proof submission → review;
+  retired unpaid creation routes continue to return `410`.
+- It discovers active extras by package type, submits only IDs and permitted
+  quantities, and renders authoritative lines plus `extrasSubtotal`.
+- It keeps idempotency keys stable only for identical retries. Changed booking,
   extras, amount, or proof requires a new key and quote.
-- Support every payment-review state without promising inventory during
+- It supports every payment-review state without promising inventory during
   reconciliation.
-- Support saved Manila schedules, occupants, assignments, stay readiness,
+- It supports saved Manila schedules, occupants, assignments, stay readiness,
   overdue stays, and independent rental blockers.
-- Preserve decimal strings, secure refresh cookies, private proof URL expiry,
+- It preserves decimal strings, secure refresh cookies, private proof URL expiry,
   permission-aware controls, and explicit error handling.
 
-## Non-production verification
+## Remaining non-production verification
 
 - Apply ordered migrations to an approved non-production target using its
   direct migration URL. Never use demo seed data against production.
@@ -47,7 +50,7 @@ changes remain separately authorized.
   saved effective schedule.
 - Verify private media, permissions, historical version 1/2 snapshots, current
   version 3 snapshots, and retry behavior.
-- Deploy compatible frontend changes before or with backend cutover and monitor
+- Coordinate the compatible frontend/backend release and monitor
   authentication, validation, rate-limit, conflict, retired-route, and
   readiness errors.
 
@@ -61,6 +64,6 @@ changes remain separately authorized.
 
 ## Completion rule
 
-Record the non-production target, migration result, end-to-end findings,
-remaining rollout risks, and frontend approval. Archive this plan only after
-the owner approves the cutover/readiness result.
+Record the non-production target, migration result, end-to-end findings, and
+remaining rollout risks. The frontend contract is already complete; archive this
+plan after the owner approves the non-production rollout/readiness result.

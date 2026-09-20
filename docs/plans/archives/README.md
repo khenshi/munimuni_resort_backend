@@ -31,8 +31,10 @@ The numbered files are the final implementation records for Milestones 1–17:
 Files prefixed with `plan-` preserve the original approved plans and decision
 logs for Milestones 10–16, including the payment-first prerequisite. The three
 frontend transition records are also retained here as historical rollout notes.
-The later combined cutover/readiness plan was deferred while booking extras
-became the active backend milestone and resumed after Milestone 17:
+The later combined non-production rollout/readiness plan was deferred while
+booking extras became the active backend milestone and resumed after Milestone
+17. Booking extras were the final outstanding frontend contract integration;
+the active plan now tracks rollout validation rather than missing API work:
 
 - [Payment-first transition](./payment-first-frontend-transition.md)
 - [Stay workflow transition](./stay-workflow-frontend-transition.md)

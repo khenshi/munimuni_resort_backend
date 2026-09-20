@@ -5,6 +5,15 @@ staff frontend. Swagger defines the exact request and response schemas. This
 document defines workflow behavior, sequencing, permissions, retry behavior, and
 release requirements that are not fully represented by OpenAPI.
 
+## Integration status
+
+The frontend-facing backend contract is complete through Milestone 17. Booking
+extras were the only remaining frontend integration item; catalog discovery,
+selection, authoritative pricing, payment-review state, reservation snapshots,
+and saved early-check-in schedules are now documented and implemented here.
+Remaining work in this guide is release coordination and non-production
+verification, not an unimplemented frontend API contract.
+
 ## Sources of truth
 
 - Swagger UI: `<deployed-backend-base-url>/api/v1/docs` when enabled.
@@ -13,9 +22,9 @@ release requirements that are not fully represented by OpenAPI.
 - Backend maintainers can generate a local OpenAPI file with `npm run build`,
   then `npm run swagger:generate`; this is optional for frontend developers.
 - API prefix: `api/v1` by default; use the configured prefix in deployed environments.
-- [Payment-first transition](plans/payment-first-frontend-transition.md)
-- [Stay workflow transition](plans/stay-workflow-frontend-transition.md)
-- [Equipment rental transition](plans/equipment-rental-frontend-transition.md)
+- [Payment-first transition](plans/archives/payment-first-frontend-transition.md)
+- [Stay workflow transition](plans/archives/stay-workflow-frontend-transition.md)
+- [Equipment rental transition](plans/archives/equipment-rental-frontend-transition.md)
 
 Do not infer behavior from old frontend flows, old screenshots, or deprecated
 request types. When this guide and Swagger disagree, report the mismatch before
@@ -502,7 +511,10 @@ fields, or unknown fields, returns `400`.
 Settings edits affect new submissions. Existing reservations retain their saved
 prices, payment policy, and schedule clocks.
 
-## Frontend implementation checklist
+## Frontend contract checklist
+
+The contract work represented by this checklist is implemented. Use it as a
+verification checklist when the frontend is connected to the deployed backend.
 
 - Generate or update a typed client from current Swagger.
 - Add a single API error normalizer and a single access-token refresh interceptor.
@@ -519,8 +531,8 @@ prices, payment policy, and schedule clocks.
 
 ## Release checklist
 
-1. Deploy the frontend contract changes before or in the same coordinated release
-   as the backend cutover. The old reservation creation routes return `410`.
+1. Coordinate the frontend/backend release for the completed contract, including
+   booking extras. The old reservation creation routes return `410`.
 2. Apply the ordered migrations in the target environment before starting the
    backend release. The development database migrations were applied on
    2026-09-13; production rollout is separate and not authorized by that work.
