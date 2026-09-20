@@ -32,8 +32,19 @@ describe('combined booking/payment request DTOs', () => {
       lastName: 'Santos',
       email: 'maria@example.com',
       phone: '+639171234567',
+      selectedExtras: [],
       externalReference: null,
     });
+  });
+
+  it('parses selected extras from multipart JSON text', () => {
+    const extraId = 'b9271c63-36dc-4c1e-adc6-27d58b019ba8';
+    expect(
+      SubmitBookingPaymentRequestDto.schema.parse({
+        ...checkout,
+        selectedExtras: JSON.stringify([{ extraId, quantity: 2 }]),
+      }).selectedExtras,
+    ).toEqual([{ extraId, quantity: 2 }]);
   });
 
   it.each([

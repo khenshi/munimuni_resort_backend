@@ -13,6 +13,7 @@ describe('ReservationsService availability', () => {
   const database = {
     reservationUnitOccupancy: { findMany: jest.fn().mockResolvedValue([]) },
     package: { findFirst: jest.fn() },
+    bookingExtra: { findMany: jest.fn() },
     reservation: {
       aggregate: jest.fn(),
       create: jest.fn(),
@@ -53,6 +54,7 @@ describe('ReservationsService availability', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     database.reservationUnitOccupancy.findMany.mockResolvedValue([]);
+    database.bookingExtra.findMany.mockResolvedValue([]);
     database.bookingPaymentRequest.aggregate.mockResolvedValue({
       _sum: { guestCount: 0 },
     });
@@ -413,7 +415,7 @@ describe('ReservationsService availability', () => {
       expect(result).toMatchObject({
         available: status === 'ACTIVE',
         snapshot: {
-          version: 2,
+          version: 3,
           schedule: { checkInTime: '08:00', checkOutTime: '17:00' },
           pricing: { totalAmount: '1200.00' },
           policy: { fullPaymentRequired: true },
@@ -571,6 +573,7 @@ describe('ReservationsService availability', () => {
       chargedEntranceGuestCount: 0,
       packageSubtotal: '37500.00',
       entranceSubtotal: '0.00',
+      extrasSubtotal: '0.00',
       totalAmount: '37500.00',
     });
     expect(result.payment).toEqual({
@@ -578,6 +581,55 @@ describe('ReservationsService availability', () => {
       requiredAmount: '37500.00',
     });
     expect(result).not.toHaveProperty('deposit');
+  });
+
+  it('authoritatively prices extras and applies an early check-in schedule', async () => {
+    const extraId = 'b9271c63-36dc-4c1e-adc6-27d58b019ba8';
+    database.package.findFirst.mockResolvedValue({
+      id: '1dd95db8-50b9-439d-b42a-78d29ba7412b',
+      name: 'Family Overnight',
+      slug: 'family-overnight',
+      status: 'ACTIVE',
+      type: 'OVERNIGHT',
+      pricingMode: 'FIXED',
+      basePrice: new Prisma.Decimal('12500.00'),
+      weekdayPricePerGuest: null,
+      weekendPricePerGuest: null,
+      includedGuests: null,
+      maxGuests: 8,
+      inclusions: [],
+      requirements: [],
+    });
+    database.bookingExtra.findMany.mockResolvedValue([
+      {
+        id: extraId,
+        name: 'Early Check-in',
+        status: 'ACTIVE',
+        applicablePackageTypes: ['OVERNIGHT'],
+        pricingMode: 'FLAT',
+        price: new Prisma.Decimal('500.00'),
+        maxQuantity: null,
+        effect: 'EARLY_CHECK_IN',
+        earlyCheckInTime: '10:00',
+      },
+    ]);
+
+    const result = await service.quotePublic({
+      packageId: '1dd95db8-50b9-439d-b42a-78d29ba7412b',
+      startDate: '2026-09-10',
+      endDate: '2026-09-11',
+      guestCount: 2,
+      selectedExtras: [{ extraId }],
+    });
+
+    expect(result.extras).toEqual([
+      expect.objectContaining({ id: extraId, subtotal: '500.00' }),
+    ]);
+    expect(result.pricing).toMatchObject({
+      extrasSubtotal: '500.00',
+      totalAmount: '13000.00',
+    });
+    expect(result.schedule.checkInTime).toBe('10:00');
   });
 
   it('looks up a reservation using both reference and normalized email', async () => {

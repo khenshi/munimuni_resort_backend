@@ -42,15 +42,28 @@ export const PUBLIC_RESERVATION_QUOTE_EXAMPLE = {
     chargedEntranceGuestCount: 0,
     packageSubtotal: '37500.00',
     entranceSubtotal: '0.00',
-    totalAmount: '37500.00',
+    extrasSubtotal: '500.00',
+    totalAmount: '38000.00',
   },
+  extras: [
+    {
+      id: 'b9271c63-36dc-4c1e-adc6-27d58b019ba8',
+      name: 'Early Check-in',
+      pricingMode: 'FLAT',
+      unitPrice: '500.00',
+      quantity: 1,
+      subtotal: '500.00',
+      effect: 'EARLY_CHECK_IN',
+      earlyCheckInTime: '10:00',
+    },
+  ],
   schedule: toStaySchedule('OVERNIGHT', '2026-09-10', '2026-09-13', {
-    checkInTime: '14:00',
+    checkInTime: '10:00',
     checkOutTime: '12:00',
   }),
   payment: {
     fullPaymentRequired: true,
-    requiredAmount: '37500.00',
+    requiredAmount: '38000.00',
   },
 };
 

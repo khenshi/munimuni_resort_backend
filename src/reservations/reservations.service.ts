@@ -12,6 +12,9 @@ import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import {
   AccommodationUnitStatus,
+  BookingExtraEffect,
+  BookingExtraPricingMode,
+  BookingExtraStatus,
   PackagePricingMode,
   PackageStatus,
   PackageType,
@@ -175,13 +178,17 @@ export class ReservationsService {
       startDate,
       endDate,
       dto.guestCount,
+      dto.selectedExtras,
     );
     const snapshot = bookingPaymentSnapshotSchema.parse({
-      version: 2,
+      version: 3,
       schedule:
         packageRecord.type === PackageType.OVERNIGHT
           ? {
-              checkInTime: settings.overnightCheckInTime,
+              checkInTime:
+                pricing.extras.find(
+                  (extra) => extra.effect === BookingExtraEffect.EARLY_CHECK_IN,
+                )?.earlyCheckInTime ?? settings.overnightCheckInTime,
               checkOutTime: settings.overnightCheckOutTime,
             }
           : {
@@ -224,10 +231,12 @@ export class ReservationsService {
         phone: dto.phone,
       },
       specialRequests: dto.specialRequests ?? null,
+      extras: pricing.extras,
       pricing: {
         chargedEntranceGuestCount: pricing.chargedEntranceGuestCount,
         packageSubtotal: pricing.packageSubtotal.toFixed(2),
         entranceSubtotal: pricing.entranceSubtotal.toFixed(2),
+        extrasSubtotal: pricing.extrasSubtotal.toFixed(2),
         totalAmount: pricing.totalAmount.toFixed(2),
       },
       policy: {
@@ -489,6 +498,7 @@ export class ReservationsService {
       startDate,
       endDate,
       dto.guestCount,
+      dto.selectedExtras,
     );
 
     return {
@@ -522,15 +532,20 @@ export class ReservationsService {
         chargedEntranceGuestCount: pricing.chargedEntranceGuestCount,
         packageSubtotal: pricing.packageSubtotal.toFixed(2),
         entranceSubtotal: pricing.entranceSubtotal.toFixed(2),
+        extrasSubtotal: pricing.extrasSubtotal.toFixed(2),
         totalAmount: pricing.totalAmount.toFixed(2),
       },
+      extras: pricing.extras,
       schedule: toStaySchedule(
         packageRecord.type,
         this.toDateString(startDate),
         this.toDateString(endDate),
         packageRecord.type === PackageType.OVERNIGHT
           ? {
-              checkInTime: settings.overnightCheckInTime,
+              checkInTime:
+                pricing.extras.find(
+                  (extra) => extra.effect === BookingExtraEffect.EARLY_CHECK_IN,
+                )?.earlyCheckInTime ?? settings.overnightCheckInTime,
               checkOutTime: settings.overnightCheckOutTime,
             }
           : {
@@ -833,6 +848,7 @@ export class ReservationsService {
     startDate: Date,
     endDate: Date,
     guestCount: number,
+    selectedExtras: Array<{ extraId: string; quantity?: number }> = [],
   ): Promise<{
     packageBasePrice: Prisma.Decimal | null;
     entrancePricePerGuest: Prisma.Decimal | null;
@@ -840,8 +856,95 @@ export class ReservationsService {
     packageSubtotal: Prisma.Decimal;
     entranceSubtotal: Prisma.Decimal;
     totalAmount: Prisma.Decimal;
+    extrasSubtotal: Prisma.Decimal;
+    extras: Array<{
+      id: string;
+      name: string;
+      pricingMode: BookingExtraPricingMode;
+      unitPrice: string;
+      quantity: number;
+      subtotal: string;
+      effect: BookingExtraEffect;
+      earlyCheckInTime: string | null;
+    }>;
   }> {
     const zero = new Prisma.Decimal(0);
+    const extraIds = selectedExtras.map(({ extraId }) => extraId);
+    if (new Set(extraIds).size !== extraIds.length) {
+      throw new BadRequestException(
+        'Each booking extra may be selected only once',
+      );
+    }
+    const catalog = extraIds.length
+      ? await database.bookingExtra.findMany({
+          where: { id: { in: extraIds } },
+        })
+      : [];
+    if (catalog.length !== extraIds.length) {
+      throw new BadRequestException('Every selected booking extra must exist');
+    }
+    const numberOfNights = this.numberOfNights(
+      packageRecord.type,
+      startDate,
+      endDate,
+    );
+    const extras = selectedExtras.map((selection) => {
+      const extra = catalog.find(({ id }) => id === selection.extraId)!;
+      if (
+        extra.status !== BookingExtraStatus.ACTIVE ||
+        !extra.applicablePackageTypes.includes(packageRecord.type)
+      ) {
+        throw new ConflictException(
+          'Selected booking extra is inactive or not applicable',
+        );
+      }
+      const isQuantity =
+        extra.pricingMode === BookingExtraPricingMode.PER_QUANTITY;
+      if (isQuantity !== (selection.quantity !== undefined)) {
+        throw new BadRequestException(
+          isQuantity
+            ? 'Per-quantity extras require a quantity'
+            : 'Quantity is allowed only for per-quantity extras',
+        );
+      }
+      if (
+        selection.quantity !== undefined &&
+        (extra.maxQuantity === null || selection.quantity > extra.maxQuantity)
+      ) {
+        throw new BadRequestException(
+          'Selected booking extra quantity exceeds its maximum',
+        );
+      }
+      const quantity =
+        extra.pricingMode === BookingExtraPricingMode.PER_GUEST
+          ? guestCount
+          : extra.pricingMode === BookingExtraPricingMode.PER_NIGHT
+            ? numberOfNights
+            : (selection.quantity ?? 1);
+      const subtotal = extra.price.mul(quantity);
+      return {
+        id: extra.id,
+        name: extra.name,
+        pricingMode: extra.pricingMode,
+        unitPrice: extra.price.toFixed(2),
+        quantity,
+        subtotal: subtotal.toFixed(2),
+        effect: extra.effect,
+        earlyCheckInTime: extra.earlyCheckInTime,
+      };
+    });
+    if (
+      extras.filter(({ effect }) => effect !== BookingExtraEffect.NONE).length >
+      1
+    ) {
+      throw new BadRequestException(
+        'Only one schedule-changing extra may be selected',
+      );
+    }
+    const extrasSubtotal = extras.reduce(
+      (total, extra) => total.add(extra.subtotal),
+      zero,
+    );
     if (packageRecord.type === PackageType.OVERNIGHT) {
       if (!packageRecord.basePrice) {
         throw new ConflictException('Package pricing is incomplete');
@@ -855,7 +958,9 @@ export class ReservationsService {
         chargedEntranceGuestCount: 0,
         packageSubtotal,
         entranceSubtotal: zero,
-        totalAmount: packageSubtotal,
+        extrasSubtotal,
+        extras,
+        totalAmount: packageSubtotal.add(extrasSubtotal),
       };
     }
 
@@ -876,7 +981,9 @@ export class ReservationsService {
       chargedEntranceGuestCount,
       packageSubtotal,
       entranceSubtotal,
-      totalAmount: packageSubtotal.add(entranceSubtotal),
+      extrasSubtotal,
+      extras,
+      totalAmount: packageSubtotal.add(entranceSubtotal).add(extrasSubtotal),
     };
   }
 

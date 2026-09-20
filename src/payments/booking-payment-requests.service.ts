@@ -305,6 +305,7 @@ export class BookingPaymentRequestsService {
           dto.email,
           dto.phone,
           dto.specialRequests ?? null,
+          dto.selectedExtras,
           dto.quotedTotalAmount,
           dto.amount,
           dto.method,
@@ -322,6 +323,7 @@ export class BookingPaymentRequestsService {
       stay: snapshot.stay,
       contact: snapshot.contact,
       specialRequests: snapshot.specialRequests,
+      extras: snapshot.extras,
       pricing: snapshot.pricing,
       schedule: toStaySchedule(
         snapshot.package.type,

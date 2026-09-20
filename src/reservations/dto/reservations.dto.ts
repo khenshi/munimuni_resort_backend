@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { stayScheduleSchema } from '../stay-schedule';
 import { guestPhoneInputSchema } from '../../guests/guest-normalization';
 import { paymentSummarySchema } from '../../payments/dto/payments.dto';
+import { bookingExtraSnapshotSchema } from '../booking-payment-snapshot';
 
 const id = z.uuid();
 const date = z.iso.date();
@@ -33,6 +34,18 @@ const emailInput = z
 const nullableText = (max: number) =>
   z.string().trim().max(max).nullable().optional();
 const money = z.string().regex(/^\d{1,10}\.\d{2}$/);
+export const bookingExtraSelectionSchema = z.object({
+  extraId: id,
+  quantity: z.number().int().min(1).max(100).optional(),
+});
+export const bookingExtraSelectionsSchema = z.preprocess((value) => {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return value;
+  }
+}, z.array(bookingExtraSelectionSchema).max(20).default([]));
 const availabilityReason = z.enum([
   'GUEST_LIMIT_EXCEEDED',
   'DAY_TOUR_CAPACITY_EXCEEDED',
@@ -113,6 +126,7 @@ export class CreatePublicReservationDto extends createZodDto(
       email: emailInput,
       phone: guestPhoneInputSchema,
       specialRequests: nullableText(2000),
+      selectedExtras: bookingExtraSelectionsSchema,
     })
     .refine(({ startDate, endDate }) => !endDate || endDate > startDate, {
       path: ['endDate'],
@@ -126,6 +140,7 @@ const quoteInput = z
     startDate: date,
     endDate: date.optional(),
     guestCount: z.number().int().min(1).max(1000),
+    selectedExtras: bookingExtraSelectionsSchema,
   })
   .refine(({ startDate, endDate }) => !endDate || endDate > startDate, {
     path: ['endDate'],
@@ -241,8 +256,10 @@ export class PublicReservationQuoteResponseDto extends createZodDto(
       chargedEntranceGuestCount: z.number().int().nonnegative(),
       packageSubtotal: money,
       entranceSubtotal: money,
+      extrasSubtotal: money,
       totalAmount: money,
     }),
+    extras: z.array(bookingExtraSnapshotSchema),
     schedule: stayScheduleSchema,
     payment: z.object({
       fullPaymentRequired: z.literal(true),

@@ -2,9 +2,22 @@ import { z } from 'zod';
 import { legacyStayTimes, stayTimePolicySchema } from './stay-schedule';
 
 const money = z.string().regex(/^(?:0|[1-9]\d{0,9})\.\d{2}$/);
+export const bookingExtraSnapshotSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  pricingMode: z.enum(['FLAT', 'PER_GUEST', 'PER_NIGHT', 'PER_QUANTITY']),
+  unitPrice: money,
+  quantity: z.number().int().positive(),
+  subtotal: money,
+  effect: z.enum(['NONE', 'EARLY_CHECK_IN']),
+  earlyCheckInTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .nullable(),
+});
 
 const snapshotFields = z.object({
-  version: z.union([z.literal(1), z.literal(2)]),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   schedule: stayTimePolicySchema.optional(),
   package: z.object({
     id: z.uuid(),
@@ -39,10 +52,12 @@ const snapshotFields = z.object({
     phone: z.string(),
   }),
   specialRequests: z.string().nullable(),
+  extras: z.array(bookingExtraSnapshotSchema).default([]),
   pricing: z.object({
     chargedEntranceGuestCount: z.number().int().nonnegative(),
     packageSubtotal: money,
     entranceSubtotal: money,
+    extrasSubtotal: money.default('0.00'),
     totalAmount: money,
   }),
   policy: z.object({
@@ -53,7 +68,7 @@ const snapshotFields = z.object({
 
 export const bookingPaymentSnapshotSchema = snapshotFields.superRefine(
   (snapshot, ctx) => {
-    if (snapshot.version === 2 && !snapshot.schedule) {
+    if (snapshot.version >= 2 && !snapshot.schedule) {
       ctx.addIssue({
         code: 'custom',
         path: ['schedule'],
@@ -61,7 +76,7 @@ export const bookingPaymentSnapshotSchema = snapshotFields.superRefine(
       });
     }
     if (
-      snapshot.version === 2 &&
+      snapshot.version >= 2 &&
       snapshot.package.type === 'DAY_TOUR' &&
       snapshot.schedule &&
       snapshot.schedule.checkInTime >= snapshot.schedule.checkOutTime
@@ -80,11 +95,12 @@ export const bookingPaymentPublicSnapshotSchema = snapshotFields.pick({
   stay: true,
   contact: true,
   specialRequests: true,
+  extras: true,
   pricing: true,
 });
 
 export function snapshotStayTimes(snapshot: BookingPaymentSnapshot) {
-  return snapshot.version === 2 && snapshot.schedule
+  return snapshot.version >= 2 && snapshot.schedule
     ? snapshot.schedule
     : legacyStayTimes(snapshot.package.type);
 }

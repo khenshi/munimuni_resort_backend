@@ -1,7 +1,7 @@
 # Current Plan: Milestone 17 — Booking Extras
 
-**Status:** In progress. Part 1 catalog foundation is implemented; Part 2
-authoritative quote, checkout pricing, and payment-request snapshots is next.
+**Status:** In progress. Parts 1 and 2 are implemented; Part 3 reservation
+persistence and stay behavior is next.
 Backend implementation before this milestone is complete through Milestone 16.
 
 **Last updated:** 2026-09-20
@@ -121,6 +121,15 @@ and 3.
   authoritative calculator.
 
 ### Part 2 — authoritative pricing and snapshots
+
+**Implemented 2026-09-20.** Quote and multipart checkout accept selected extra
+IDs and permitted quantities. The authoritative calculator resolves the active
+catalog, validates applicability and conflicts, calculates all four pricing
+modes, returns line snapshots and `extrasSubtotal`, and includes extras in the
+full-payment total. Checkout recalculates the same data transactionally,
+includes selections in its idempotency fingerprint, and stores version 3
+snapshots while version 1/2 parsing remains supported. Early check-in is
+reflected in the quoted and snapshotted effective schedule.
 
 - Add selections to quote and checkout inputs.
 - Resolve catalog rows and calculate extra line subtotals inside the existing

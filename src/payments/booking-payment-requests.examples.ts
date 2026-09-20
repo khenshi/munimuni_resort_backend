@@ -40,10 +40,12 @@ export const BOOKING_PAYMENT_REQUEST_EXAMPLE: BookingPaymentRequestResponseDto =
         phone: '+639171234567',
       },
       specialRequests: null,
+      extras: [],
       pricing: {
         chargedEntranceGuestCount: 2,
         packageSubtotal: '0.00',
         entranceSubtotal: '1200.00',
+        extrasSubtotal: '0.00',
         totalAmount: '1200.00',
       },
     },
