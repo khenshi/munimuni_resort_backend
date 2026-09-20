@@ -15,30 +15,28 @@ changes remain separately authorized.
 ## Current foundation
 
 - Backend milestones 1–17 are implemented and verified.
-- The canonical frontend contract is
-  [`docs/frontend-integration-guide.md`](../frontend-integration-guide.md).
+- The canonical Milestone 17 frontend handoff is
+  [`docs/frontend-integration-guide.md`](../frontend-integration-guide.md),
+  covering the public booking and admin/staff frontends.
 - Frontend contract integration for Milestones 1–16 was already complete;
-  Milestone 17 booking extras was the only remaining frontend integration and
-  is now documented in the guide.
+  their transition records remain archived, and Milestone 17 booking extras was
+  the only remaining frontend integration.
 - The isolated Docker test target passes all 29 migrations with no schema drift,
   393 unit tests, and 132 route E2E tests.
 - Booking extras cover catalog management, authoritative pricing, immutable
   snapshots, and saved early-check-in schedules.
 
-## Frontend contract handoff (complete)
+## Milestone 17 frontend handoff (complete)
 
-- The frontend uses quote → combined checkout/payment-proof submission → review;
-  retired unpaid creation routes continue to return `410`.
-- It discovers active extras by package type, submits only IDs and permitted
-  quantities, and renders authoritative lines plus `extrasSubtotal`.
+- The public frontend discovers active extras by package type, includes only
+  selected IDs and permitted quantities in quote and checkout, and renders
+  authoritative lines plus `extrasSubtotal`.
 - It keeps idempotency keys stable only for identical retries. Changed booking,
   extras, amount, or proof requires a new key and quote.
-- It supports every payment-review state without promising inventory during
-  reconciliation.
-- It supports saved Manila schedules, occupants, assignments, stay readiness,
-  overdue stays, and independent rental blockers.
-- It preserves decimal strings, secure refresh cookies, private proof URL expiry,
-  permission-aware controls, and explicit error handling.
+- It handles every payment-review state without promising inventory during
+  reconciliation, and renders the saved Early Check-in schedule.
+- The admin/staff frontend manages the catalog with explicit permissions and
+  reviews the immutable extra snapshots during payment approval.
 
 ## Remaining non-production verification
 

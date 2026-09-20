@@ -3,8 +3,8 @@
 Start with the repository-wide [agent instructions](../AGENTS.md) and the
 [current plan](./plans/current.md).
 
-- [Frontend integration guide](./frontend-integration-guide.md) — canonical
-  customer and staff API workflows, contracts, and release notes
+- [Milestone 17 frontend integration guide](./frontend-integration-guide.md) —
+  booking-extras handoff for the public booking and admin/staff frontends
 - [Test accounts](./test-accounts.md) — development-only seeded accounts and
   records
 - [Plan archives](./plans/archives/README.md) — completed milestones and
