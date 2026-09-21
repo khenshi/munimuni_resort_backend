@@ -204,6 +204,38 @@ export const ACCOMMODATION_TYPE_EXAMPLE = {
   updatedAt: '2026-08-20T08:00:00.000Z',
 };
 
+export const CREATE_ACCOMMODATION_TYPE_EXAMPLE = {
+  ...ACCOMMODATION_TYPE_EXAMPLE,
+  generatedUnits: [
+    {
+      id: '88c9c5ef-d0ec-45dd-94eb-ac36d8eb0b43',
+      code: 'DLX-01',
+      name: 'Deluxe Room 1',
+      status: 'ACTIVE',
+    },
+  ],
+};
+
+export const UPDATE_ACCOMMODATION_TYPE_EXAMPLE = {
+  ...ACCOMMODATION_TYPE_EXAMPLE,
+  unitCount: 5,
+  activeUnitCount: 4,
+  generatedUnits: [
+    {
+      id: '58e1a402-4fcb-4c98-b145-a4ac8456b204',
+      code: 'DLX-04',
+      name: 'Deluxe Room 4',
+      status: 'ACTIVE',
+    },
+    {
+      id: 'bd10e152-13d8-45db-97c2-9c9616be7fd8',
+      code: 'DLX-05',
+      name: 'Deluxe Room 5',
+      status: 'ACTIVE',
+    },
+  ],
+};
+
 export const ACCOMMODATION_UNIT_EXAMPLE = {
   id: '88c9c5ef-d0ec-45dd-94eb-ac36d8eb0b43',
   code: 'D-01',

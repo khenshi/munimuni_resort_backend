@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   HttpStatus,
   Param,
   Patch,
@@ -9,7 +11,12 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Request } from 'express';
 import { ZodResponse } from 'nestjs-zod';
 import {
@@ -32,7 +39,9 @@ import {
   ACCOMMODATION_UNIT_LIST_EXAMPLE,
   AMENITY_EXAMPLE,
   AMENITY_LIST_EXAMPLE,
+  CREATE_ACCOMMODATION_TYPE_EXAMPLE,
   PUBLIC_ACCOMMODATION_TYPE_LIST_EXAMPLE,
+  UPDATE_ACCOMMODATION_TYPE_EXAMPLE,
 } from '../common/http/swagger-success.examples';
 import { AccommodationsService } from './accommodations.service';
 import {
@@ -43,6 +52,7 @@ import {
   AmenityListResponseDto,
   AmenityResponseDto,
   CreateAccommodationTypeDto,
+  CreateAccommodationTypeResponseDto,
   CreateAccommodationUnitDto,
   CreateAmenityDto,
   ListAccommodationTypesQueryDto,
@@ -51,6 +61,7 @@ import {
   PublicAccommodationTypeListResponseDto,
   ResourceIdParamsDto,
   UpdateAccommodationTypeDto,
+  UpdateAccommodationTypeResponseDto,
   UpdateAccommodationUnitDto,
   UpdateAmenityDto,
 } from './dto/accommodations.dto';
@@ -64,23 +75,25 @@ export class AccommodationTypesController {
 
   @Post()
   @RequirePermissions('accommodations:create')
-  @ApiOperation({ summary: 'Create an inactive accommodation type' })
+  @ApiOperation({ summary: 'Create an accommodation type with optional units' })
   @ApiValidationError()
-  @ApiConflictError('Accommodation type name is already in use')
+  @ApiConflictError(
+    'Accommodation type name or generated unit code is already in use',
+  )
   @ApiSuccessExample(
-    AccommodationTypeResponseDto,
-    ACCOMMODATION_TYPE_EXAMPLE,
+    CreateAccommodationTypeResponseDto,
+    CREATE_ACCOMMODATION_TYPE_EXAMPLE,
     HttpStatus.CREATED,
   )
   @ZodResponse({
     status: HttpStatus.CREATED,
-    type: AccommodationTypeResponseDto,
+    type: CreateAccommodationTypeResponseDto,
   })
   create(
     @CurrentUser() actor: AccessTokenPayload,
     @Body() dto: CreateAccommodationTypeDto,
     @Req() request: Request,
-  ): Promise<AccommodationTypeResponseDto> {
+  ): Promise<CreateAccommodationTypeResponseDto> {
     return this.accommodations.createType(actor, dto, this.context(request));
   }
 
@@ -117,18 +130,28 @@ export class AccommodationTypesController {
 
   @Patch(':id')
   @RequirePermissions('accommodations:update')
-  @ApiOperation({ summary: 'Update an accommodation type and its amenities' })
+  @ApiOperation({
+    summary: 'Update an accommodation type and optionally add physical units',
+  })
   @ApiValidationError()
   @ApiNotFoundError('Accommodation type not found')
-  @ApiConflictError('Accommodation type name is already in use')
-  @ApiSuccessExample(AccommodationTypeResponseDto, ACCOMMODATION_TYPE_EXAMPLE)
-  @ZodResponse({ status: HttpStatus.OK, type: AccommodationTypeResponseDto })
+  @ApiConflictError(
+    'Accommodation type name or generated unit code is already in use, or the physical-unit target is below the current total',
+  )
+  @ApiSuccessExample(
+    UpdateAccommodationTypeResponseDto,
+    UPDATE_ACCOMMODATION_TYPE_EXAMPLE,
+  )
+  @ZodResponse({
+    status: HttpStatus.OK,
+    type: UpdateAccommodationTypeResponseDto,
+  })
   update(
     @CurrentUser() actor: AccessTokenPayload,
     @Param() params: ResourceIdParamsDto,
     @Body() dto: UpdateAccommodationTypeDto,
     @Req() request: Request,
-  ): Promise<AccommodationTypeResponseDto> {
+  ): Promise<UpdateAccommodationTypeResponseDto> {
     return this.accommodations.updateType(
       actor,
       params.id,
@@ -173,6 +196,27 @@ export class AccommodationUnitsController {
     @Req() request: Request,
   ): Promise<AccommodationUnitResponseDto> {
     return this.accommodations.createUnit(actor, dto, this.context(request));
+  }
+
+  @Delete(':id')
+  @RequirePermissions('accommodations:update')
+  @ApiOperation({
+    summary: 'Permanently delete an inactive accommodation unit',
+  })
+  @ApiNotFoundError('Accommodation unit not found')
+  @ApiConflictError('Accommodation unit has reservation history')
+  @ApiResponse({ status: HttpStatus.NO_CONTENT, description: 'Unit deleted' })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async delete(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: ResourceIdParamsDto,
+    @Req() request: Request,
+  ): Promise<void> {
+    await this.accommodations.deleteUnit(
+      actor,
+      params.id,
+      this.context(request),
+    );
   }
 
   @Get()

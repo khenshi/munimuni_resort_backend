@@ -11,6 +11,7 @@ import {
   ACCOMMODATION_TYPE_EXAMPLE,
   ACCOMMODATION_TYPE_LIST_EXAMPLE,
   ACCOMMODATION_UNIT_EXAMPLE,
+  CREATE_ACCOMMODATION_TYPE_EXAMPLE,
   PUBLIC_ACCOMMODATION_TYPE_LIST_EXAMPLE,
 } from '../src/common/http/swagger-success.examples';
 
@@ -18,15 +19,23 @@ describe('Accommodation inventory routes (e2e)', () => {
   let app: INestApplication<App>;
   let tokens: TokenService;
   let createdUnitDto: unknown;
+  let updatedTypeDto: unknown;
   const accommodations = {
     createAmenity: jest.fn(),
     listAmenities: jest.fn(),
     updateAmenity: jest.fn(),
-    createType: jest.fn(),
+    createType: jest.fn().mockResolvedValue(CREATE_ACCOMMODATION_TYPE_EXAMPLE),
     listTypes: jest.fn(),
     listPublicTypes: jest.fn(),
     getType: jest.fn(),
-    updateType: jest.fn(),
+    updateType: jest.fn((_actor: unknown, _id: string, dto: unknown) => {
+      updatedTypeDto = dto;
+      return Promise.resolve({
+        ...ACCOMMODATION_TYPE_EXAMPLE,
+        generatedUnits: [],
+      });
+    }),
+    deleteUnit: jest.fn().mockResolvedValue(undefined),
     createUnit: jest.fn((_actor: unknown, dto: unknown) => {
       createdUnitDto = dto;
       return Promise.resolve(ACCOMMODATION_UNIT_EXAMPLE);
@@ -52,6 +61,7 @@ describe('Accommodation inventory routes (e2e)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     createdUnitDto = undefined;
+    updatedTypeDto = undefined;
     accommodations.listPublicTypes.mockResolvedValue(
       PUBLIC_ACCOMMODATION_TYPE_LIST_EXAMPLE,
     );
@@ -115,6 +125,64 @@ describe('Accommodation inventory routes (e2e)', () => {
       .send({ name: 'Invalid Room', maxGuests: 0 })
       .expect(400);
     expect(accommodations.createType).not.toHaveBeenCalled();
+  });
+
+  it('normalizes generated unit prefixes and passes the provisioning contract', async () => {
+    const token = await accessToken(tokens, ['accommodations:create']);
+    await request(app.getHttpServer())
+      .post('/api/v1/accommodation-types')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Deluxe Room',
+        maxGuests: 4,
+        status: 'ACTIVE',
+        amenityIds: [],
+        unitGeneration: { count: 2, codePrefix: ' dlx ' },
+      })
+      .expect(201)
+      .expect(CREATE_ACCOMMODATION_TYPE_EXAMPLE);
+
+    expect(accommodations.createType).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        name: 'Deluxe Room',
+        maxGuests: 4,
+        status: 'ACTIVE',
+        amenityIds: [],
+        unitGeneration: { count: 2, codePrefix: 'DLX' },
+      },
+      expect.anything(),
+    );
+  });
+
+  it('normalizes edit-time provisioning and passes the target contract', async () => {
+    const token = await accessToken(tokens, ['accommodations:update']);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/accommodation-types/${ACCOMMODATION_TYPE_EXAMPLE.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        unitProvisioning: { targetCount: 5, codePrefix: ' dlx ' },
+      })
+      .expect(200);
+
+    expect(accommodations.updateType).toHaveBeenCalledTimes(1);
+    expect(updatedTypeDto).toEqual({
+      unitProvisioning: { targetCount: 5, codePrefix: 'DLX' },
+    });
+  });
+
+  it('deletes an inactive accommodation unit with update permission', async () => {
+    const token = await accessToken(tokens, ['accommodations:update']);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/accommodation-units/${ACCOMMODATION_UNIT_EXAMPLE.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(204);
+
+    expect(accommodations.deleteUnit).toHaveBeenCalledWith(
+      expect.anything(),
+      ACCOMMODATION_UNIT_EXAMPLE.id,
+      expect.anything(),
+    );
   });
 
   afterAll(async () => app.close());
