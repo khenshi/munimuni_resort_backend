@@ -446,3 +446,12 @@ or reload the authoritative `unitCount`; deactivating a unit changes
 The update response has the normal accommodation-type fields plus
 `generatedUnits`, using the same generated-unit shape as creation. Existing
 units are never renamed or otherwise modified by provisioning.
+
+### Permanently deleting a physical unit
+
+Staff with `accommodations:update` may call
+`DELETE /api/v1/accommodation-units/:id` for an inactive unit that has no
+reservation assignments or active occupancy. The endpoint returns `204 No
+Content` and records an audit event. Active units must be deactivated first;
+units with reservation history or current occupancy cannot be permanently
+deleted and return a conflict so historical inventory remains intact.

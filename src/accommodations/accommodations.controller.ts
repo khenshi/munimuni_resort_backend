@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   HttpStatus,
   Param,
   Patch,
@@ -9,7 +11,12 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Request } from 'express';
 import { ZodResponse } from 'nestjs-zod';
 import {
@@ -189,6 +196,27 @@ export class AccommodationUnitsController {
     @Req() request: Request,
   ): Promise<AccommodationUnitResponseDto> {
     return this.accommodations.createUnit(actor, dto, this.context(request));
+  }
+
+  @Delete(':id')
+  @RequirePermissions('accommodations:update')
+  @ApiOperation({
+    summary: 'Permanently delete an inactive accommodation unit',
+  })
+  @ApiNotFoundError('Accommodation unit not found')
+  @ApiConflictError('Accommodation unit has reservation history')
+  @ApiResponse({ status: HttpStatus.NO_CONTENT, description: 'Unit deleted' })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async delete(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: ResourceIdParamsDto,
+    @Req() request: Request,
+  ): Promise<void> {
+    await this.accommodations.deleteUnit(
+      actor,
+      params.id,
+      this.context(request),
+    );
   }
 
   @Get()

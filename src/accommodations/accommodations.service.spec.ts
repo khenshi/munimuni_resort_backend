@@ -29,11 +29,14 @@ describe('AccommodationsService', () => {
     },
     accommodationUnit: {
       create: jest.fn(),
+      delete: jest.fn(),
       findMany: jest.fn(),
       findUnique: findAccommodationUnit,
       count: jest.fn(),
       update: jest.fn(),
     },
+    reservationUnitAssignment: { count: jest.fn() },
+    reservationUnitOccupancy: { count: jest.fn() },
     amenity: { count: jest.fn() },
     package: { count: jest.fn() },
     $queryRaw: jest.fn(),
@@ -485,6 +488,55 @@ describe('AccommodationsService', () => {
       'An active accommodation type must retain at least one active unit',
     );
     expect(database.accommodationUnit.update).not.toHaveBeenCalled();
+  });
+
+  it('deletes an inactive unreferenced unit and records the audit event', async () => {
+    const unit = {
+      ...generatedUnit('unit-1', 'DLX-01', 1),
+      status: AccommodationUnitStatus.INACTIVE,
+    };
+    database.accommodationUnit.findUnique.mockResolvedValue(unit);
+    database.reservationUnitAssignment.count.mockResolvedValue(0);
+    database.reservationUnitOccupancy.count.mockResolvedValue(0);
+    database.accommodationUnit.delete.mockResolvedValue(unit);
+
+    await expect(
+      service.deleteUnit(actor, unit.id, {}),
+    ).resolves.toBeUndefined();
+    expect(database.accommodationUnit.delete).toHaveBeenCalledWith({
+      where: { id: unit.id },
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'ACCOMMODATION_UNIT_DELETED',
+        targetId: unit.id,
+      }),
+      database,
+    );
+  });
+
+  it('does not delete an active or referenced unit', async () => {
+    const activeUnit = {
+      ...generatedUnit('unit-1', 'DLX-01', 1),
+      status: AccommodationUnitStatus.ACTIVE,
+    };
+    database.accommodationUnit.findUnique.mockResolvedValue(activeUnit);
+    await expect(service.deleteUnit(actor, activeUnit.id, {})).rejects.toThrow(
+      'Deactivate the accommodation unit before permanently deleting it',
+    );
+    expect(database.accommodationUnit.delete).not.toHaveBeenCalled();
+
+    const referencedUnit = {
+      ...generatedUnit('unit-2', 'DLX-02', 2),
+      status: AccommodationUnitStatus.INACTIVE,
+    };
+    database.accommodationUnit.findUnique.mockResolvedValue(referencedUnit);
+    database.reservationUnitAssignment.count.mockResolvedValue(1);
+    database.reservationUnitOccupancy.count.mockResolvedValue(0);
+    await expect(
+      service.deleteUnit(actor, referencedUnit.id, {}),
+    ).rejects.toThrow('reservation history or is currently occupied');
+    expect(database.accommodationUnit.delete).not.toHaveBeenCalled();
   });
 
   it('only queries active types with active units for the public catalog', async () => {

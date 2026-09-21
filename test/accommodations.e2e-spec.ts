@@ -35,6 +35,7 @@ describe('Accommodation inventory routes (e2e)', () => {
         generatedUnits: [],
       });
     }),
+    deleteUnit: jest.fn().mockResolvedValue(undefined),
     createUnit: jest.fn((_actor: unknown, dto: unknown) => {
       createdUnitDto = dto;
       return Promise.resolve(ACCOMMODATION_UNIT_EXAMPLE);
@@ -168,6 +169,20 @@ describe('Accommodation inventory routes (e2e)', () => {
     expect(updatedTypeDto).toEqual({
       unitProvisioning: { targetCount: 5, codePrefix: 'DLX' },
     });
+  });
+
+  it('deletes an inactive accommodation unit with update permission', async () => {
+    const token = await accessToken(tokens, ['accommodations:update']);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/accommodation-units/${ACCOMMODATION_UNIT_EXAMPLE.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(204);
+
+    expect(accommodations.deleteUnit).toHaveBeenCalledWith(
+      expect.anything(),
+      ACCOMMODATION_UNIT_EXAMPLE.id,
+      expect.anything(),
+    );
   });
 
   afterAll(async () => app.close());

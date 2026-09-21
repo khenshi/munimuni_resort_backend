@@ -716,6 +716,52 @@ export class AccommodationsService {
     }
   }
 
+  async deleteUnit(
+    actor: AccessTokenPayload,
+    id: string,
+    context: SessionContext,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (transaction) => {
+      const before = await transaction.accommodationUnit.findUnique({
+        where: { id },
+        select: unitSelect,
+      });
+      if (!before) throw new NotFoundException('Accommodation unit not found');
+      if (before.status === AccommodationUnitStatus.ACTIVE) {
+        throw new BadRequestException(
+          'Deactivate the accommodation unit before permanently deleting it',
+        );
+      }
+
+      const [assignmentCount, occupancyCount] = await Promise.all([
+        transaction.reservationUnitAssignment.count({
+          where: { accommodationUnitId: id },
+        }),
+        transaction.reservationUnitOccupancy.count({
+          where: { accommodationUnitId: id },
+        }),
+      ]);
+      if (assignmentCount > 0 || occupancyCount > 0) {
+        throw new ConflictException(
+          'This accommodation unit cannot be deleted because it has reservation history or is currently occupied',
+        );
+      }
+
+      await transaction.accommodationUnit.delete({ where: { id } });
+      await this.audit.record(
+        {
+          actorUserId: actor.sub,
+          action: 'ACCOMMODATION_UNIT_DELETED',
+          targetType: 'ACCOMMODATION_UNIT',
+          targetId: id,
+          details: { before: this.unitSnapshot(before) },
+          context,
+        },
+        transaction,
+      );
+    });
+  }
+
   private async assertActiveAmenities(
     transaction: Prisma.TransactionClient,
     amenityIds: string[],
