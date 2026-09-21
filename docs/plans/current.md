@@ -1,19 +1,35 @@
-# Current Plan: Optional Accommodation Unit Auto-Provisioning
+# Current Plan: Accommodation Unit Auto-Provisioning
 
-**Status:** Active. Frontend contract integration is complete through Milestone
-17; Milestone 18 adds optional physical-unit generation when staff create an
-accommodation type.
+**Status:** Completed. Milestone 18 creation-time generation and Phase 1
+edit-time target provisioning are implemented.
 
 **Last updated:** 2026-09-21
 
+## Completion record
+
+- Added optional `unitGeneration` validation and atomic type/unit/audit creation.
+- Added ordered `generatedUnits` to create responses while preserving existing
+  list, detail, public, and manual-unit contracts.
+- Added focused service and route regression coverage.
+- Added retry-safe edit-time target provisioning under an accommodation-type
+  row lock. Equal targets are no-ops, higher targets create only the missing
+  units, and lower targets are rejected without mutations.
+- Added ordered `generatedUnits` to update responses and preserved manual unit
+  management, list, detail, and public contracts.
+- Expanded service regressions to cover exact three-unit creation, three-to-five
+  increases, already-reached targets, rejected decreases, serialized concurrent
+  target requests, duplicate-code conflicts, and unit/audit failure paths.
+- Verified with `npm run lint`, `npm run format:check`, `npm test -- --runInBand`,
+  `npm run build`, `npm run test:e2e`, and `git diff --check`.
+
 ## Goal
 
-Allow authorized staff to create an accommodation type and optionally provision
-its initial physical units in one atomic request. The backend generates stable
-unit codes and names so the frontend does not need to coordinate multiple unit
+Allow authorized staff to create an accommodation type with initial physical
+units and later increase its authoritative total safely. The backend generates
+stable unit codes and names so the frontend does not coordinate multiple unit
 creation requests.
 
-## Current state
+## Starting state
 
 - `POST /api/v1/accommodation-types` creates only an inactive accommodation
   type and its amenity relationships.
@@ -76,6 +92,34 @@ Extend `POST /api/v1/accommodation-types` with an optional provisioning object:
 - No Prisma schema migration is required because provisioning is request-time
   behavior over the existing type and unit models.
 
+## Edit-time target provisioning
+
+`PATCH /api/v1/accommodation-types/:id` accepts an optional target:
+
+```json
+{
+  "unitProvisioning": {
+    "targetCount": 5,
+    "codePrefix": "DLX"
+  }
+}
+```
+
+- `targetCount` is the desired total number of associated physical-unit
+  records, including active, inactive, and maintenance units.
+- The operation locks the accommodation-type row and re-reads its units in the
+  same transaction. An identical retry therefore creates no duplicate units.
+- A higher target creates only the missing difference. Existing units are not
+  renamed, moved, or updated.
+- A target equal to the current total is a provisioning no-op.
+- A lower target returns `409 Conflict` and instructs staff to manage excess
+  units manually. It never deletes or deactivates units automatically.
+- Generated numbering continues after the highest numeric suffix matching the
+  supplied prefix or current accommodation-type name.
+- Type edits, generated units, and audit events commit or roll back together.
+- Update responses always include ordered `generatedUnits`; ordinary edits and
+  already-reached targets return an empty array.
+
 ## Frontend handoff
 
 - The staff form provides an **Automatically create physical units** option.
@@ -117,7 +161,6 @@ Extend `POST /api/v1/accommodation-types` with an optional provisioning object:
 
 ## Explicitly deferred
 
-- Automatic generation when adding units to an existing accommodation type.
 - Renumbering or renaming existing units after a type or prefix changes.
 - Deleting generated units or reusing retired unit codes.
 - Per-unit pricing, maintenance scheduling, and cleaning workflows.

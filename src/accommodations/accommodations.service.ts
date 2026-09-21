@@ -16,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   AccommodationTypeListResponseDto,
   AccommodationTypeResponseDto,
+  CreateAccommodationTypeResponseDto,
   AccommodationUnitListResponseDto,
   AccommodationUnitResponseDto,
   AmenityListResponseDto,
@@ -28,6 +29,7 @@ import {
   ListAmenitiesQueryDto,
   PublicAccommodationTypeListResponseDto,
   UpdateAccommodationTypeDto,
+  UpdateAccommodationTypeResponseDto,
   UpdateAccommodationUnitDto,
   UpdateAmenityDto,
 } from './dto/accommodations.dto';
@@ -219,10 +221,10 @@ export class AccommodationsService {
     actor: AccessTokenPayload,
     dto: CreateAccommodationTypeDto,
     context: SessionContext,
-  ): Promise<AccommodationTypeResponseDto> {
-    if (dto.status === AccommodationTypeStatus.ACTIVE) {
+  ): Promise<CreateAccommodationTypeResponseDto> {
+    if (dto.status === AccommodationTypeStatus.ACTIVE && !dto.unitGeneration) {
       throw new BadRequestException(
-        'Create the type as inactive and add an active unit before activation',
+        'An active accommodation type requires generated active units',
       );
     }
     try {
@@ -251,9 +253,62 @@ export class AccommodationsService {
           },
           transaction,
         );
-        return this.toTypeResponse(type);
+        const generatedUnits = [];
+        if (dto.unitGeneration) {
+          for (
+            let sequence = 1;
+            sequence <= dto.unitGeneration.count;
+            sequence += 1
+          ) {
+            const unit = await transaction.accommodationUnit.create({
+              data: {
+                accommodationTypeId: type.id,
+                code: `${dto.unitGeneration.codePrefix}-${String(sequence).padStart(2, '0')}`,
+                name: `${dto.name} ${sequence}`,
+                status: AccommodationUnitStatus.ACTIVE,
+              },
+              select: unitSelect,
+            });
+            generatedUnits.push({
+              id: unit.id,
+              code: unit.code,
+              name: unit.name,
+              status: unit.status,
+            });
+            await this.audit.record(
+              {
+                actorUserId: actor.sub,
+                action: 'ACCOMMODATION_UNIT_CREATED',
+                targetType: 'ACCOMMODATION_UNIT',
+                targetId: unit.id,
+                details: { after: this.unitSnapshot(unit) },
+                context,
+              },
+              transaction,
+            );
+          }
+        }
+        const after = dto.unitGeneration
+          ? await transaction.accommodationType.findUniqueOrThrow({
+              where: { id: type.id },
+              select: typeSelect,
+            })
+          : type;
+        return {
+          ...this.toTypeResponse(after),
+          generatedUnits,
+        };
       });
     } catch (error: unknown) {
+      if (
+        dto.unitGeneration &&
+        this.isUniqueConflict(error) &&
+        this.uniqueConflictMentions(error, 'code')
+      ) {
+        throw new ConflictException(
+          'Accommodation unit code is already in use',
+        );
+      }
       this.throwIfUniqueConflict(
         error,
         'Accommodation type name is already in use',
@@ -321,15 +376,36 @@ export class AccommodationsService {
     id: string,
     dto: UpdateAccommodationTypeDto,
     context: SessionContext,
-  ): Promise<AccommodationTypeResponseDto> {
+  ): Promise<UpdateAccommodationTypeResponseDto> {
     try {
       return await this.prisma.$transaction(async (transaction) => {
+        await transaction.$queryRaw(
+          Prisma.sql`SELECT id FROM accommodation_types WHERE id = ${id}::uuid FOR UPDATE`,
+        );
         const before = await transaction.accommodationType.findUnique({
           where: { id },
           select: typeSelect,
         });
         if (!before)
           throw new NotFoundException('Accommodation type not found');
+        const existingUnits = dto.unitProvisioning
+          ? await transaction.accommodationUnit.findMany({
+              where: { accommodationTypeId: id },
+              select: { code: true, name: true },
+              orderBy: [{ code: 'asc' }, { id: 'asc' }],
+            })
+          : [];
+        const currentUnitCount = dto.unitProvisioning
+          ? existingUnits.length
+          : before._count.units;
+        const unitsToCreate = dto.unitProvisioning
+          ? dto.unitProvisioning.targetCount - currentUnitCount
+          : 0;
+        if (unitsToCreate < 0) {
+          throw new ConflictException(
+            'Number of physical units cannot be reduced automatically. Deactivate excess units manually because they may have booking, availability, maintenance, or audit history.',
+          );
+        }
         if (
           dto.status === AccommodationTypeStatus.INACTIVE &&
           before.status === AccommodationTypeStatus.ACTIVE
@@ -348,7 +424,8 @@ export class AccommodationsService {
         }
         if (
           dto.status === AccommodationTypeStatus.ACTIVE &&
-          before.units.length === 0
+          before.units.length === 0 &&
+          unitsToCreate === 0
         ) {
           throw new BadRequestException(
             'An accommodation type requires an active unit before activation',
@@ -357,7 +434,7 @@ export class AccommodationsService {
         if (dto.amenityIds) {
           await this.assertActiveAmenities(transaction, dto.amenityIds);
         }
-        const after = await transaction.accommodationType.update({
+        await transaction.accommodationType.update({
           where: { id },
           data: {
             name: dto.name,
@@ -371,6 +448,60 @@ export class AccommodationsService {
                 }
               : undefined,
           },
+          select: typeSelect,
+        });
+        const generatedUnits = [];
+        if (dto.unitProvisioning && unitsToCreate > 0) {
+          const effectiveName = dto.name ?? before.name;
+          let sequence = this.nextGeneratedUnitSequence(
+            existingUnits,
+            effectiveName,
+            dto.unitProvisioning.codePrefix,
+          );
+          for (let offset = 0; offset < unitsToCreate; offset += 1) {
+            const code = `${dto.unitProvisioning.codePrefix}-${String(sequence).padStart(2, '0')}`;
+            const name = `${effectiveName} ${sequence}`;
+            if (code.length > 50) {
+              throw new BadRequestException(
+                'Generated unit codes must be at most 50 characters',
+              );
+            }
+            if (name.length > 100) {
+              throw new BadRequestException(
+                'Generated unit names must be at most 100 characters',
+              );
+            }
+            const unit = await transaction.accommodationUnit.create({
+              data: {
+                accommodationTypeId: id,
+                code,
+                name,
+                status: AccommodationUnitStatus.ACTIVE,
+              },
+              select: unitSelect,
+            });
+            generatedUnits.push({
+              id: unit.id,
+              code: unit.code,
+              name: unit.name,
+              status: unit.status,
+            });
+            await this.audit.record(
+              {
+                actorUserId: actor.sub,
+                action: 'ACCOMMODATION_UNIT_CREATED',
+                targetType: 'ACCOMMODATION_UNIT',
+                targetId: unit.id,
+                details: { after: this.unitSnapshot(unit) },
+                context,
+              },
+              transaction,
+            );
+            sequence += 1;
+          }
+        }
+        const after = await transaction.accommodationType.findUniqueOrThrow({
+          where: { id },
           select: typeSelect,
         });
         await this.audit.record(
@@ -387,15 +518,45 @@ export class AccommodationsService {
           },
           transaction,
         );
-        return this.toTypeResponse(after);
+        return {
+          ...this.toTypeResponse(after),
+          generatedUnits,
+        };
       });
     } catch (error: unknown) {
+      if (
+        dto.unitProvisioning &&
+        this.isUniqueConflict(error) &&
+        this.uniqueConflictMentions(error, 'code')
+      ) {
+        throw new ConflictException(
+          'Accommodation unit code is already in use',
+        );
+      }
       this.throwIfUniqueConflict(
         error,
         'Accommodation type name is already in use',
       );
       throw error;
     }
+  }
+
+  private nextGeneratedUnitSequence(
+    units: Array<{ code: string; name: string }>,
+    typeName: string,
+    codePrefix: string,
+  ): number {
+    const escapedPrefix = codePrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escapedName = typeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const codePattern = new RegExp(`^${escapedPrefix}-(\\d+)$`, 'i');
+    const namePattern = new RegExp(`^${escapedName} (\\d+)$`, 'i');
+    let highest = 0;
+    for (const unit of units) {
+      const codeSequence = Number(codePattern.exec(unit.code)?.[1] ?? 0);
+      const nameSequence = Number(namePattern.exec(unit.name)?.[1] ?? 0);
+      highest = Math.max(highest, codeSequence, nameSequence);
+    }
+    return highest + 1;
   }
 
   async createUnit(
@@ -686,13 +847,34 @@ export class AccommodationsService {
   }
 
   private throwIfUniqueConflict(error: unknown, message: string): void {
-    if (
+    if (this.isUniqueConflict(error)) {
+      throw new ConflictException(message);
+    }
+  }
+
+  private isUniqueConflict(
+    error: unknown,
+  ): error is { code: 'P2002'; meta?: unknown } {
+    return (
       typeof error === 'object' &&
       error !== null &&
       'code' in error &&
       error.code === 'P2002'
+    );
+  }
+
+  private uniqueConflictMentions(
+    error: { meta?: unknown },
+    field: string,
+  ): boolean {
+    if (
+      !error.meta ||
+      typeof error.meta !== 'object' ||
+      !('target' in error.meta)
     ) {
-      throw new ConflictException(message);
+      return false;
     }
+    const target = error.meta.target;
+    return Array.isArray(target) && target.some((value) => value === field);
   }
 }

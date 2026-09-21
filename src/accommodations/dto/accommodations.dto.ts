@@ -52,6 +52,58 @@ const accommodationUnitSchema = z.object({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
+const generatedAccommodationUnitSchema = accommodationUnitSchema.pick({
+  id: true,
+  code: true,
+  name: true,
+  status: true,
+});
+
+const unitCodePrefix = z
+  .string()
+  .trim()
+  .min(1)
+  .transform((value) => value.toUpperCase())
+  .refine((value) => /^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(value), {
+    message: 'Code prefix must contain only letters, numbers, and hyphens',
+  });
+
+const unitGenerationSchema = z
+  .object({
+    count: z.number().int().min(1).max(100),
+    codePrefix: unitCodePrefix,
+  })
+  .superRefine((generation, context) => {
+    validateGeneratedCode(generation.codePrefix, generation.count, context);
+  });
+
+const unitProvisioningSchema = z
+  .object({
+    targetCount: z.number().int().min(1).max(100),
+    codePrefix: unitCodePrefix,
+  })
+  .superRefine((provisioning, context) => {
+    validateGeneratedCode(
+      provisioning.codePrefix,
+      provisioning.targetCount,
+      context,
+    );
+  });
+
+function validateGeneratedCode(
+  codePrefix: string,
+  count: number,
+  context: z.RefinementCtx,
+): void {
+  const finalCode = `${codePrefix}-${String(count).padStart(2, '0')}`;
+  if (finalCode.length > 50) {
+    context.addIssue({
+      code: 'custom',
+      path: ['codePrefix'],
+      message: 'Generated unit codes must be at most 50 characters',
+    });
+  }
+}
 
 export class ResourceIdParamsDto extends createZodDto(z.object({ id })) {}
 
@@ -92,13 +144,27 @@ export class AmenityListResponseDto extends createZodDto(
 ) {}
 
 export class CreateAccommodationTypeDto extends createZodDto(
-  z.object({
-    name: z.string().trim().min(1).max(100),
-    description: optionalDescription(1000),
-    maxGuests: z.number().int().min(1).max(100),
-    status: accommodationTypeStatus.default('INACTIVE'),
-    amenityIds: z.array(id).max(100).default([]),
-  }),
+  z
+    .object({
+      name: z.string().trim().min(1).max(100),
+      description: optionalDescription(1000),
+      maxGuests: z.number().int().min(1).max(100),
+      status: accommodationTypeStatus.default('INACTIVE'),
+      amenityIds: z.array(id).max(100).default([]),
+      unitGeneration: unitGenerationSchema.optional(),
+    })
+    .superRefine((data, context) => {
+      if (
+        data.unitGeneration &&
+        `${data.name} ${data.unitGeneration.count}`.length > 100
+      ) {
+        context.addIssue({
+          code: 'custom',
+          path: ['unitGeneration', 'count'],
+          message: 'Generated unit names must be at most 100 characters',
+        });
+      }
+    }),
 ) {}
 
 export class UpdateAccommodationTypeDto extends createZodDto(
@@ -109,6 +175,7 @@ export class UpdateAccommodationTypeDto extends createZodDto(
       maxGuests: z.number().int().min(1).max(100).optional(),
       status: accommodationTypeStatus.optional(),
       amenityIds: z.array(id).max(100).optional(),
+      unitProvisioning: unitProvisioningSchema.optional(),
     })
     .refine(
       (data) => Object.values(data).some((value) => value !== undefined),
@@ -124,6 +191,16 @@ export class ListAccommodationTypesQueryDto extends createZodDto(
 
 export class AccommodationTypeResponseDto extends createZodDto(
   accommodationTypeSchema,
+) {}
+export class CreateAccommodationTypeResponseDto extends createZodDto(
+  accommodationTypeSchema.extend({
+    generatedUnits: z.array(generatedAccommodationUnitSchema),
+  }),
+) {}
+export class UpdateAccommodationTypeResponseDto extends createZodDto(
+  accommodationTypeSchema.extend({
+    generatedUnits: z.array(generatedAccommodationUnitSchema),
+  }),
 ) {}
 export class AccommodationTypeListResponseDto extends createZodDto(
   z.object({ data: z.array(accommodationTypeSchema), pagination }),

@@ -392,3 +392,57 @@ Admin/staff frontend:
 Out of scope for this milestone: scarce-inventory extras, quotas, coupons,
 tax/service-charge automation, bundles, extra dependencies, and post-booking
 extra adjustments or refunds.
+
+## Accommodation type creation with optional units
+
+Staff with `accommodations:create` may create a type and its initial physical
+units atomically through `POST /api/v1/accommodation-types`:
+
+```json
+{
+  "name": "Deluxe Room",
+  "maxGuests": 4,
+  "status": "ACTIVE",
+  "amenityIds": [],
+  "unitGeneration": { "count": 5, "codePrefix": "DLX" }
+}
+```
+
+`unitGeneration` is optional. When present, `count` is 1–100 and the prefix is
+normalized to uppercase. The response adds `generatedUnits`, ordered as
+`PREFIX-01`, `PREFIX-02`, and so on; generated names are `<type name> 1`,
+`<type name> 2`, and so on. A type-only request returns `generatedUnits: []`.
+
+An `ACTIVE` type must include `unitGeneration`; generated units are active.
+Validation or a `409` code/name conflict means the complete request rolled back,
+so the frontend must not assume that the type or any units were saved.
+Existing list, detail, public catalog, and separate manual unit routes are
+unchanged. Renaming a type does not rename existing units.
+
+### Increasing the physical-unit total
+
+Staff with `accommodations:update` may increase an existing type's total through
+`PATCH /api/v1/accommodation-types/:id`:
+
+```json
+{
+  "unitProvisioning": { "targetCount": 5, "codePrefix": "DLX" }
+}
+```
+
+`targetCount` is the desired total number of associated unit records across all
+statuses. The backend locks and re-reads the type before comparing the target,
+so repeating an already-applied request creates no additional units. A higher
+target creates only the missing difference and returns those records in ordered
+`generatedUnits`. A target equal to the current total returns
+`generatedUnits: []`.
+
+A lower target returns `409 Conflict` without updating the type or any units.
+The frontend must explain that units may have booking, availability,
+maintenance, or audit history and must be managed manually. It must then retain
+or reload the authoritative `unitCount`; deactivating a unit changes
+`activeUnitCount`, not the total `unitCount`.
+
+The update response has the normal accommodation-type fields plus
+`generatedUnits`, using the same generated-unit shape as creation. Existing
+units are never renamed or otherwise modified by provisioning.
