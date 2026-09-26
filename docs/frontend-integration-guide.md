@@ -1,7 +1,7 @@
-# Frontend Integration Guide — Booking Extras and Housekeeping
+# Frontend Integration Guide — Booking Extras, Housekeeping, and Materials
 
-This guide covers the Milestone 17 booking-extras and Milestone 19 housekeeping
-contracts for both frontend applications:
+This guide covers the Milestone 17 booking-extras, Milestone 19 housekeeping,
+and Milestone 20 housekeeping-material contracts for both frontend applications:
 
 - **Public booking frontend:** customers discover and select extras, submit
   checkout and payment proof, and view the saved booking.
@@ -493,3 +493,50 @@ reservation assignments or active occupancy. The endpoint returns `204 No
 Content` and records an audit event. Active units must be deactivated first;
 units with reservation history or current occupancy cannot be permanently
 deleted and return a conflict so historical inventory remains intact.
+
+## Housekeeping materials inventory
+
+The staff application may track two material kinds: `CONSUMABLE` and `LINEN`.
+Material quantities and movement quantities are decimal strings with up to
+three fractional digits. Each material has a SKU, name, unit of measure,
+low-stock threshold, current on-hand quantity, and derived `stockState`:
+`IN_STOCK`, `LOW_STOCK`, or `OUT_OF_STOCK`.
+
+Material catalog routes are:
+
+```http
+GET   /api/v1/housekeeping/materials
+GET   /api/v1/housekeeping/materials/:id
+POST  /api/v1/housekeeping/materials
+PATCH /api/v1/housekeeping/materials/:id
+```
+
+Stock is changed only through immutable batch movements:
+
+```http
+GET  /api/v1/housekeeping/material-movements
+GET  /api/v1/housekeeping/material-movements/:id
+POST /api/v1/housekeeping/material-movements/stock-in
+POST /api/v1/housekeeping/material-movements/issue
+POST /api/v1/housekeeping/material-movements/return
+POST /api/v1/housekeeping/material-movements/adjustment
+```
+
+`ISSUE` removes stock for housekeeping use and may include an optional
+`housekeepingTaskId`. `RETURN_TO_STOCK` adds unused consumables or clean linens
+back to inventory and must reference the original issue movement; its quantity
+cannot exceed the remaining unreturned issue quantity. Adjustments require a
+reason and are manager-controlled. Completing a housekeeping task never
+automatically issues supplies and does not require a material movement.
+
+Use `housekeeping-inventory:read`, `housekeeping-inventory:manage`,
+`housekeeping-inventory:stock-in`, `housekeeping-inventory:issue`,
+`housekeeping-inventory:return`, and `housekeeping-inventory:adjust` to gate
+controls. `SUPERADMIN`, `ADMIN`, and `MANAGER` have full access. The
+`HOUSEKEEPING` role can read, issue, and return stock. Front desk has no
+housekeeping inventory permission.
+
+Movement creation requires an `idempotencyKey`. Exact retries return the
+original movement; reusing a key with different details returns `409 Conflict`.
+Insufficient stock, inactive materials, duplicate lines, invalid return
+quantities, and negative balances also return conflicts or validation errors.

@@ -6,7 +6,7 @@ path so agents can work from `../current.md` without loading old plans.
 
 ## Completed milestone records
 
-The numbered files are the final implementation records for Milestones 1–17:
+The numbered files are the final implementation records for Milestones 1–19:
 
 1. [Application foundation](./01-application-foundation.md)
 2. [Staff identity persistence](./02-staff-identity-persistence.md)
@@ -26,6 +26,7 @@ The numbered files are the final implementation records for Milestones 1–17:
 16. [On-site equipment rentals](./16-on-site-equipment-rentals.md)
 17. [Booking extras](./17-booking-extras.md)
 18. [Accommodation unit auto-provisioning](./18-accommodation-unit-auto-provisioning.md)
+19. [Housekeeping](./19-housekeeping.md)
 
 ## Historical plan records
 
@@ -34,8 +35,8 @@ logs for Milestones 10–16, including the payment-first prerequisite. The three
 frontend transition records are also retained here as historical rollout notes.
 The later combined non-production rollout/readiness plan was deferred while
 booking extras became the active backend milestone and resumed after Milestone
-17. Booking extras were the final outstanding frontend contract integration;
-the active plan now tracks rollout validation rather than missing API work:
+17. Booking extras, housekeeping, and housekeeping materials now have their
+current contracts documented in the frontend integration guide:
 
 - [Payment-first transition](./payment-first-frontend-transition.md)
 - [Stay workflow transition](./stay-workflow-frontend-transition.md)
