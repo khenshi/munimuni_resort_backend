@@ -24,6 +24,7 @@ import { PaymentsModule } from './payments/payments.module';
 import { SettingsModule } from './settings/settings.module';
 import { BookingExtrasModule } from './booking-extras/booking-extras.module';
 import { HousekeepingModule } from './housekeeping/housekeeping.module';
+import { HousekeepingInventoryModule } from './housekeeping-inventory/housekeeping-inventory.module';
 
 @Module({
   imports: [
@@ -73,6 +74,7 @@ import { HousekeepingModule } from './housekeeping/housekeeping.module';
     PrismaModule,
     BookingExtrasModule,
     HousekeepingModule,
+    HousekeepingInventoryModule,
     AccommodationsModule,
     EquipmentModule,
     EquipmentRentalsModule,
