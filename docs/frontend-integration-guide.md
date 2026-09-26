@@ -1,7 +1,7 @@
-# Milestone 17 — Booking Extras Frontend Integration Guide
+# Frontend Integration Guide — Booking Extras and Housekeeping
 
-This is the focused handoff for the Milestone 17 booking-extras contract. It
-covers both frontend applications:
+This guide covers the Milestone 17 booking-extras and Milestone 19 housekeeping
+contracts for both frontend applications:
 
 - **Public booking frontend:** customers discover and select extras, submit
   checkout and payment proof, and view the saved booking.
@@ -418,6 +418,44 @@ Validation or a `409` code/name conflict means the complete request rolled back,
 so the frontend must not assume that the type or any units were saved.
 Existing list, detail, public catalog, and separate manual unit routes are
 unchanged. Renaming a type does not rename existing units.
+
+## Housekeeping and unit readiness
+
+Staff accommodation-unit responses now include `housekeepingStatus` and an
+optional `housekeepingTask` summary. The values are:
+
+- `CLEAN`: no open housekeeping task exists.
+- `DIRTY`: a pending housekeeping task exists.
+- `CLEANING`: a task is in progress.
+
+Housekeeping is separate from the unit catalog `status`. A unit marked
+`MAINTENANCE` remains unavailable independently; maintenance does not create a
+housekeeping task automatically.
+
+Checkout creates one unassigned turnover task for each released occupied unit.
+Authorized staff can also create manual tasks for spills, refreshes, or
+re-cleaning. Tasks are not assigned automatically: a staff member claims work,
+or a manager assigns it.
+
+The staff housekeeping API is:
+
+```http
+GET   /api/v1/housekeeping/tasks
+GET   /api/v1/housekeeping/tasks/:id
+POST  /api/v1/housekeeping/tasks
+POST  /api/v1/housekeeping/tasks/:id/claim
+PATCH /api/v1/housekeeping/tasks/:id/assignee
+POST  /api/v1/housekeeping/tasks/:id/start
+POST  /api/v1/housekeeping/tasks/:id/complete
+POST  /api/v1/housekeeping/tasks/:id/cancel
+```
+
+Use `housekeeping:read`, `housekeeping:create`, `housekeeping:update`,
+`housekeeping:assign`, and `housekeeping:cancel` to gate controls. Task
+transitions are `PENDING → IN_PROGRESS → COMPLETED`; open tasks may be
+cancelled with a reason. A unit with an open task remains visible in quotes,
+holds, and future assignments, but check-in returns the `UNIT_NOT_CLEAN`
+blocker until the task is completed or cancelled.
 
 ### Increasing the physical-unit total
 

@@ -242,6 +242,8 @@ export const ACCOMMODATION_UNIT_EXAMPLE = {
   name: 'Deluxe Room 1',
   description: 'Ground-floor room near the pool',
   status: 'ACTIVE',
+  housekeepingStatus: 'CLEAN',
+  housekeepingTask: null,
   accommodationType: {
     id: ACCOMMODATION_TYPE_EXAMPLE.id,
     name: ACCOMMODATION_TYPE_EXAMPLE.name,

@@ -13,9 +13,10 @@ import { ReservationsService } from './reservations.service';
 import { ReservationExpirationService } from './reservation-expiration.service';
 import { ReservationConfirmationService } from './reservation-confirmation.service';
 import { SettingsModule } from '../settings/settings.module';
+import { HousekeepingModule } from '../housekeeping/housekeeping.module';
 
 @Module({
-  imports: [AuditModule, GuestsModule, SettingsModule],
+  imports: [AuditModule, GuestsModule, SettingsModule, HousekeepingModule],
   controllers: [
     PublicReservationAvailabilityController,
     PublicReservationsController,

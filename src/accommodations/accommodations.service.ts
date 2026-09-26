@@ -99,6 +99,20 @@ const unitSelect = {
       },
     },
   },
+  housekeepingTasks: {
+    where: { status: { in: ['PENDING', 'IN_PROGRESS'] as const } },
+    select: {
+      id: true,
+      source: true,
+      status: true,
+      priority: true,
+      reservationId: true,
+      assignedToUserId: true,
+      createdAt: true,
+    },
+    orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
+    take: 1,
+  },
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.AccommodationUnitSelect;
@@ -835,10 +849,21 @@ export class AccommodationsService {
     record: AccommodationUnitRecord,
   ): AccommodationUnitResponseDto {
     const { images, ...accommodationType } = record.accommodationType;
+    const { housekeepingTasks, ...unit } = record;
+    const task = housekeepingTasks?.[0] ?? null;
     return {
-      ...record,
+      ...unit,
       accommodationType,
       images: images.map((image) => this.toImageResponse(image)),
+      housekeepingStatus:
+        task?.status === 'IN_PROGRESS' ? 'CLEANING' : task ? 'DIRTY' : 'CLEAN',
+      housekeepingTask: task
+        ? {
+            ...task,
+            status: task.status as 'PENDING' | 'IN_PROGRESS',
+            createdAt: task.createdAt.toISOString(),
+          }
+        : null,
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
     };

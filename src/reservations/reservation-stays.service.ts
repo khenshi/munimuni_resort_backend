@@ -15,6 +15,7 @@ import {
 import { ReservationManagementService } from './reservation-management.service';
 import { outstandingRentalBlockers } from '../equipment-rentals/rental-summary';
 import { toStaySchedule } from './stay-schedule';
+import { HousekeepingService } from '../housekeeping/housekeeping.service';
 import type {
   StayBlocker,
   StayReadinessResponseDto,
@@ -58,6 +59,7 @@ export class ReservationStaysService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly management: ReservationManagementService,
+    private readonly housekeeping: HousekeepingService,
   ) {}
 
   async readiness(id: string): Promise<StayReadinessResponseDto> {
@@ -160,6 +162,13 @@ export class ReservationStaysService {
         await tx.reservationUnitOccupancy.deleteMany({
           where: { reservationId: id },
         });
+        await this.housekeeping.createCheckoutTasks(
+          tx,
+          id,
+          occupancy.map((row) => row.accommodationUnitId),
+          actor.sub,
+          context,
+        );
         await tx.reservation.update({
           where: { id },
           data: {
@@ -289,6 +298,14 @@ export class ReservationStaysService {
       if (occupied) checkIn.push('UNIT_OCCUPIED');
       if (overlap && !checkIn.includes('INVALID_ASSIGNMENTS'))
         checkIn.push('INVALID_ASSIGNMENTS');
+      const openHousekeeping = await tx.housekeepingTask.findFirst({
+        where: {
+          accommodationUnitId: { in: ids },
+          status: { in: ['PENDING', 'IN_PROGRESS'] },
+        },
+        select: { id: true },
+      });
+      if (openHousekeeping) checkIn.push('UNIT_NOT_CLEAN');
     }
     return {
       reservationId: record.id,

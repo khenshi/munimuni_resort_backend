@@ -41,12 +41,24 @@ const accommodationTypeSchema = accommodationTypeSummarySchema.extend({
   updatedAt: z.iso.datetime(),
 });
 const accommodationUnitStatus = z.enum(['ACTIVE', 'INACTIVE', 'MAINTENANCE']);
+const housekeepingStatus = z.enum(['CLEAN', 'DIRTY', 'CLEANING']);
+const housekeepingTaskSummarySchema = z.object({
+  id,
+  source: z.enum(['CHECKOUT', 'MANUAL']),
+  status: z.enum(['PENDING', 'IN_PROGRESS']),
+  priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']),
+  reservationId: id.nullable(),
+  assignedToUserId: id.nullable(),
+  createdAt: z.iso.datetime(),
+});
 const accommodationUnitSchema = z.object({
   id,
   code: z.string(),
   name: z.string(),
   description: z.string().nullable(),
   status: accommodationUnitStatus,
+  housekeepingStatus,
+  housekeepingTask: housekeepingTaskSummarySchema.nullable(),
   accommodationType: accommodationTypeSummarySchema,
   images: z.array(mediaImageResponseSchema),
   createdAt: z.iso.datetime(),

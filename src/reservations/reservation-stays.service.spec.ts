@@ -3,6 +3,7 @@ import { Prisma } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { AuditService } from '../audit/audit.service';
 import type { ReservationManagementService } from './reservation-management.service';
+import type { HousekeepingService } from '../housekeeping/housekeeping.service';
 import { ReservationStaysService } from './reservation-stays.service';
 
 const id = 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80';
@@ -54,15 +55,18 @@ describe('Reservation stay actions (mocked persistence)', () => {
       deleteMany: jest.fn(),
     },
     reservationUnitAssignment: { findFirst: jest.fn() },
+    housekeepingTask: { findFirst: jest.fn() },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
   };
   const audit = { record: jest.fn() },
-    management = { findOne: jest.fn() };
+    management = { findOne: jest.fn() },
+    housekeeping = { createCheckoutTasks: jest.fn() };
   const service = new ReservationStaysService(
     tx as unknown as PrismaService,
     audit as unknown as AuditService,
     management as unknown as ReservationManagementService,
+    housekeeping as unknown as HousekeepingService,
   );
   it.each([
     {
@@ -160,6 +164,7 @@ describe('Reservation stay actions (mocked persistence)', () => {
     tx.reservationUnitOccupancy.findFirst.mockResolvedValue(null);
     tx.reservationUnitOccupancy.findMany.mockResolvedValue([]);
     tx.reservationUnitAssignment.findFirst.mockResolvedValue(null);
+    tx.housekeepingTask.findFirst.mockResolvedValue(null);
     management.findOne.mockImplementation(() =>
       Promise.resolve({ status: record.status }),
     );
@@ -223,6 +228,19 @@ describe('Reservation stay actions (mocked persistence)', () => {
         },
       }),
     );
+  });
+  it('blocks check-in while an assigned unit has open housekeeping work', async () => {
+    withRoom();
+    tx.housekeepingTask.findFirst.mockResolvedValue({ id: 'open-task' });
+    expect((await service.readiness(id)).checkIn.blockers).toContain(
+      'UNIT_NOT_CLEAN',
+    );
+    await expect(service.checkIn(actor, id, {})).rejects.toMatchObject({
+      response: {
+        blockers: expect.arrayContaining(['UNIT_NOT_CLEAN']) as unknown,
+      },
+    });
+    expect(tx.reservationUnitOccupancy.createMany).not.toHaveBeenCalled();
   });
   it('requires cottage assignments for day tours too', async () => {
     withRoom();
@@ -340,6 +358,13 @@ describe('Reservation stay actions (mocked persistence)', () => {
         { accommodationUnitId: unitId },
       ]);
       await service.checkOut(actor, id, {});
+      expect(housekeeping.createCheckoutTasks).toHaveBeenCalledWith(
+        tx,
+        id,
+        [unitId],
+        actor.sub,
+        {},
+      );
       expect(tx.reservationUnitOccupancy.deleteMany).toHaveBeenCalledWith({
         where: { reservationId: id },
       });
