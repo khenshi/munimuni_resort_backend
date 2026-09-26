@@ -1,73 +1,69 @@
-# Current Plan: Housekeeping Materials Inventory
+# Current Plan: Revised Booking and Payment Flow
 
-**Status:** Active. Milestone 20 adds quantity tracking for housekeeping
-consumables and reusable linens.
-
-**Last updated:** 2026-09-26
+**Status:** Implemented in reviewable commits on 2026-09-26.
 
 ## Goal
 
-Provide staff with an auditable, resort-wide stock ledger for housekeeping
-materials. Consumables and clean reusable linens are tracked as decimal
-quantities with configurable units of measure. Material usage may be linked to
-housekeeping tasks but is never automatically deducted or required for task
-completion.
+Allow customers to reserve with full payment or a configurable downpayment,
+hold inventory immediately when proof is submitted, require full settlement
+before check-in, preserve proof/payment history, record staff-approved arrival
+additions, and expose rental payments through the centralized payment ledger.
 
-## Scope and behavior
+## Implemented behavior
 
-- Track `CONSUMABLE` and `LINEN` materials with unique SKUs, configurable units,
-  active/inactive state, current balance, and low-stock threshold.
-- Track immutable batch movements: `STOCK_IN`, `ISSUE`, `RETURN_TO_STOCK`,
-  `ADJUSTMENT_IN`, and `ADJUSTMENT_OUT`.
-- Allow staff to issue consumables or linens and optionally link the movement to
-  a housekeeping task.
-- Allow unused consumables and clean linens to return to stock only by
-  referencing the original issue; a return cannot exceed the unreturned issue
-  quantity.
-- Require manager-authorized reasons for stock adjustments. Never edit or
-  delete a movement; corrections append an opposing movement.
-- Keep stock non-negative under concurrent operations. Exact retries use an
-  idempotency key and payload fingerprint.
-- Derive `IN_STOCK`, `LOW_STOCK`, and `OUT_OF_STOCK` from the balance and
-  threshold. Expose low-stock filtering without notifications.
-- Treat linen inventory as clean available stock only. Dirty, in-use, and
-  laundry states are deferred.
-- Do not include suppliers, costs, purchase orders, stock transfers, barcode
-  scanning, expiry dates, or automatic task consumption.
+- Checkout and payment proof are submitted together. The system creates a
+  `BookingPaymentRequest` in `PENDING_REVIEW` and immediately holds inventory.
+- Approval converts the hold into a `CONFIRMED` reservation. Full-payment
+  requests are `PAID`; downpayment requests are `PARTIALLY_PAID` until settled.
+- Rejection releases the initial hold immediately and preserves the proof
+  record. A later balance-proof rejection keeps an already-confirmed slot.
+- `ResortSetting.reservationDownpaymentPercentage` is configurable and is
+  snapshotted per booking.
+- Online balance proofs must settle the entire outstanding balance. Front-desk
+  cash may be recorded in multiple entries; online staff entries require a
+  payment reference.
+- Arrival additions are directly accepted by staff after in-person validation.
+  Accepted additions are immutable charge lines; declined requests are
+  audit-only and have no pending charge state.
+- Payments identify their purpose (`RESERVATION_INITIAL`,
+  `RESERVATION_BALANCE`, `RESERVATION_ADDITIONAL`, or `EQUIPMENT_RENTAL`).
+  Existing rental receipts are linked into the central ledger.
+- Check-in includes approved additional charges in the balance calculation and
+  requires a zero balance. Rental issuance remains payment-first and atomic.
 
-## API and authorization
+## API and contract changes
 
-- Add staff material routes under `/api/v1/housekeeping/materials`.
-- Add immutable movement routes under `/api/v1/housekeeping/material-movements`
-  with separate stock-in, issue, return, and adjustment operations.
-- Add `housekeeping-inventory:read`, `housekeeping-inventory:manage`,
-  `housekeeping-inventory:stock-in`, `housekeeping-inventory:issue`,
-  `housekeeping-inventory:return`, and `housekeeping-inventory:adjust`
-  permissions.
-- Give full inventory access to `SUPERADMIN`, `ADMIN`, and `MANAGER`.
-- Give the `HOUSEKEEPING` role read, issue, and return access. Front desk has no
-  inventory permissions.
-- Add safe audit records for catalog changes and every posted movement.
-- Add Zod DTOs, serialized responses, Swagger examples, and frontend contract
-  documentation.
+- Booking quotes and payment requests expose full-payment/downpayment options,
+  configured percentage, and required initial amount.
+- Payment responses expose purpose and related additional/rental target IDs.
+- Added staff arrival-addition routes under
+  `/reservations/:id/additional-charges` and decline audit handling.
+- Updated proof/payment DTOs, serialized responses, Swagger examples, audit
+  actions, and the frontend integration guide.
 
-## Data and verification
+## Migrations
 
-- Add material, movement, and movement-line Prisma models with decimal fields,
-  indexes, foreign keys, non-negative checks, and an immutable idempotency key.
-- Maintain the material balance as a transactionally updated projection of the
-  movement ledger while locking all affected materials in stable order.
-- Existing databases start with an empty material catalog and require no stock
-  backfill.
-- Verify batch atomicity, decimal serialization, stock-state filters,
-  insufficient-stock failures, return limits, concurrent issues, idempotent
-  retries, permissions, audit records, migration rollback, controllers,
-  services, and E2E behavior.
-- Run `npm run lint`, `npm test`, `npm run build`, and `npm run test:e2e`.
+- `20260926020000_revised_booking_payments`
+- `20260926030000_reservation_additional_charges`
+- `20260926040000_centralize_rental_payments`
 
-## Deferred
+Migrations backfill the configurable setting, payment purposes, additional
+charge tables, and legacy rental receipts without deleting financial history.
 
-Purchasing, suppliers, costs, purchase orders, multi-location transfers,
-notifications, laundry-state tracking, task-completion inspection, automatic
-material formulas, and non-housekeeping inventory remain outside this
-milestone.
+## Verification
+
+- `npm run lint` passed.
+- `npm test -- --runInBand` passed: 52 suites, 416 tests.
+- `npm run build` passed.
+- Docker-backed migration/E2E verification could not run because the local
+  Docker daemon was unavailable; rerun `npm run verify:test-db` when Docker is
+  running.
+
+## Assumptions and deferred work
+
+- Online payments remain manual proof/reference workflows; no provider or
+  webhook integration is included.
+- Arrival additions do not create pending/rejected charge rows. A decline is
+  retained only in the append-only audit log.
+- Rental issuance keeps the existing atomic payment-before-release contract;
+  a separate unpaid preparation record is deferred.

@@ -6,7 +6,7 @@ path so agents can work from `../current.md` without loading old plans.
 
 ## Completed milestone records
 
-The numbered files are the final implementation records for Milestones 1–19:
+The numbered files are the final implementation records for Milestones 1–20:
 
 1. [Application foundation](./01-application-foundation.md)
 2. [Staff identity persistence](./02-staff-identity-persistence.md)
@@ -27,6 +27,7 @@ The numbered files are the final implementation records for Milestones 1–19:
 17. [Booking extras](./17-booking-extras.md)
 18. [Accommodation unit auto-provisioning](./18-accommodation-unit-auto-provisioning.md)
 19. [Housekeeping](./19-housekeeping.md)
+20. [Housekeeping materials inventory](./20-housekeeping-materials-inventory.md)
 
 ## Historical plan records
 

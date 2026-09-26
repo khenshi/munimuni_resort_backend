@@ -1,7 +1,8 @@
-# Frontend Integration Guide — Booking Extras, Housekeeping, and Materials
+# Frontend Integration Guide — Booking Payments, Extras, Housekeeping, and Materials
 
-This guide covers the Milestone 17 booking-extras, Milestone 19 housekeeping,
-and Milestone 20 housekeeping-material contracts for both frontend applications:
+This guide covers the revised booking-payment flow, booking extras, Milestone
+19 housekeeping, and Milestone 20 housekeeping-material contracts for both
+frontend applications:
 
 - **Public booking frontend:** customers discover and select extras, submit
   checkout and payment proof, and view the saved booking.
@@ -14,10 +15,9 @@ must preserve.
 
 ## Scope and foundation
 
-Milestone 17 adds optional priced extras to the existing payment-first booking
-flow. The backend implementation is complete. The frontend must integrate the
-extras contract into the existing quote, checkout, payment-review, and booking
-detail screens.
+The backend implementation is complete. The frontend must integrate the
+revised full-payment/downpayment flow, optional priced extras, payment review,
+and booking-detail contracts into the existing quote and checkout screens.
 
 Use the configured backend base URL and API prefix (`/api/v1` by default). Do
 not hard-code an environment URL in the frontend bundle.
@@ -32,7 +32,9 @@ Shared rules for both applications:
   `404` missing records, `409` conflicts, `410` retired creation routes, and
   `429` throttling explicitly.
 - Quotes are advisory and create no reservation or inventory hold. Checkout
-  recalculates price, availability, and extras transactionally.
+  recalculates price, availability, and extras transactionally. A successful
+  proof submission creates a held `BookingPaymentRequest`; the reservation is
+  created only after staff approval.
 - The server is the only pricing authority. Never submit a client-calculated
   extra price or subtotal.
 
@@ -190,15 +192,18 @@ Read these quote response fields:
     "scheduledCheckOutAt": "2026-09-13T04:00:00.000Z"
   },
   "payment": {
-    "fullPaymentRequired": true,
-    "requiredAmount": "38000.00"
+    "fullPaymentRequired": false,
+    "downpaymentPercentage": 50,
+    "fullAmount": "38000.00",
+    "requiredAmount": "19000.00"
   }
 }
 ```
 
-Display the server-returned `extras` lines and `pricing.extrasSubtotal`. The
-payable amount is `payment.requiredAmount` / `pricing.totalAmount`; do not
-recalculate it from the catalog. For Early Check-in, display the returned saved
+Display the server-returned `extras` lines and `pricing.extrasSubtotal`. Offer
+`FULL` using `payment.fullAmount` or `DOWNPAYMENT` using the configured
+`payment.downpaymentPercentage` and `payment.requiredAmount`; do not recalculate
+either amount from the catalog. For Early Check-in, display the returned saved
 `schedule.checkInTime` rather than interpreting the effect on the client.
 
 If a quote is no longer available at submission time, refresh the quote and ask
@@ -219,8 +224,10 @@ Include the normal booking/contact fields plus:
 | ------------------- | --------------------------------------------------------------------------------- |
 | `selectedExtras`    | JSON text containing the same `[{ extraId, quantity? }]` array used for the quote |
 | `quotedTotalAmount` | The quote’s total, as a two-decimal string                                        |
-| `amount`            | The claimed full payment amount, as a two-decimal string                          |
+| `paymentOption`     | `FULL` or `DOWNPAYMENT`                                                           |
+| `amount`            | The exact server-required initial amount for the selected option                  |
 | `method`            | `CASH`, `BANK_TRANSFER`, `E_WALLET`, `CARD`, or `OTHER`                           |
+| `externalReference` | Required for online methods; optional for cash                                    |
 | `idempotencyKey`    | New UUID for this exact submission                                                |
 | `file`              | Exactly one private JPEG, PNG, or WebP proof image, at most 5 MB                  |
 
@@ -228,12 +235,14 @@ The other fields are `packageId`, `startDate`, optional overnight `endDate`,
 `guestCount`, `firstName`, `lastName`, `email`, `phone`, optional
 `specialRequests`, and optional `externalReference`.
 
-The server recalculates the catalog selection and total. Keep the same
+The server recalculates the catalog selection, total, and required initial
+amount. Keep the same
 `idempotencyKey` only when retrying the identical booking, extras, amounts, and
 proof file. A changed extra or quantity requires a new quote and new key.
 Never call the retired unpaid creation route first; it returns `410 Gone`.
 
-The successful response includes `booking.extras`, `booking.pricing.extrasSubtotal`,
+The successful response includes `paymentOption`, `downpaymentPercentage`,
+`requiredInitialAmount`, `booking.extras`, `booking.pricing.extrasSubtotal`,
 `booking.pricing.totalAmount`, and the saved `booking.schedule`.
 
 ### 4. Show payment-request state
@@ -258,9 +267,11 @@ Handle the statuses independently:
 - `REQUIRES_RECONCILIATION`: `inventoryHeld` is `false`; show that price,
   amount, or availability conflicted. Do not promise a booking or automatic
   refund.
-- `APPROVED`: use `bookingReference` to open the saved reservation details.
-- `REJECTED`: show the returned reason and let the customer start a new attempt
-  with a fresh quote and idempotency key.
+- `APPROVED`: the hold was converted to a `CONFIRMED` reservation; use
+  `bookingReference` to open the saved reservation details. The reservation
+  payment state is `PAID` for `FULL` or `PARTIALLY_PAID` for `DOWNPAYMENT`.
+- `REJECTED`: the initial hold has been released. Show the returned reason and
+  let the customer resubmit with a fresh proof and idempotency key.
 
 The proof URL is private and expires after five minutes. Do not persist or
 expose it as a permanent public URL.
@@ -274,6 +285,14 @@ POST /api/v1/public/reservations/lookup
 with `bookingReference` and normalized `email`. Render the saved `extras`,
 `pricing.extrasSubtotal`, and schedule from that response.
 
+### Settle the remaining balance
+
+Customers who chose `DOWNPAYMENT` may submit the remaining balance through the
+public payment-proof route or pay at the front desk. An online proof must equal
+the entire current `paymentSummary.balanceDue`; partial online submissions are
+rejected. A rejected later proof does not release the confirmed reservation;
+the customer may submit a replacement proof.
+
 ## Admin/staff frontend
 
 ### Authentication and permissions
@@ -285,7 +304,9 @@ Use the existing staff session flow (`/auth/login`, `/auth/refresh`, and
 - `booking-extras:create` — create catalog entries.
 - `booking-extras:update` — edit entries, including active/inactive status.
 - `payments:review` — list, inspect, approve, or reject new payment requests.
+- `payments:create` — record front-desk cash or staff-recorded online payments.
 - `reservations:read` — view the saved reservation after approval.
+- `reservations:update` — record or decline validated arrival additions.
 
 Catalog mutations are audited by the backend. Do not expose audit actor data in
 the public frontend.
@@ -341,8 +362,8 @@ effective schedule. Staff should review the saved lines and proof, not resolve
 the extra IDs against the current catalog.
 
 - Approve only an eligible `PENDING_REVIEW` request with a valid hold. Approval
-  creates the fully paid confirmed reservation and immutable reservation-extra
-  rows.
+  creates the confirmed reservation and posts the exact full/downpayment
+  amount, plus immutable reservation-extra rows.
 - `REQUIRES_RECONCILIATION` cannot be approved directly.
 - Reject with `{ "reason": "..." }`; rejection releases the request hold and
   preserves the evidence.
@@ -352,7 +373,33 @@ the extra IDs against the current catalog.
 After approval, `GET /api/v1/reservations/:id` and public reservation lookup
 continue to return the saved extra snapshots and `extrasSubtotal`. Do not offer
 catalog-based edits to those historical lines; post-booking extra adjustments,
-waivers, substitutions, and refunds are outside Milestone 17.
+waivers, substitutions, and refunds remain outside this payment milestone.
+
+### Record arrival additions
+
+Staff validates these requests in person. There is no customer-facing pending
+charge workflow:
+
+```http
+GET  /api/v1/reservations/:id/additional-charges
+POST /api/v1/reservations/:id/additional-charges
+POST /api/v1/reservations/:id/additional-charges/decline
+POST /api/v1/reservations/:id/payments
+```
+
+The add route creates an approved immutable charge immediately. A decline only
+adds an audit event with the requested details and reason. Pay an accepted
+charge with `purpose: "RESERVATION_ADDITIONAL"` and its `additionalChargeId`.
+Payment history separates original reservation charges from arrival additions.
+
+### Equipment rental payments
+
+Equipment rental issuance is payment-first. The staff workflow prepares the
+rental, submits the required payment, and releases the equipment only after the
+payment succeeds. Rental money is a separate transaction and does not reduce
+the reservation balance. In centralized payment history, identify these rows
+with `purpose: "EQUIPMENT_RENTAL"` and the `equipmentRentalId`; do not display
+them as booking or additional-charge payments.
 
 ## Error and retry behavior
 
@@ -362,14 +409,14 @@ The most important extras-specific failures are:
 | ------ | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | `400`  | Duplicate extra, invalid quantity, malformed selection, or invalid catalog configuration         | Correct the request or form fields                                                                          |
 | `409`  | Extra became inactive/inapplicable, quote/amount changed, inventory conflict, or action conflict | Refresh authoritative data; do not silently reuse the old total                                             |
-| `410`  | Attempted unpaid reservation creation                                                            | Use combined checkout/payment-proof submission                                                              |
+| `410`  | Attempted use of a retired unpaid reservation-creation route                                      | Use combined checkout/payment-proof submission                                                              |
 | `429`  | Public lookup, quote, or submission throttled                                                    | Respect retry/backoff and preserve the user’s form state                                                    |
 | `503`  | Private proof access/storage failure                                                             | Show a retryable service error; do not create a second request with a new key unless the submission changed |
 
 Never treat a quote as a hold, never show a reconciliation request as booked,
 and never replace a saved snapshot with live catalog data.
 
-## Milestone 17 integration checklist
+## Booking-payment and extras integration checklist
 
 Public booking frontend:
 
@@ -379,6 +426,11 @@ Public booking frontend:
 - [ ] Render authoritative extra lines, `extrasSubtotal`, total, and saved schedule.
 - [ ] Keep idempotency keys stable only for identical retries.
 - [ ] Handle all four payment-request statuses and private proof expiry.
+- [ ] Offer `FULL` and `DOWNPAYMENT` using the quote's authoritative amounts.
+- [ ] Require exact outstanding balance for online balance proofs; allow
+      front-desk cash entries according to staff policy.
+- [ ] Show original reservation charges separately from approved arrival
+      additions and equipment-rental payments.
 - [ ] Show saved extra snapshots after approval.
 
 Admin/staff frontend:
@@ -386,6 +438,9 @@ Admin/staff frontend:
 - [ ] Gate catalog controls by `booking-extras:*` permissions.
 - [ ] Support catalog list, create, view, update, activation, and inactivation.
 - [ ] Gate payment review by `payments:review` and show saved extra snapshots.
+- [ ] Record front-desk payments with the correct payment purpose and reference
+      for staff-recorded online payments.
+- [ ] Release equipment only after its `EQUIPMENT_RENTAL` payment succeeds.
 - [ ] Prevent approval of reconciliation requests and require rejection reasons.
 - [ ] Show historical extras from reservation/payment snapshots, not live catalog rows.
 
