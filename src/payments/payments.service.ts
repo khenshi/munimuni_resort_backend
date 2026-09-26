@@ -52,6 +52,8 @@ const paymentSelect = {
   id: true,
   reference: true,
   reservationId: true,
+  purpose: true,
+  additionalChargeId: true,
   amount: true,
   method: true,
   externalReference: true,
@@ -73,6 +75,7 @@ const reservationFinancialSelect = {
   id: true,
   bookingReference: true,
   totalAmount: true,
+  additionalCharges: { select: { subtotal: true } },
   status: true,
   payments: {
     select: paymentSelect,
@@ -89,7 +92,12 @@ type FinancialReservation = Prisma.ReservationGetPayload<{
 }>;
 type PaymentDatabase = Pick<
   Prisma.TransactionClient,
-  'reservation' | 'payment' | 'paymentRefund' | '$queryRaw' | 'auditLog'
+  | 'reservation'
+  | 'reservationAdditionalCharge'
+  | 'payment'
+  | 'paymentRefund'
+  | '$queryRaw'
+  | 'auditLog'
 >;
 
 @Injectable()
@@ -151,6 +159,39 @@ export class PaymentsService {
 
           const before = calculatePaymentSummary(reservation);
           const amount = new Prisma.Decimal(dto.amount);
+          const purpose = dto.purpose ?? 'RESERVATION_BALANCE';
+          if (purpose === 'RESERVATION_ADDITIONAL') {
+            if (!dto.additionalChargeId) {
+              throw new BadRequestException(
+                'An additional charge is required for this payment purpose',
+              );
+            }
+            const charge =
+              await transaction.reservationAdditionalCharge.findFirst({
+                where: { id: dto.additionalChargeId, reservationId },
+                select: { subtotal: true },
+              });
+            if (!charge)
+              throw new NotFoundException('Additional charge not found');
+            const paidForCharge = await transaction.payment.aggregate({
+              where: {
+                additionalChargeId: dto.additionalChargeId,
+                voidedAt: null,
+              },
+              _sum: { amount: true },
+            });
+            const alreadyPaid =
+              paidForCharge._sum.amount ?? new Prisma.Decimal(0);
+            if (
+              !amount.equals(
+                new Prisma.Decimal(charge.subtotal).sub(alreadyPaid),
+              )
+            ) {
+              throw new ConflictException(
+                'Additional charge payment must settle the exact remaining charge',
+              );
+            }
+          }
           if (amount.greaterThan(before.balanceDue)) {
             throw new ConflictException(
               'Payment exceeds the reservation balance',
@@ -162,6 +203,8 @@ export class PaymentsService {
               reference: this.generateReference(),
               reservationId,
               amount,
+              purpose,
+              additionalChargeId: dto.additionalChargeId ?? null,
               method: dto.method,
               externalReference: dto.externalReference ?? null,
               note: dto.note ?? null,
@@ -608,6 +651,12 @@ export class PaymentsService {
         id: reservation.id,
         bookingReference: reservation.bookingReference,
         totalAmount: reservation.totalAmount.toFixed(2),
+        additionalChargesTotal: (reservation.additionalCharges ?? [])
+          .reduce(
+            (sum, charge) => sum.add(charge.subtotal),
+            new Prisma.Decimal(0),
+          )
+          .toFixed(2),
       },
       paymentSummary: toPaymentSummaryResponse(
         calculatePaymentSummary(reservation),
@@ -635,6 +684,8 @@ export class PaymentsService {
       id: payment.id,
       reference: payment.reference,
       amount: payment.amount.toFixed(2),
+      purpose: payment.purpose,
+      additionalChargeId: payment.additionalChargeId,
       method: payment.method,
       externalReference: payment.externalReference,
       note: payment.note,
@@ -667,6 +718,8 @@ export class PaymentsService {
         JSON.stringify({
           reservationId,
           amount: dto.amount,
+          purpose: dto.purpose ?? 'RESERVATION_BALANCE',
+          additionalChargeId: dto.additionalChargeId ?? null,
           method: dto.method,
           externalReference: dto.externalReference ?? null,
           note: dto.note ?? null,

@@ -8,7 +8,7 @@ const reservationId = 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80';
 const submissionRecord = {
   id: '24fd28c6-cb3f-42f3-a5cc-40a565d139b2',
   reservationId,
-  amount: new Prisma.Decimal('600.00'),
+  amount: new Prisma.Decimal('1200.00'),
   method: 'E_WALLET',
   externalReference: 'GCASH-123',
   proofPublicId: 'private-proof-id',
@@ -91,7 +91,7 @@ describe('PaymentSubmissionsService', () => {
       {
         bookingReference: 'MUNI-A1B2C3D4E5F60708',
         email: 'maria@example.com',
-        amount: '600.00',
+        amount: '1200.00',
         method: 'E_WALLET',
         externalReference: 'GCASH-123',
       },

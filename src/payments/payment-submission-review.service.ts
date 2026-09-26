@@ -31,6 +31,7 @@ const reviewSelect = {
   id: true,
   reservationId: true,
   amount: true,
+  purpose: true,
   method: true,
   externalReference: true,
   proofPublicId: true,
@@ -59,6 +60,7 @@ const lockedSubmissionSelect = {
   id: true,
   reservationId: true,
   amount: true,
+  purpose: true,
   method: true,
   externalReference: true,
   status: true,
@@ -159,6 +161,15 @@ export class PaymentSubmissionReviewService {
         const balanceDue = calculatePaymentSummary(
           submission.reservation,
         ).balanceDue;
+        if (
+          submission.purpose === 'RESERVATION_BALANCE' &&
+          submission.method !== 'CASH' &&
+          !submission.amount.equals(balanceDue)
+        ) {
+          throw new ConflictException(
+            'Online balance payment proof must settle the entire outstanding balance',
+          );
+        }
         if (submission.amount.greaterThan(balanceDue)) {
           throw new ConflictException(
             'Submitted amount exceeds the current reservation balance',
@@ -170,6 +181,7 @@ export class PaymentSubmissionReviewService {
             reference: this.generateReference(),
             reservationId: submission.reservationId,
             amount: submission.amount,
+            purpose: submission.purpose,
             method: submission.method,
             externalReference: submission.externalReference,
             note: 'Approved customer payment proof',
@@ -278,6 +290,7 @@ export class PaymentSubmissionReviewService {
     return {
       id: record.id,
       amount: record.amount.toFixed(2),
+      purpose: record.purpose,
       method: record.method,
       externalReference: record.externalReference,
       status: record.status,

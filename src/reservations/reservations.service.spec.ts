@@ -638,8 +638,10 @@ describe('ReservationsService availability', () => {
       totalAmount: '37500.00',
     });
     expect(result.payment).toEqual({
-      fullPaymentRequired: true,
-      requiredAmount: '37500.00',
+      fullPaymentRequired: false,
+      downpaymentPercentage: 50,
+      fullAmount: '37500.00',
+      requiredAmount: '18750.00',
     });
     expect(result).not.toHaveProperty('deposit');
   });

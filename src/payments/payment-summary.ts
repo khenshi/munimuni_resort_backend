@@ -10,6 +10,7 @@ export type PaymentState = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'REFUNDED';
 
 export interface PaymentLedgerSnapshot {
   totalAmount: Prisma.Decimal;
+  additionalCharges?: Array<{ subtotal: Prisma.Decimal }>;
   payments: Array<{
     amount: Prisma.Decimal;
     voidedAt: Date | null;
@@ -37,6 +38,11 @@ export function calculatePaymentSummary(
   reservation: PaymentLedgerSnapshot,
 ): DecimalPaymentSummary {
   const zero = new Prisma.Decimal(0);
+  const additionalTotal = (reservation.additionalCharges ?? []).reduce(
+    (sum, charge) => sum.add(charge.subtotal),
+    zero,
+  );
+  const payableTotal = reservation.totalAmount.add(additionalTotal);
   const paidAmount = reservation.payments.reduce(
     (sum, payment) => (payment.voidedAt ? sum : sum.add(payment.amount)),
     zero,
@@ -53,7 +59,7 @@ export function calculatePaymentSummary(
     zero,
   );
   const netPaidAmount = paidAmount.sub(refundedAmount);
-  const rawBalance = reservation.totalAmount.sub(netPaidAmount);
+  const rawBalance = payableTotal.sub(netPaidAmount);
 
   return {
     paidAmount,
@@ -61,7 +67,7 @@ export function calculatePaymentSummary(
     netPaidAmount,
     balanceDue: rawBalance.greaterThan(zero) ? rawBalance : zero,
     state: paymentState(
-      reservation.totalAmount,
+      payableTotal,
       paidAmount,
       refundedAmount,
       netPaidAmount,

@@ -22,6 +22,14 @@ const proofAccess = z.object({
 const submission = z.object({
   id: z.uuid(),
   amount: money,
+  purpose: z
+    .enum([
+      'RESERVATION_INITIAL',
+      'RESERVATION_BALANCE',
+      'RESERVATION_ADDITIONAL',
+      'EQUIPMENT_RENTAL',
+    ])
+    .optional(),
   method,
   externalReference: z.string().nullable(),
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'SUPERSEDED']),

@@ -44,6 +44,15 @@ const refundResponse = z
     id,
     reference: z.string(),
     amount: money,
+    purpose: z
+      .enum([
+        'RESERVATION_INITIAL',
+        'RESERVATION_BALANCE',
+        'RESERVATION_ADDITIONAL',
+        'EQUIPMENT_RENTAL',
+      ])
+      .optional(),
+    additionalChargeId: id.nullable().optional(),
     method: paymentMethod,
     externalReference: z.string().nullable(),
     reason: z.string(),
@@ -86,6 +95,15 @@ export class RecordPaymentDto extends createZodDto(
   z.object({
     amount: positiveMoney,
     method: paymentMethod,
+    purpose: z
+      .enum([
+        'RESERVATION_INITIAL',
+        'RESERVATION_BALANCE',
+        'RESERVATION_ADDITIONAL',
+        'EQUIPMENT_RENTAL',
+      ])
+      .optional(),
+    additionalChargeId: id.optional(),
     externalReference: optionalText(150),
     note: optionalText(500),
     receivedAt: transactionTime,
@@ -118,6 +136,7 @@ export class PaymentHistoryResponseDto extends createZodDto(
       id,
       bookingReference: z.string(),
       totalAmount: money,
+      additionalChargesTotal: money.optional(),
     }),
     paymentSummary: paymentSummarySchema,
     payments: z.array(paymentResponse),

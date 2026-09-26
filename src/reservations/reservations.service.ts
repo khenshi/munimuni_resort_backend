@@ -132,6 +132,7 @@ const reservationSelect = {
     },
     orderBy: { position: 'asc' as const },
   },
+  additionalCharges: { select: { subtotal: true } },
   accommodationRequirements: {
     select: {
       accommodationTypeId: true,
@@ -180,6 +181,8 @@ export class ReservationsService {
     const { startDate, endDate } = this.resolveDates(packageRecord, dto);
     await this.lockAvailability(transaction, packageRecord, startDate);
     const settings = await this.settings.get(transaction);
+    const downpaymentPercentage =
+      settings.reservationDownpaymentPercentage ?? 50;
     const availability = await this.calculateAvailability(
       transaction,
       packageRecord,
@@ -257,7 +260,7 @@ export class ReservationsService {
       },
       policy: {
         fullPaymentRequired: (dto.paymentOption ?? 'FULL') === 'FULL',
-        downpaymentPercentage: settings.reservationDownpaymentPercentage,
+        downpaymentPercentage,
         dayTourDailyCapacity: settings.dayTourDailyCapacity,
       },
     });
@@ -523,6 +526,8 @@ export class ReservationsService {
 
     const { startDate, endDate } = this.resolveDates(packageRecord, dto);
     const settings = await this.settings.get();
+    const downpaymentPercentage =
+      settings.reservationDownpaymentPercentage ?? 50;
     const availability = await this.calculateAvailability(
       this.prisma,
       packageRecord,
@@ -594,10 +599,10 @@ export class ReservationsService {
       ),
       payment: {
         fullPaymentRequired: false,
-        downpaymentPercentage: settings.reservationDownpaymentPercentage,
+        downpaymentPercentage,
         fullAmount: pricing.totalAmount.toFixed(2),
         requiredAmount: new Prisma.Decimal(pricing.totalAmount)
-          .mul(settings.reservationDownpaymentPercentage)
+          .mul(downpaymentPercentage)
           .div(100)
           .toDecimalPlaces(2)
           .toFixed(2),

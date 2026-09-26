@@ -24,6 +24,7 @@ const submissionSelect = {
   id: true,
   reservationId: true,
   amount: true,
+  purpose: true,
   method: true,
   externalReference: true,
   proofPublicId: true,
@@ -40,6 +41,7 @@ const reservationSelect = {
   status: true,
   paymentDeadline: true,
   totalAmount: true,
+  additionalCharges: { select: { subtotal: true } },
   payments: {
     select: {
       amount: true,
@@ -117,7 +119,13 @@ export class PaymentSubmissionsService {
           new Prisma.Decimal(0),
         );
         const balanceDue = calculatePaymentSummary(current).balanceDue;
-        if (pendingAmount.add(dto.amount).greaterThan(balanceDue)) {
+        const amount = new Prisma.Decimal(dto.amount);
+        if (dto.method !== 'CASH' && !amount.equals(balanceDue)) {
+          throw new ConflictException(
+            'Online balance payment proof must settle the entire outstanding balance',
+          );
+        }
+        if (pendingAmount.add(amount).greaterThan(balanceDue)) {
           throw new ConflictException(
             'Pending payment submissions exceed the reservation balance',
           );
@@ -126,7 +134,8 @@ export class PaymentSubmissionsService {
         const submission = await transaction.paymentSubmission.create({
           data: {
             reservationId: reservation.id,
-            amount: new Prisma.Decimal(dto.amount),
+            amount,
+            purpose: 'RESERVATION_BALANCE',
             method: dto.method,
             externalReference: dto.externalReference ?? null,
             proofProviderAssetId: uploaded.providerAssetId,
@@ -265,6 +274,7 @@ export class PaymentSubmissionsService {
     return {
       id: record.id,
       amount: record.amount.toFixed(2),
+      purpose: record.purpose,
       method: record.method,
       externalReference: record.externalReference,
       status: record.status,
