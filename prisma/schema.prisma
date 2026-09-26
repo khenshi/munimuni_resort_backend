@@ -43,6 +43,24 @@ enum HousekeepingTaskPriority {
   URGENT
 }
 
+enum HousekeepingMaterialKind {
+  CONSUMABLE
+  LINEN
+}
+
+enum HousekeepingMaterialStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum HousekeepingMaterialMovementType {
+  STOCK_IN
+  ISSUE
+  RETURN_TO_STOCK
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+}
+
 enum PackageType {
   DAY_TOUR
   OVERNIGHT
@@ -188,6 +206,7 @@ model User {
   housekeepingTasksStarted       HousekeepingTask[]        @relation("HousekeepingStarter")
   housekeepingTasksCompleted     HousekeepingTask[]        @relation("HousekeepingCompleter")
   housekeepingTasksCancelled     HousekeepingTask[]        @relation("HousekeepingCanceller")
+  housekeepingMaterialMovements  HousekeepingMaterialMovement[] @relation("HousekeepingMaterialMovementActor")
   reservationsCheckedIn          Reservation[]            @relation("ReservationCheckInActor")
   reservationsCheckedOut         Reservation[]            @relation("ReservationCheckOutActor")
   lastLoginAt                    DateTime?                @map("last_login_at") @db.Timestamptz(3)
@@ -545,6 +564,7 @@ model HousekeepingTask {
   cancelledByUserId   String?                  @map("cancelled_by_user_id") @db.Uuid
   cancelledBy         User?                    @relation("HousekeepingCanceller", fields: [cancelledByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   cancellationReason  String?                  @map("cancellation_reason") @db.VarChar(500)
+  materialMovements   HousekeepingMaterialMovement[]
   createdAt           DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -553,6 +573,64 @@ model HousekeepingTask {
   @@index([assignedToUserId, status])
   @@index([reservationId])
   @@map("housekeeping_tasks")
+}
+
+model HousekeepingMaterial {
+  id                 String                         @id @default(uuid()) @db.Uuid
+  sku                String                         @unique @db.VarChar(64)
+  name               String                         @db.VarChar(150)
+  description        String?                        @db.VarChar(1000)
+  kind               HousekeepingMaterialKind
+  unitOfMeasure      String                         @map("unit_of_measure") @db.VarChar(32)
+  lowStockThreshold  Decimal                        @default(0) @map("low_stock_threshold") @db.Decimal(14, 3)
+  onHandQuantity     Decimal                        @default(0) @map("on_hand_quantity") @db.Decimal(14, 3)
+  status             HousekeepingMaterialStatus     @default(ACTIVE)
+  movements          HousekeepingMaterialMovementLine[]
+  createdAt          DateTime                       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([kind, status])
+  @@index([status])
+  @@map("housekeeping_materials")
+}
+
+model HousekeepingMaterialMovement {
+  id                     String                            @id @default(uuid()) @db.Uuid
+  type                   HousekeepingMaterialMovementType
+  housekeepingTaskId     String?                           @map("housekeeping_task_id") @db.Uuid
+  housekeepingTask       HousekeepingTask?                 @relation(fields: [housekeepingTaskId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  sourceMovementId       String?                           @map("source_movement_id") @db.Uuid
+  sourceMovement         HousekeepingMaterialMovement?     @relation("MaterialMovementReturns", fields: [sourceMovementId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  returns                HousekeepingMaterialMovement[]    @relation("MaterialMovementReturns")
+  reference              String?                           @db.VarChar(150)
+  reason                 String?                           @db.VarChar(500)
+  idempotencyKey         String                            @unique @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint String                            @map("idempotency_fingerprint") @db.VarChar(64)
+  createdByUserId        String                            @map("created_by_user_id") @db.Uuid
+  createdBy              User                              @relation("HousekeepingMaterialMovementActor", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  lines                  HousekeepingMaterialMovementLine[]
+  createdAt              DateTime                          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([type, createdAt])
+  @@index([housekeepingTaskId, createdAt])
+  @@index([createdByUserId, createdAt])
+  @@index([sourceMovementId])
+  @@map("housekeeping_material_movements")
+}
+
+model HousekeepingMaterialMovementLine {
+  id                String                       @id @default(uuid()) @db.Uuid
+  movementId        String                       @map("movement_id") @db.Uuid
+  movement          HousekeepingMaterialMovement @relation(fields: [movementId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  materialId        String                       @map("material_id") @db.Uuid
+  material          HousekeepingMaterial         @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  quantity          Decimal                      @db.Decimal(14, 3)
+  beforeQuantity    Decimal                      @map("before_quantity") @db.Decimal(14, 3)
+  afterQuantity     Decimal                      @map("after_quantity") @db.Decimal(14, 3)
+
+  @@unique([movementId, materialId])
+  @@index([materialId, id])
+  @@map("housekeeping_material_movement_lines")
 }
 
 model ReservationExtra {
