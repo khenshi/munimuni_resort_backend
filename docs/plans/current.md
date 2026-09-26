@@ -53,11 +53,13 @@ charge tables, and legacy rental receipts without deleting financial history.
 ## Verification
 
 - `npm run lint` passed.
-- `npm test -- --runInBand` passed: 52 suites, 416 tests.
+- `npm test -- --runInBand` passed: 53 suites, 425 tests.
 - `npm run build` passed.
-- Docker-backed migration/E2E verification could not run because the local
-  Docker daemon was unavailable; rerun `npm run verify:test-db` when Docker is
-  running.
+- `npm run test:e2e -- --runInBand` passed: 26 suites, 144 tests. The command
+  required local loopback networking permission in this environment.
+- Docker-backed migration verification remains pending; rerun
+  `npm run verify:test-db` when the development database/migration container is
+  available.
 
 ## Assumptions and deferred work
 
