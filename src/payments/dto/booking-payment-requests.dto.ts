@@ -30,7 +30,12 @@ export class SubmitBookingPaymentRequestDto extends createZodDto(
         .optional(),
       idempotencyKey: z.uuid(),
     })
-    .strict(),
+    .strict()
+    .refine(
+      ({ method, externalReference }) =>
+        method === 'CASH' || Boolean(externalReference),
+      { path: ['externalReference'], message: 'Online payments require a reference' },
+    ),
 ) {}
 
 export class LookupBookingPaymentRequestDto extends createZodDto(

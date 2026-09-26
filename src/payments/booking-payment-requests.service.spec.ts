@@ -34,6 +34,7 @@ const input = SubmitBookingPaymentRequestDto.schema.parse({
   quotedTotalAmount: '1200.00',
   amount: '1200.00',
   method: 'E_WALLET',
+  externalReference: 'GCASH-123',
   idempotencyKey: '7df3616b-17ce-453b-8754-405011f62f5e',
 });
 const file = { buffer: Buffer.from('validated-proof') } as Express.Multer.File;

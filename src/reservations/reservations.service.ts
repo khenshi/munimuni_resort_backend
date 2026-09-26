@@ -108,6 +108,7 @@ const reservationSelect = {
   entranceSubtotal: true,
   extrasSubtotal: true,
   totalAmount: true,
+  paymentOption: true,
   depositPercentage: true,
   requiredDepositAmount: true,
   paymentDeadline: true,
@@ -1146,6 +1147,7 @@ export class ReservationsService {
       },
       paymentSummary: toPaymentSummaryResponse(paymentSummary),
       deposit: {
+        paymentOption: record.paymentOption,
         percentage: record.depositPercentage,
         requiredAmount: record.requiredDepositAmount.toFixed(2),
         paymentDeadline: record.paymentDeadline?.toISOString() ?? null,

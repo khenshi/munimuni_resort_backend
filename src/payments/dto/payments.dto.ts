@@ -93,23 +93,29 @@ export class PaymentReservationIdParamsDto extends createZodDto(
 ) {}
 
 export class RecordPaymentDto extends createZodDto(
-  z.object({
-    amount: positiveMoney,
-    method: paymentMethod,
-    purpose: z
-      .enum([
-        'RESERVATION_INITIAL',
-        'RESERVATION_BALANCE',
-        'RESERVATION_ADDITIONAL',
-        'EQUIPMENT_RENTAL',
-      ])
-      .optional(),
-    additionalChargeId: id.optional(),
-    externalReference: optionalText(150),
-    note: optionalText(500),
-    receivedAt: transactionTime,
-    idempotencyKey: z.uuid().optional(),
-  }),
+  z
+    .object({
+      amount: positiveMoney,
+      method: paymentMethod,
+      purpose: z
+        .enum([
+          'RESERVATION_INITIAL',
+          'RESERVATION_BALANCE',
+          'RESERVATION_ADDITIONAL',
+          'EQUIPMENT_RENTAL',
+        ])
+        .optional(),
+      additionalChargeId: id.optional(),
+      externalReference: optionalText(150),
+      note: optionalText(500),
+      receivedAt: transactionTime,
+      idempotencyKey: z.uuid().optional(),
+    })
+    .refine(
+      ({ method, externalReference }) =>
+        method === 'CASH' || Boolean(externalReference),
+      { path: ['externalReference'], message: 'Online payments require a reference' },
+    ),
 ) {}
 
 export class FinancialRecordIdParamsDto extends createZodDto(

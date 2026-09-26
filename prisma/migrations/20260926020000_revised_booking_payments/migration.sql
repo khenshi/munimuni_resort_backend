@@ -6,6 +6,8 @@ CREATE TYPE "PaymentPurpose" AS ENUM (
   'EQUIPMENT_RENTAL'
 );
 
+ALTER TYPE "PaymentSubmissionStatus" ADD VALUE 'SUPERSEDED';
+
 ALTER TABLE "resort_settings"
   ADD COLUMN "reservation_downpayment_percentage" INTEGER NOT NULL DEFAULT 50;
 

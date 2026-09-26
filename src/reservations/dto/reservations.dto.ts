@@ -57,6 +57,7 @@ const occupantRegistrationSummary = z.object({
   complete: z.boolean(),
 });
 const depositSummary = z.object({
+  paymentOption: z.enum(['FULL', 'DOWNPAYMENT']).optional(),
   percentage: z.number().int().min(1).max(100),
   requiredAmount: money,
   paymentDeadline: z.iso.datetime().nullable(),

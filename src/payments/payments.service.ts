@@ -169,6 +169,11 @@ export class PaymentsService {
           const before = calculatePaymentSummary(reservation);
           const amount = new Prisma.Decimal(dto.amount);
           const purpose = dto.purpose ?? 'RESERVATION_BALANCE';
+          if (dto.method !== 'CASH' && !dto.externalReference) {
+            throw new BadRequestException(
+              'Online payments require an external reference',
+            );
+          }
           if (purpose === 'RESERVATION_ADDITIONAL') {
             if (!dto.additionalChargeId) {
               throw new BadRequestException(

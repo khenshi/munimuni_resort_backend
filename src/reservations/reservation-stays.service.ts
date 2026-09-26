@@ -31,6 +31,7 @@ const staySelect = {
   checkOutTime: true,
   guestCount: true,
   totalAmount: true,
+  additionalCharges: { select: { subtotal: true } },
   payments: { select: paymentSummaryPaymentsSelect },
   _count: { select: { occupants: true } },
   accommodationRequirements: {

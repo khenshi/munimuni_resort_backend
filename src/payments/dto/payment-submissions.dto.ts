@@ -59,20 +59,26 @@ const reviewSubmission = submission.extend({
 });
 
 export class SubmitPaymentProofDto extends createZodDto(
-  z.object({
-    bookingReference,
-    email,
-    amount: positiveMoney,
-    method,
-    externalReference: z
-      .string()
-      .trim()
-      .max(150)
-      .transform((value) => value || null)
-      .nullable()
-      .optional(),
-    idempotencyKey: z.uuid().optional(),
-  }),
+  z
+    .object({
+      bookingReference,
+      email,
+      amount: positiveMoney,
+      method,
+      externalReference: z
+        .string()
+        .trim()
+        .max(150)
+        .transform((value) => value || null)
+        .nullable()
+        .optional(),
+      idempotencyKey: z.uuid().optional(),
+    })
+    .refine(
+      ({ method, externalReference }) =>
+        method === 'CASH' || Boolean(externalReference),
+      { path: ['externalReference'], message: 'Online payments require a reference' },
+    ),
 ) {}
 
 export class LookupPaymentSubmissionsDto extends createZodDto(

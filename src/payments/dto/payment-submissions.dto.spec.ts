@@ -4,21 +4,21 @@ import {
 } from './payment-submissions.dto';
 
 describe('payment submission DTOs', () => {
-  it('normalizes public proof credentials and optional reference', () => {
+  it('normalizes public proof credentials and online reference', () => {
     expect(
       SubmitPaymentProofDto.schema.parse({
         bookingReference: ' muni-a1b2c3d4e5f60708 ',
         email: 'MARIA@EXAMPLE.COM',
         amount: '600.00',
         method: 'E_WALLET',
-        externalReference: ' ',
+        externalReference: 'GCASH-123',
       }),
     ).toEqual({
       bookingReference: 'MUNI-A1B2C3D4E5F60708',
       email: 'maria@example.com',
       amount: '600.00',
       method: 'E_WALLET',
-      externalReference: null,
+      externalReference: 'GCASH-123',
     });
   });
 
