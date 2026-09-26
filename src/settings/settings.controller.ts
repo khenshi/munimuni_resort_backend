@@ -26,6 +26,7 @@ const SETTINGS_EXAMPLE = {
   dayTourCheckOutTime: '17:00',
   rentalOpeningTime: '06:00',
   rentalCutoffTime: '17:00',
+  reservationDownpaymentPercentage: 50,
   updatedAt: '2026-08-29T00:00:00.000Z',
 };
 

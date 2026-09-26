@@ -25,8 +25,10 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
     email: 'MARIA@EXAMPLE.COM',
     phone: '+63 917 123 4567',
     quotedTotalAmount: '1200.00',
+    paymentOption: 'FULL',
     amount: '1200.00',
     method: 'E_WALLET',
+    externalReference: 'GCASH-123456789',
     idempotencyKey: '7df3616b-17ce-453b-8754-405011f62f5e',
   };
 
