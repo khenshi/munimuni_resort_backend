@@ -9,6 +9,9 @@ export const BOOKING_PAYMENT_REQUEST_EXAMPLE: BookingPaymentRequestResponseDto =
     inventoryHeld: true,
     quotedTotalAmount: '1200.00',
     totalAmount: '1200.00',
+    paymentOption: 'FULL',
+    downpaymentPercentage: 50,
+    requiredInitialAmount: '1200.00',
     amount: '1200.00',
     method: 'E_WALLET',
     booking: {

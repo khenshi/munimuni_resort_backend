@@ -111,12 +111,17 @@ export class BookingPaymentRequestReviewService {
           );
         }
         const snapshot = this.validateSnapshot(request);
+        const requiredInitialAmount =
+          request.requiredInitialAmount ??
+          (request.paymentOption === 'DOWNPAYMENT'
+            ? request.amount
+            : request.totalAmount);
         if (
-          !request.amount.equals(request.totalAmount) ||
+          !request.amount.equals(requiredInitialAmount) ||
           !request.quotedTotalAmount.equals(request.totalAmount)
         ) {
           throw new ConflictException(
-            'Full payment of the saved booking total must be verified',
+            'The required initial booking payment must be verified',
           );
         }
         const reservation = await this.reservations.createFromReviewedPayment(
@@ -130,7 +135,8 @@ export class BookingPaymentRequestReviewService {
           data: {
             reference: `PAY-${randomBytes(8).toString('hex').toUpperCase()}`,
             reservationId: reservation.id,
-            amount: request.totalAmount,
+            amount: requiredInitialAmount,
+            purpose: 'RESERVATION_INITIAL',
             method: request.method,
             externalReference: request.externalReference,
             note: 'Approved full-payment checkout proof',

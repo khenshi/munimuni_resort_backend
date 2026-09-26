@@ -168,7 +168,9 @@ export class ReservationsService {
   // rules without creating a reservation, guest profile, or verified payment.
   async preparePaymentRequest(
     transaction: Prisma.TransactionClient,
-    dto: CreatePublicReservationDto,
+    dto: CreatePublicReservationDto & {
+      paymentOption?: 'FULL' | 'DOWNPAYMENT';
+    },
   ): Promise<{ snapshot: BookingPaymentSnapshot; available: boolean }> {
     const packageRecord = await transaction.package.findFirst({
       where: { id: dto.packageId },
@@ -254,7 +256,8 @@ export class ReservationsService {
         totalAmount: pricing.totalAmount.toFixed(2),
       },
       policy: {
-        fullPaymentRequired: true,
+        fullPaymentRequired: (dto.paymentOption ?? 'FULL') === 'FULL',
+        downpaymentPercentage: settings.reservationDownpaymentPercentage,
         dayTourDailyCapacity: settings.dayTourDailyCapacity,
       },
     });
@@ -355,8 +358,16 @@ export class ReservationsService {
         entranceSubtotal: snapshot.pricing.entranceSubtotal,
         extrasSubtotal: snapshot.pricing.extrasSubtotal,
         totalAmount: snapshot.pricing.totalAmount,
-        depositPercentage: 100,
-        requiredDepositAmount: snapshot.pricing.totalAmount,
+        paymentOption: snapshot.policy.fullPaymentRequired ? 'FULL' : 'DOWNPAYMENT',
+        depositPercentage: snapshot.policy.fullPaymentRequired
+          ? 100
+          : (snapshot.policy.downpaymentPercentage ?? 50),
+        requiredDepositAmount: snapshot.policy.fullPaymentRequired
+          ? snapshot.pricing.totalAmount
+          : new Prisma.Decimal(snapshot.pricing.totalAmount)
+              .mul(snapshot.policy.downpaymentPercentage ?? 50)
+              .div(100)
+              .toDecimalPlaces(2),
         paymentDeadline: null,
         ...snapshotStayTimes(snapshot),
         inclusions: { create: snapshot.package.inclusions },
@@ -582,8 +593,14 @@ export class ReservationsService {
             },
       ),
       payment: {
-        fullPaymentRequired: true,
-        requiredAmount: pricing.totalAmount.toFixed(2),
+        fullPaymentRequired: false,
+        downpaymentPercentage: settings.reservationDownpaymentPercentage,
+        fullAmount: pricing.totalAmount.toFixed(2),
+        requiredAmount: new Prisma.Decimal(pricing.totalAmount)
+          .mul(settings.reservationDownpaymentPercentage)
+          .div(100)
+          .toDecimalPlaces(2)
+          .toFixed(2),
       },
     };
   }

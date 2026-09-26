@@ -61,7 +61,8 @@ const snapshotFields = z.object({
     totalAmount: money,
   }),
   policy: z.object({
-    fullPaymentRequired: z.literal(true),
+    fullPaymentRequired: z.boolean(),
+    downpaymentPercentage: z.number().int().min(1).max(99).optional(),
     dayTourDailyCapacity: z.number().int().positive(),
   }),
 });

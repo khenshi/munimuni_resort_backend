@@ -10,6 +10,7 @@ const settingsFields = z.object({
   dayTourCheckInTime: stayTimeSchema,
   dayTourCheckOutTime: stayTimeSchema,
   dayTourDailyCapacity: z.number().int().min(1).max(10_000),
+  reservationDownpaymentPercentage: z.number().int().min(1).max(99),
 });
 
 export class ResortSettingsResponseDto extends createZodDto(

@@ -35,6 +35,9 @@ export const bookingPaymentRequestSelect = {
   bookingSnapshot: true,
   quotedTotalAmount: true,
   totalAmount: true,
+  paymentOption: true,
+  downpaymentPercentage: true,
+  requiredInitialAmount: true,
   amount: true,
   method: true,
   submittedAt: true,
@@ -103,6 +106,16 @@ export class BookingPaymentRequestsService {
           const { snapshot, available } =
             await this.reservations.preparePaymentRequest(transaction, dto);
           const total = snapshot.pricing.totalAmount;
+          const paymentOption = dto.paymentOption ?? 'FULL';
+          const downpaymentPercentage =
+            snapshot.policy.downpaymentPercentage ?? 50;
+          const requiredInitialAmount =
+            paymentOption === 'FULL'
+              ? new Prisma.Decimal(total)
+              : new Prisma.Decimal(total)
+                  .mul(downpaymentPercentage)
+                  .div(100)
+                  .toDecimalPlaces(2);
           if (new Prisma.Decimal(total).lessThanOrEqualTo(0)) {
             throw new ConflictException(
               'Package pricing must have a positive booking total',
@@ -115,11 +128,11 @@ export class BookingPaymentRequestsService {
             | null =
             dto.quotedTotalAmount !== total
               ? 'PRICE_CHANGED'
-              : dto.amount !== total
-                ? 'AMOUNT_MISMATCH'
-                : !available
+              : new Prisma.Decimal(dto.amount).equals(requiredInitialAmount)
+                ? !available
                   ? 'INVENTORY_UNAVAILABLE'
-                  : null;
+                  : null
+                : 'AMOUNT_MISMATCH';
           const units = conflict
             ? []
             : await this.selectUnits(transaction, snapshot);
@@ -139,6 +152,9 @@ export class BookingPaymentRequestsService {
               bookingSnapshot: snapshot,
               quotedTotalAmount: dto.quotedTotalAmount,
               totalAmount: total,
+              paymentOption,
+              downpaymentPercentage,
+              requiredInitialAmount,
               amount: dto.amount,
               method: dto.method,
               externalReference: dto.externalReference ?? null,
@@ -307,6 +323,7 @@ export class BookingPaymentRequestsService {
           dto.specialRequests ?? null,
           dto.selectedExtras,
           dto.quotedTotalAmount,
+          dto.paymentOption ?? 'FULL',
           dto.amount,
           dto.method,
           dto.externalReference ?? null,
@@ -318,6 +335,13 @@ export class BookingPaymentRequestsService {
 
   toPublicResponse(record: RequestRecord): BookingPaymentRequestResponseDto {
     const snapshot = bookingPaymentSnapshotSchema.parse(record.bookingSnapshot);
+    const paymentOption = record.paymentOption ?? 'FULL';
+    const downpaymentPercentage = record.downpaymentPercentage ?? 50;
+    const requiredInitialAmount =
+      record.requiredInitialAmount ??
+      (record.paymentOption === 'DOWNPAYMENT'
+        ? record.amount
+        : record.totalAmount);
     const booking = {
       package: snapshot.package,
       stay: snapshot.stay,
@@ -340,6 +364,9 @@ export class BookingPaymentRequestsService {
       inventoryHeld: record.status === 'PENDING_REVIEW',
       quotedTotalAmount: record.quotedTotalAmount.toFixed(2),
       totalAmount: record.totalAmount.toFixed(2),
+      paymentOption,
+      downpaymentPercentage,
+      requiredInitialAmount: requiredInitialAmount.toFixed(2),
       amount: record.amount.toFixed(2),
       method: record.method,
       booking,

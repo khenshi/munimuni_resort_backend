@@ -264,7 +264,9 @@ export class PublicReservationQuoteResponseDto extends createZodDto(
     extras: z.array(bookingExtraSnapshotSchema),
     schedule: stayScheduleSchema,
     payment: z.object({
-      fullPaymentRequired: z.literal(true),
+      fullPaymentRequired: z.boolean(),
+      downpaymentPercentage: z.number().int().min(1).max(99).optional(),
+      fullAmount: money.optional(),
       requiredAmount: money,
     }),
   }),

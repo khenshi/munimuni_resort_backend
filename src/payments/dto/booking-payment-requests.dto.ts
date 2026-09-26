@@ -18,6 +18,7 @@ export class SubmitBookingPaymentRequestDto extends createZodDto(
     .safeExtend({
       guestCount: z.coerce.number<number>().int().min(1).max(1000),
       quotedTotalAmount: positiveMoney,
+      paymentOption: z.enum(['FULL', 'DOWNPAYMENT']).optional(),
       amount: positiveMoney,
       method: z.enum(['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER']),
       externalReference: z
@@ -61,6 +62,9 @@ export class BookingPaymentRequestResponseDto extends createZodDto(
     inventoryHeld: z.boolean(),
     quotedTotalAmount: positiveMoney,
     totalAmount: positiveMoney,
+    paymentOption: z.enum(['FULL', 'DOWNPAYMENT']),
+    downpaymentPercentage: z.number().int().min(1).max(99),
+    requiredInitialAmount: positiveMoney,
     amount: positiveMoney,
     method: z.enum(['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER']),
     booking: bookingPaymentPublicSnapshotSchema.extend({

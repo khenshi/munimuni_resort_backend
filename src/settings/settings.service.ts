@@ -84,6 +84,8 @@ export class SettingsService {
           overnightCheckOutTime: dto.overnightCheckOutTime,
           dayTourCheckInTime: dto.dayTourCheckInTime,
           dayTourCheckOutTime: dto.dayTourCheckOutTime,
+          reservationDownpaymentPercentage:
+            dto.reservationDownpaymentPercentage,
         },
       });
       await this.audit.record(
@@ -113,6 +115,8 @@ export class SettingsService {
       overnightCheckOutTime: settings.overnightCheckOutTime,
       dayTourCheckInTime: settings.dayTourCheckInTime,
       dayTourCheckOutTime: settings.dayTourCheckOutTime,
+      reservationDownpaymentPercentage:
+        settings.reservationDownpaymentPercentage,
     };
   }
 

@@ -24,7 +24,7 @@ const submission = z.object({
   amount: money,
   method,
   externalReference: z.string().nullable(),
-  status: z.enum(['PENDING', 'APPROVED', 'REJECTED']),
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'SUPERSEDED']),
   submittedAt: z.iso.datetime(),
   reviewedAt: z.iso.datetime().nullable(),
   rejectionReason: z.string().nullable(),
@@ -85,7 +85,9 @@ export class ListPaymentSubmissionsQueryDto extends createZodDto(
   z.object({
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(20),
-    status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING'),
+    status: z
+      .enum(['PENDING', 'APPROVED', 'REJECTED', 'SUPERSEDED'])
+      .default('PENDING'),
   }),
 ) {}
 
