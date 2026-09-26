@@ -157,5 +157,30 @@ describe('Resort settings routes (e2e)', () => {
       .send({ rentalCutoffTime: '25:00' })
       .expect(400);
   });
+  it('updates and validates the configurable reservation downpayment percentage', async () => {
+    const accessToken = await token(['settings:update']);
+    settings.update.mockResolvedValue({
+      ...response,
+      reservationDownpaymentPercentage: 35,
+    });
+    await request(app.getHttpServer())
+      .patch('/api/v1/settings')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ reservationDownpaymentPercentage: 35 })
+      .expect(200)
+      .expect({ ...response, reservationDownpaymentPercentage: 35 });
+    expect(settings.update).toHaveBeenCalledWith(
+      expect.any(Object),
+      { reservationDownpaymentPercentage: 35 },
+      expect.any(Object),
+    );
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/settings')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ reservationDownpaymentPercentage: 100 })
+      .expect(400);
+    expect(settings.update).toHaveBeenCalledTimes(1);
+  });
   afterAll(async () => app.close());
 });

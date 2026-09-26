@@ -96,6 +96,9 @@ describe('BookingPaymentRequestsService', () => {
         amount: new Prisma.Decimal(data.amount),
         totalAmount: new Prisma.Decimal(data.totalAmount),
         quotedTotalAmount: new Prisma.Decimal(data.quotedTotalAmount),
+        paymentOption: data.paymentOption,
+        downpaymentPercentage: data.downpaymentPercentage,
+        requiredInitialAmount: new Prisma.Decimal(data.requiredInitialAmount),
         submittedAt: new Date(),
         reviewedAt: null,
         rejectionReason: null,
@@ -153,6 +156,43 @@ describe('BookingPaymentRequestsService', () => {
     expect(JSON.stringify(auditDetails)).not.toContain(input.email);
     expect(JSON.stringify(auditDetails)).not.toContain('private-proof');
     expect(media.deleteAuthenticatedImage).not.toHaveBeenCalled();
+  });
+
+  it('calculates and holds the configured downpayment amount', async () => {
+    const downpaymentSnapshot = {
+      ...snapshot,
+      policy: {
+        fullPaymentRequired: false,
+        downpaymentPercentage: 50,
+        dayTourDailyCapacity: 100,
+      },
+    };
+    reservations.preparePaymentRequest.mockResolvedValue({
+      snapshot: downpaymentSnapshot,
+      available: true,
+    });
+
+    const response = await submit({
+      ...input,
+      paymentOption: 'DOWNPAYMENT',
+      amount: '600.00',
+    });
+
+    expect(response).toMatchObject({
+      paymentOption: 'DOWNPAYMENT',
+      downpaymentPercentage: 50,
+      requiredInitialAmount: '600.00',
+      amount: '600.00',
+    });
+    expect(database.bookingPaymentRequest.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          paymentOption: 'DOWNPAYMENT',
+          downpaymentPercentage: 50,
+          requiredInitialAmount: new Prisma.Decimal('600.00'),
+        }) as unknown,
+      }),
+    );
   });
 
   it.each([

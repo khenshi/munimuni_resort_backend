@@ -43,6 +43,9 @@ function pendingRequest(): ReviewRecord {
     bookingSnapshot: snapshot,
     totalAmount: new Prisma.Decimal('1200.00'),
     quotedTotalAmount: new Prisma.Decimal('1200.00'),
+    paymentOption: 'FULL',
+    downpaymentPercentage: 50,
+    requiredInitialAmount: new Prisma.Decimal('1200.00'),
     amount: new Prisma.Decimal('1200.00'),
     method: 'E_WALLET',
     externalReference: 'PRIVATE-TRANSFER-REFERENCE',
@@ -207,6 +210,36 @@ describe('BookingPaymentRequestReviewService', () => {
     expect(audits).not.toContain('PRIVATE-TRANSFER-REFERENCE');
     expect(audits).not.toContain('private-proof');
     expect(audits).not.toContain(snapshot.contact.email);
+  });
+
+  it('approves a configured downpayment and records only the required initial amount', async () => {
+    record = {
+      ...pendingRequest(),
+      paymentOption: 'DOWNPAYMENT',
+      downpaymentPercentage: 50,
+      requiredInitialAmount: new Prisma.Decimal('600.00'),
+      amount: new Prisma.Decimal('600.00'),
+      bookingSnapshot: {
+        ...snapshot,
+        policy: {
+          fullPaymentRequired: false,
+          downpaymentPercentage: 50,
+          dayTourDailyCapacity: 100,
+        },
+      },
+    };
+
+    const result = await service.approve(actor, id, {});
+
+    expect(result.status).toBe('APPROVED');
+    expect(database.payment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          amount: new Prisma.Decimal('600.00'),
+          purpose: 'RESERVATION_INITIAL',
+        }) as unknown,
+      }),
+    );
   });
 
   it('repeating or racing approval does not create a second payment or booking', async () => {

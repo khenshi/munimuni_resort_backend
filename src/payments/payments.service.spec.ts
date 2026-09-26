@@ -71,7 +71,9 @@ describe('PaymentsService', () => {
       findUnique: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      aggregate: jest.fn(),
     },
+    reservationAdditionalCharge: { findFirst: jest.fn() },
     paymentRefund: {
       findUnique: jest.fn(),
       create: jest.fn(),
@@ -187,6 +189,65 @@ describe('PaymentsService', () => {
       actor,
       { ipAddress: '127.0.0.1' },
     );
+  });
+
+  it('records an arrival addition against its exact charge and purpose', async () => {
+    const additionalChargeId = '0cbf350d-edcf-49d0-b596-6e42a45be829';
+    database.payment.findUnique.mockResolvedValue(null);
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({
+        totalAmount: new Prisma.Decimal('5600.00'),
+        additionalCharges: [{ subtotal: new Prisma.Decimal('200.00') }],
+      }),
+    );
+    database.reservationAdditionalCharge.findFirst.mockResolvedValue({
+      subtotal: new Prisma.Decimal('200.00'),
+    });
+    database.payment.aggregate.mockResolvedValue({ _sum: { amount: null } });
+    database.payment.create.mockResolvedValue(
+      paymentRecord({
+        amount: new Prisma.Decimal('200.00'),
+        purpose: 'RESERVATION_ADDITIONAL',
+        additionalChargeId,
+      }),
+    );
+
+    await service.record(
+      actor,
+      reservationId,
+      {
+        ...dto,
+        amount: '200.00',
+        purpose: 'RESERVATION_ADDITIONAL',
+        additionalChargeId,
+        idempotencyKey: 'c3ab3bd0-b136-45d3-a97c-d25c32cc7469',
+      },
+      {},
+    );
+
+    expect(database.payment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          amount: new Prisma.Decimal('200.00'),
+          purpose: 'RESERVATION_ADDITIONAL',
+          additionalChargeId,
+        }) as unknown,
+      }),
+    );
+    await expect(
+      service.record(
+        actor,
+        reservationId,
+        {
+          ...dto,
+          amount: '199.00',
+          purpose: 'RESERVATION_ADDITIONAL',
+          additionalChargeId,
+          idempotencyKey: '7df3616b-17ce-453b-8754-405011f62f5e',
+        },
+        {},
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('returns the original payment for an identical idempotent retry', async () => {

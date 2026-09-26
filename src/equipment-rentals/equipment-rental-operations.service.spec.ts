@@ -432,6 +432,67 @@ describe('Rental returns and financial operations (mocked persistence)', () => {
       unpaid: false,
     });
   });
+  it('mirrors rental payments into the centralized ledger and voids both records', async () => {
+    const ledger = {
+      create: jest.fn().mockResolvedValue({ id: 'ledger-payment-id' }),
+      update: jest.fn().mockResolvedValue({}),
+    };
+    (db as typeof db & { payment: typeof ledger }).payment = ledger;
+
+    try {
+      await service.returnRental(actor, id, returning(), {});
+      await service.addCharge(
+        actor,
+        id,
+        AddEquipmentRentalChargeDto.schema.parse({
+          amount: '20.00',
+          reason: 'Late return',
+          idempotencyKey: key,
+        }),
+        {},
+      );
+      const payment = RecordEquipmentRentalPaymentDto.schema.parse({
+        amount: '20.00',
+        method: 'E_WALLET',
+        externalReference: 'GCASH-RENTAL-123',
+        idempotencyKey: key,
+      });
+
+      await service.recordPayment(actor, id, payment, {});
+
+      expect(ledger.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            reservationId: null,
+            equipmentRentalId: id,
+            amount: '20.00',
+            purpose: 'EQUIPMENT_RENTAL',
+            externalReference: 'GCASH-RENTAL-123',
+          }) as unknown,
+        }),
+      );
+      expect(row.payments.at(-1)?.ledgerPaymentId).toBe('ledger-payment-id');
+
+      await service.voidPayment(
+        actor,
+        id,
+        row.payments.at(-1)!.id,
+        {
+          reason: 'Duplicate rental payment',
+          idempotencyKey: otherKey,
+        },
+        {},
+      );
+      expect(ledger.update).toHaveBeenCalledWith({
+        where: { id: 'ledger-payment-id' },
+        data: expect.objectContaining({
+          voidReason: 'Duplicate rental payment',
+        }) as unknown,
+      });
+    } finally {
+      delete (db as typeof db & { payment?: typeof ledger }).payment;
+    }
+  });
   it('voids payment once, restores debt, preserves purchased time and rejects other rental payment IDs', async () => {
     const dto = VoidEquipmentRentalPaymentDto.schema.parse({
       reason: 'Incorrect cash entry',

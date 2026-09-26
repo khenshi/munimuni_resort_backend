@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { MediaService } from '../media/media.service';
@@ -104,6 +105,26 @@ describe('PaymentSubmissionsService', () => {
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'payment_submission.created' }),
       database,
+    );
+  });
+
+  it('rejects an online proof that does not settle the entire outstanding balance', async () => {
+    await expect(
+      service.submit(
+        file,
+        {
+          bookingReference: 'MUNI-A1B2C3D4E5F60708',
+          email: 'maria@example.com',
+          amount: '600.00',
+          method: 'E_WALLET',
+          externalReference: 'GCASH-PARTIAL',
+        },
+        {},
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(database.paymentSubmission.create).not.toHaveBeenCalled();
+    expect(media.deleteAuthenticatedImage).toHaveBeenCalledWith(
+      'private-proof-id',
     );
   });
 
