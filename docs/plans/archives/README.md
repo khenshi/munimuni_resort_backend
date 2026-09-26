@@ -25,6 +25,7 @@ The numbered files are the final implementation records for Milestones 1–17:
 15. [Check-in, active stay, and check-out](./15-check-in-active-stay-and-check-out.md)
 16. [On-site equipment rentals](./16-on-site-equipment-rentals.md)
 17. [Booking extras](./17-booking-extras.md)
+18. [Accommodation unit auto-provisioning](./18-accommodation-unit-auto-provisioning.md)
 
 ## Historical plan records
 
