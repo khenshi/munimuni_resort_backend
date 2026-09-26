@@ -1,4 +1,24 @@
 export const permissions = [
+  {
+    key: 'housekeeping:read',
+    description: 'View accommodation housekeeping tasks',
+  },
+  {
+    key: 'housekeeping:create',
+    description: 'Create manual housekeeping tasks',
+  },
+  {
+    key: 'housekeeping:update',
+    description: 'Claim, start, and complete housekeeping tasks',
+  },
+  {
+    key: 'housekeeping:assign',
+    description: 'Assign housekeeping tasks to staff',
+  },
+  {
+    key: 'housekeeping:cancel',
+    description: 'Cancel housekeeping tasks with a reason',
+  },
   { key: 'booking-extras:read', description: 'View booking extra definitions' },
   { key: 'booking-extras:create', description: 'Create booking extras' },
   {
@@ -181,6 +201,11 @@ export const roles = [
       'booking-extras:read',
       'booking-extras:create',
       'booking-extras:update',
+      'housekeeping:read',
+      'housekeeping:create',
+      'housekeeping:update',
+      'housekeeping:assign',
+      'housekeeping:cancel',
       'rentals:read',
       'rentals:issue',
       'rentals:return',
@@ -219,6 +244,11 @@ export const roles = [
       'booking-extras:read',
       'booking-extras:create',
       'booking-extras:update',
+      'housekeeping:read',
+      'housekeeping:create',
+      'housekeeping:update',
+      'housekeeping:assign',
+      'housekeeping:cancel',
       'rentals:read',
       'rentals:issue',
       'rentals:return',
@@ -251,6 +281,8 @@ export const roles = [
       'accommodations:read',
       'packages:read',
       'booking-extras:read',
+      'housekeeping:read',
+      'housekeeping:create',
       'rentals:read',
       'rentals:issue',
       'rentals:return',
@@ -267,5 +299,11 @@ export const roles = [
       'payments:read',
       'payments:create',
     ],
+  },
+  {
+    key: 'HOUSEKEEPING',
+    name: 'Housekeeping',
+    description: 'Accommodation cleaning operations',
+    permissions: ['housekeeping:read', 'housekeeping:update'],
   },
 ] as const;

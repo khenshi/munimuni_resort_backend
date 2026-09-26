@@ -22,8 +22,18 @@ import {
   UserResponseDto,
 } from './dto/users.dto';
 
-const ADMIN_ASSIGNABLE_ROLES = ['MANAGER', 'FRONT_DESK'] as const;
-const ALL_ROLES = ['SUPERADMIN', 'ADMIN', 'MANAGER', 'FRONT_DESK'] as const;
+const ADMIN_ASSIGNABLE_ROLES = [
+  'MANAGER',
+  'FRONT_DESK',
+  'HOUSEKEEPING',
+] as const;
+const ALL_ROLES = [
+  'SUPERADMIN',
+  'ADMIN',
+  'MANAGER',
+  'FRONT_DESK',
+  'HOUSEKEEPING',
+] as const;
 
 const userSelect = {
   id: true,

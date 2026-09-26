@@ -24,6 +24,25 @@ enum AccommodationUnitStatus {
   MAINTENANCE
 }
 
+enum HousekeepingTaskSource {
+  CHECKOUT
+  MANUAL
+}
+
+enum HousekeepingTaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum HousekeepingTaskPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
 enum PackageType {
   DAY_TOUR
   OVERNIGHT
@@ -164,6 +183,11 @@ model User {
   equipmentRentalCharges         EquipmentRentalCharge[]  @relation("RentalChargeRecorder")
   equipmentRentalPayments        EquipmentRentalPayment[] @relation("RentalPaymentRecorder")
   equipmentRentalPaymentsVoided  EquipmentRentalPayment[] @relation("RentalPaymentVoider")
+  housekeepingTasksAssigned      HousekeepingTask[]        @relation("HousekeepingAssignee")
+  housekeepingTasksCreated       HousekeepingTask[]        @relation("HousekeepingCreator")
+  housekeepingTasksStarted       HousekeepingTask[]        @relation("HousekeepingStarter")
+  housekeepingTasksCompleted     HousekeepingTask[]        @relation("HousekeepingCompleter")
+  housekeepingTasksCancelled     HousekeepingTask[]        @relation("HousekeepingCanceller")
   reservationsCheckedIn          Reservation[]            @relation("ReservationCheckInActor")
   reservationsCheckedOut         Reservation[]            @relation("ReservationCheckOutActor")
   lastLoginAt                    DateTime?                @map("last_login_at") @db.Timestamptz(3)
@@ -316,6 +340,7 @@ model AccommodationUnit {
   status                 AccommodationUnitStatus     @default(ACTIVE)
   activeOccupancy        ReservationUnitOccupancy?
   reservationAssignments ReservationUnitAssignment[]
+  housekeepingTasks      HousekeepingTask[]
   createdAt              DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -484,6 +509,7 @@ model Reservation {
   payments                  Payment[]
   paymentSubmissions        PaymentSubmission[]
   bookingPaymentRequest     BookingPaymentRequest?
+  housekeepingTasks         HousekeepingTask[]
   createdAt                 DateTime                              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime                              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -493,6 +519,40 @@ model Reservation {
   @@index([status, paymentDeadline])
   @@index([contactEmail, createdAt])
   @@map("reservations")
+}
+
+model HousekeepingTask {
+  id                  String                   @id @default(uuid()) @db.Uuid
+  accommodationUnitId String                   @map("accommodation_unit_id") @db.Uuid
+  accommodationUnit   AccommodationUnit       @relation(fields: [accommodationUnitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  reservationId       String?                  @map("reservation_id") @db.Uuid
+  reservation          Reservation?             @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  source              HousekeepingTaskSource   @default(MANUAL)
+  status              HousekeepingTaskStatus   @default(PENDING)
+  priority            HousekeepingTaskPriority @default(NORMAL)
+  notes               String?                  @db.VarChar(2000)
+  assignedToUserId    String?                  @map("assigned_to_user_id") @db.Uuid
+  assignedTo          User?                    @relation("HousekeepingAssignee", fields: [assignedToUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdByUserId     String                   @map("created_by_user_id") @db.Uuid
+  createdBy           User                     @relation("HousekeepingCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  startedAt           DateTime?                @map("started_at") @db.Timestamptz(3)
+  startedByUserId     String?                  @map("started_by_user_id") @db.Uuid
+  startedBy           User?                    @relation("HousekeepingStarter", fields: [startedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  completedAt         DateTime?                @map("completed_at") @db.Timestamptz(3)
+  completedByUserId   String?                  @map("completed_by_user_id") @db.Uuid
+  completedBy         User?                    @relation("HousekeepingCompleter", fields: [completedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  cancelledAt         DateTime?                @map("cancelled_at") @db.Timestamptz(3)
+  cancelledByUserId   String?                  @map("cancelled_by_user_id") @db.Uuid
+  cancelledBy         User?                    @relation("HousekeepingCanceller", fields: [cancelledByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  cancellationReason  String?                  @map("cancellation_reason") @db.VarChar(500)
+  createdAt           DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([accommodationUnitId, status])
+  @@index([status, priority, createdAt])
+  @@index([assignedToUserId, status])
+  @@index([reservationId])
+  @@map("housekeeping_tasks")
 }
 
 model ReservationExtra {

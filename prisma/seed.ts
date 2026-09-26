@@ -26,10 +26,6 @@ async function seedIdentityData(): Promise<void> {
     const roleIds = new Map<string, string>();
 
     for (const role of roles) {
-      const existingRole = await transaction.role.findUnique({
-        where: { key: role.key },
-        select: { id: true },
-      });
       const record = await transaction.role.upsert({
         where: { key: role.key },
         update: {
@@ -46,15 +42,13 @@ async function seedIdentityData(): Promise<void> {
       });
       roleIds.set(record.key, record.id);
 
-      if (!existingRole || role.key === 'SUPERADMIN') {
-        await transaction.rolePermission.createMany({
-          data: role.permissions.map((permissionKey) => ({
-            roleId: record.id,
-            permissionId: getRequiredMapValue(permissionIds, permissionKey),
-          })),
-          skipDuplicates: true,
-        });
-      }
+      await transaction.rolePermission.createMany({
+        data: role.permissions.map((permissionKey) => ({
+          roleId: record.id,
+          permissionId: getRequiredMapValue(permissionIds, permissionKey),
+        })),
+        skipDuplicates: true,
+      });
     }
 
     const existingSuperadmin = await transaction.user.findFirst({

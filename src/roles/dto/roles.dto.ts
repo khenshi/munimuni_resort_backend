@@ -10,7 +10,7 @@ const roleResponseSchema = z.object({
 });
 
 export class RoleKeyParamsDto extends createZodDto(
-  z.object({ key: z.enum(['ADMIN', 'MANAGER', 'FRONT_DESK']) }),
+  z.object({ key: z.enum(['ADMIN', 'MANAGER', 'FRONT_DESK', 'HOUSEKEEPING']) }),
 ) {}
 
 export class UpdateRolePermissionsDto extends createZodDto(

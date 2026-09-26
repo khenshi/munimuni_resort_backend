@@ -70,6 +70,13 @@ export const AUDIT_ACTIONS = [
   'booking_payment_request.submitted',
   'booking_payment_request.approved',
   'booking_payment_request.rejected',
+  'HOUSEKEEPING_TASK_CREATED',
+  'HOUSEKEEPING_TASK_CHECKOUT_ASSOCIATED',
+  'HOUSEKEEPING_TASK_CLAIMED',
+  'HOUSEKEEPING_TASK_ASSIGNED',
+  'HOUSEKEEPING_TASK_STARTED',
+  'HOUSEKEEPING_TASK_COMPLETED',
+  'HOUSEKEEPING_TASK_CANCELLED',
 ] as const;
 
 export const AUDIT_TARGET_TYPES = [
@@ -92,6 +99,7 @@ export const AUDIT_TARGET_TYPES = [
   'PAYMENT_SUBMISSION',
   'EQUIPMENT_RENTAL',
   'BOOKING_PAYMENT_REQUEST',
+  'HOUSEKEEPING_TASK',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
