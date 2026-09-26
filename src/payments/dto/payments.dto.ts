@@ -53,6 +53,7 @@ const refundResponse = z
       ])
       .optional(),
     additionalChargeId: id.nullable().optional(),
+    equipmentRentalId: id.nullable().optional(),
     method: paymentMethod,
     externalReference: z.string().nullable(),
     reason: z.string(),

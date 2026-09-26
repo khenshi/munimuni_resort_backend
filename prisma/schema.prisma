@@ -723,12 +723,11 @@ model BookingPaymentRequest {
   reservationId          String?                        @unique @map("reservation_id") @db.Uuid
   reservation            Reservation?                   @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   paymentId              String?                        @unique @map("payment_id") @db.Uuid
-  payment                Payment?                       @relation(fields: [paymentId, reservationId], references: [id, reservationId], onDelete: Restrict, onUpdate: Cascade)
+  payment                Payment?                       @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   unitHolds              ReservationUnitAssignment[]
   idempotencyKey         String                         @unique @map("idempotency_key") @db.Uuid
   idempotencyFingerprint String                         @map("idempotency_fingerprint") @db.VarChar(64)
 
-  @@unique([paymentId, reservationId])
   @@index([status, submittedAt])
   @@index([contactEmail, submittedAt])
   @@index([reviewedByUserId, reviewedAt])
@@ -738,10 +737,13 @@ model BookingPaymentRequest {
 model Payment {
   id                     String                 @id @default(uuid()) @db.Uuid
   reference              String                 @unique @db.VarChar(32)
-  reservationId          String                 @map("reservation_id") @db.Uuid
-  reservation            Reservation            @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  reservationId          String?                @map("reservation_id") @db.Uuid
+  reservation            Reservation?           @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  equipmentRentalId      String?                @map("equipment_rental_id") @db.Uuid
+  equipmentRental        EquipmentRental?       @relation(fields: [equipmentRentalId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   additionalChargeId     String?                @map("additional_charge_id") @db.Uuid
   additionalCharge       ReservationAdditionalCharge? @relation(fields: [additionalChargeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  rentalPaymentLegacy    EquipmentRentalPayment?    @relation("EquipmentRentalLedgerPayment")
   amount                 Decimal                @db.Decimal(12, 2)
   purpose                PaymentPurpose        @default(RESERVATION_INITIAL)
   method                 PaymentMethod
@@ -761,8 +763,8 @@ model Payment {
   bookingPaymentRequest  BookingPaymentRequest?
   createdAt              DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  @@unique([id, reservationId])
   @@index([reservationId, receivedAt])
+  @@index([equipmentRentalId, receivedAt])
   @@index([additionalChargeId, receivedAt])
   @@index([recordedByUserId, createdAt])
   @@index([voidedByUserId])
@@ -1054,6 +1056,7 @@ model EquipmentRental {
   assets                       EquipmentRentalAssetAssignment[]
   charges                      EquipmentRentalCharge[]
   payments                     EquipmentRentalPayment[]
+  financialPayments            Payment[]
   createdAt                    DateTime                         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                    DateTime                         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1111,6 +1114,8 @@ model EquipmentRentalCharge {
 // Rental money never contributes to the reservation Payment balance.
 model EquipmentRentalPayment {
   id                         String          @id @default(uuid()) @db.Uuid
+  ledgerPaymentId            String?         @unique @map("ledger_payment_id") @db.Uuid
+  ledgerPayment              Payment?        @relation("EquipmentRentalLedgerPayment", fields: [ledgerPaymentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   reference                  String          @unique @db.VarChar(32)
   rentalId                   String          @map("rental_id") @db.Uuid
   rental                     EquipmentRental @relation(fields: [rentalId], references: [id], onDelete: Restrict, onUpdate: Cascade)

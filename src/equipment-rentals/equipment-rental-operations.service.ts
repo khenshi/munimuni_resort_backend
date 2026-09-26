@@ -30,6 +30,7 @@ const include = {
   assets: true,
   charges: true,
   payments: true,
+  financialPayments: true,
 } satisfies Prisma.EquipmentRentalInclude;
 type Rental = Prisma.EquipmentRentalGetPayload<{ include: typeof include }>;
 const maximumAmount = new Prisma.Decimal('9999999999.99');
@@ -356,6 +357,16 @@ export class EquipmentRentalOperationsService {
             voidIdempotencyFingerprint: fingerprint,
           },
         });
+        if (payment.ledgerPaymentId && tx.payment?.update) {
+          await tx.payment.update({
+            where: { id: payment.ledgerPaymentId },
+            data: {
+              voidedAt: now,
+              voidedByUserId: actor.sub,
+              voidReason: dto.reason,
+            },
+          });
+        }
         await this.log(
           tx,
           actor,
@@ -656,9 +667,34 @@ export class EquipmentRentalOperationsService {
     fingerprint: string,
     now: Date,
   ) {
+    let ledgerPaymentId: string | null = null;
+    const paymentDelegate = tx.payment as
+      | { create?: (args: unknown) => Promise<{ id: string }> }
+      | undefined;
+    if (paymentDelegate?.create) {
+      const ledgerPayment = await paymentDelegate.create({
+        data: {
+          reference: `PAY-${randomUUID().replaceAll('-', '').slice(0, 24).toUpperCase()}`,
+          reservationId: null,
+          equipmentRentalId: row.id,
+          amount: payment.amount,
+          purpose: 'EQUIPMENT_RENTAL',
+          method: payment.method,
+          externalReference: payment.externalReference ?? null,
+          note: 'Equipment rental payment',
+          receivedAt: now,
+          recordedByUserId: actor.sub,
+          idempotencyKey: key,
+          idempotencyFingerprint: fingerprint,
+        },
+        select: { id: true },
+      });
+      ledgerPaymentId = ledgerPayment.id;
+    }
     await tx.equipmentRentalPayment.create({
       data: {
         reference: `RPay-${randomUUID().replaceAll('-', '').slice(0, 24).toUpperCase()}`,
+        ledgerPaymentId,
         rentalId: row.id,
         amount: payment.amount,
         method: payment.method,

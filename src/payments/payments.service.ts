@@ -54,6 +54,7 @@ const paymentSelect = {
   reservationId: true,
   purpose: true,
   additionalChargeId: true,
+  equipmentRentalId: true,
   amount: true,
   method: true,
   externalReference: true,
@@ -80,6 +81,14 @@ const reservationFinancialSelect = {
   payments: {
     select: paymentSelect,
     orderBy: [{ receivedAt: 'asc' as const }, { id: 'asc' as const }],
+  },
+  equipmentRentals: {
+    select: {
+      financialPayments: {
+        select: paymentSelect,
+        orderBy: [{ receivedAt: 'asc' as const }, { id: 'asc' as const }],
+      },
+    },
   },
 } satisfies Prisma.ReservationSelect;
 
@@ -273,13 +282,14 @@ export class PaymentsService {
       select: { reservationId: true },
     });
     if (!owner) throw new NotFoundException('Payment not found');
+    const reservationId = this.requireReservationId(owner.reservationId);
 
     return this.prisma.$transaction(
       async (transaction) => {
-        await this.lockReservation(transaction, owner.reservationId);
+        await this.lockReservation(transaction, reservationId);
         const reservation = await this.requireReservation(
           transaction,
-          owner.reservationId,
+          reservationId,
         );
         const payment = reservation.payments.find(({ id }) => id === paymentId);
         if (!payment) throw new NotFoundException('Payment not found');
@@ -308,7 +318,7 @@ export class PaymentsService {
             targetType: 'PAYMENT',
             targetId: paymentId,
             details: {
-              reservationId: owner.reservationId,
+              reservationId,
               reference: payment.reference,
               amount: payment.amount.toFixed(2),
               reasonProvided: true,
@@ -319,7 +329,7 @@ export class PaymentsService {
         );
         await this.confirmation.evaluate(
           transaction,
-          owner.reservationId,
+          reservationId,
           actor,
           context,
         );
@@ -348,12 +358,13 @@ export class PaymentsService {
       select: { reservationId: true },
     });
     if (!owner) throw new NotFoundException('Payment not found');
+    const reservationId = this.requireReservationId(owner.reservationId);
     const fingerprint = this.refundFingerprint(paymentId, dto);
 
     try {
       return await this.prisma.$transaction(
         async (transaction) => {
-          await this.lockReservation(transaction, owner.reservationId);
+          await this.lockReservation(transaction, reservationId);
           if (dto.idempotencyKey) {
             const existing = await transaction.paymentRefund.findUnique({
               where: { idempotencyKey: dto.idempotencyKey },
@@ -364,7 +375,7 @@ export class PaymentsService {
                 transaction,
                 existing,
                 paymentId,
-                owner.reservationId,
+                reservationId,
                 fingerprint,
               );
             }
@@ -372,7 +383,7 @@ export class PaymentsService {
 
           const reservation = await this.requireReservation(
             transaction,
-            owner.reservationId,
+            reservationId,
           );
           const payment = reservation.payments.find(
             ({ id }) => id === paymentId,
@@ -429,7 +440,7 @@ export class PaymentsService {
           );
           await this.confirmation.evaluate(
             transaction,
-            owner.reservationId,
+            reservationId,
             actor,
             context,
           );
@@ -454,7 +465,7 @@ export class PaymentsService {
         error,
         dto.idempotencyKey,
         paymentId,
-        owner.reservationId,
+        reservationId,
         fingerprint,
       );
     }
@@ -471,13 +482,14 @@ export class PaymentsService {
       select: { paymentId: true, payment: { select: { reservationId: true } } },
     });
     if (!owner) throw new NotFoundException('Refund not found');
+    const reservationId = this.requireReservationId(owner.payment.reservationId);
 
     return this.prisma.$transaction(
       async (transaction) => {
-        await this.lockReservation(transaction, owner.payment.reservationId);
+        await this.lockReservation(transaction, reservationId);
         const reservation = await this.requireReservation(
           transaction,
-          owner.payment.reservationId,
+          reservationId,
         );
         const payment = reservation.payments.find(
           ({ id }) => id === owner.paymentId,
@@ -516,7 +528,7 @@ export class PaymentsService {
         );
         await this.confirmation.evaluate(
           transaction,
-          owner.payment.reservationId,
+          reservationId,
           actor,
           context,
         );
@@ -663,6 +675,10 @@ export class PaymentsService {
       ),
       payments: reservation.payments.map((payment) =>
         this.toPaymentResponse(payment),
+      ).concat(
+        (reservation.equipmentRentals ?? []).flatMap((rental) =>
+          rental.financialPayments.map((payment) => this.toPaymentResponse(payment)),
+        ),
       ),
     };
   }
@@ -686,6 +702,7 @@ export class PaymentsService {
       amount: payment.amount.toFixed(2),
       purpose: payment.purpose,
       additionalChargeId: payment.additionalChargeId,
+      equipmentRentalId: payment.equipmentRentalId,
       method: payment.method,
       externalReference: payment.externalReference,
       note: payment.note,
@@ -759,6 +776,13 @@ export class PaymentsService {
     await transaction.$queryRaw(
       Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation:${reservationId}`}, 0))::text AS lock`,
     );
+  }
+
+  private requireReservationId(reservationId: string | null): string {
+    if (!reservationId) {
+      throw new ConflictException('This payment is not linked to a reservation');
+    }
+    return reservationId;
   }
 
   private isUniqueConstraintError(error: unknown): boolean {
