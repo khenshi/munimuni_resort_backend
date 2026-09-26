@@ -114,7 +114,10 @@ export class RecordPaymentDto extends createZodDto(
     .refine(
       ({ method, externalReference }) =>
         method === 'CASH' || Boolean(externalReference),
-      { path: ['externalReference'], message: 'Online payments require a reference' },
+      {
+        path: ['externalReference'],
+        message: 'Online payments require a reference',
+      },
     ),
 ) {}
 

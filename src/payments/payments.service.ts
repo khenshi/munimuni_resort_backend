@@ -487,7 +487,9 @@ export class PaymentsService {
       select: { paymentId: true, payment: { select: { reservationId: true } } },
     });
     if (!owner) throw new NotFoundException('Refund not found');
-    const reservationId = this.requireReservationId(owner.payment.reservationId);
+    const reservationId = this.requireReservationId(
+      owner.payment.reservationId,
+    );
 
     return this.prisma.$transaction(
       async (transaction) => {
@@ -678,13 +680,15 @@ export class PaymentsService {
       paymentSummary: toPaymentSummaryResponse(
         calculatePaymentSummary(reservation),
       ),
-      payments: reservation.payments.map((payment) =>
-        this.toPaymentResponse(payment),
-      ).concat(
-        (reservation.equipmentRentals ?? []).flatMap((rental) =>
-          rental.financialPayments.map((payment) => this.toPaymentResponse(payment)),
+      payments: reservation.payments
+        .map((payment) => this.toPaymentResponse(payment))
+        .concat(
+          (reservation.equipmentRentals ?? []).flatMap((rental) =>
+            rental.financialPayments.map((payment) =>
+              this.toPaymentResponse(payment),
+            ),
+          ),
         ),
-      ),
     };
   }
 
@@ -785,7 +789,9 @@ export class PaymentsService {
 
   private requireReservationId(reservationId: string | null): string {
     if (!reservationId) {
-      throw new ConflictException('This payment is not linked to a reservation');
+      throw new ConflictException(
+        'This payment is not linked to a reservation',
+      );
     }
     return reservationId;
   }

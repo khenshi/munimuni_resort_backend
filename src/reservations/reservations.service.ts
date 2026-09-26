@@ -362,7 +362,9 @@ export class ReservationsService {
         entranceSubtotal: snapshot.pricing.entranceSubtotal,
         extrasSubtotal: snapshot.pricing.extrasSubtotal,
         totalAmount: snapshot.pricing.totalAmount,
-        paymentOption: snapshot.policy.fullPaymentRequired ? 'FULL' : 'DOWNPAYMENT',
+        paymentOption: snapshot.policy.fullPaymentRequired
+          ? 'FULL'
+          : 'DOWNPAYMENT',
         depositPercentage: snapshot.policy.fullPaymentRequired
           ? 100
           : (snapshot.policy.downpaymentPercentage ?? 50),

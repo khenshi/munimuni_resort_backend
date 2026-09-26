@@ -669,8 +669,7 @@ export class EquipmentRentalOperationsService {
   ) {
     let ledgerPaymentId: string | null = null;
     const paymentDelegate = tx.payment as
-      | { create?: (args: unknown) => Promise<{ id: string }> }
-      | undefined;
+      { create?: (args: unknown) => Promise<{ id: string }> } | undefined;
     if (paymentDelegate?.create) {
       const ledgerPayment = await paymentDelegate.create({
         data: {

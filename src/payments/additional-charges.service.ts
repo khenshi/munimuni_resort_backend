@@ -48,9 +48,7 @@ export class AdditionalChargesService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(
-    reservationId: string,
-  ): Promise<AdditionalChargeListResponseDto> {
+  async list(reservationId: string): Promise<AdditionalChargeListResponseDto> {
     const rows = await this.prisma.reservationAdditionalCharge.findMany({
       where: { reservationId },
       select: chargeSelect,
@@ -89,17 +87,21 @@ export class AdditionalChargesService {
         if (!extra) throw new NotFoundException('Booking extra not found');
       }
       if (dto.idempotencyKey) {
-        const existing = await transaction.reservationAdditionalCharge.findUnique({
-          where: { idempotencyKey: dto.idempotencyKey },
-          select: chargeSelect,
-        });
-        if (existing) {
-          const current = await transaction.reservationAdditionalCharge.findUnique({
-            where: { id: existing.id },
-            select: { idempotencyFingerprint: true },
+        const existing =
+          await transaction.reservationAdditionalCharge.findUnique({
+            where: { idempotencyKey: dto.idempotencyKey },
+            select: chargeSelect,
           });
+        if (existing) {
+          const current =
+            await transaction.reservationAdditionalCharge.findUnique({
+              where: { id: existing.id },
+              select: { idempotencyFingerprint: true },
+            });
           if (current?.idempotencyFingerprint !== fingerprint)
-            throw new ConflictException('Idempotency key was reused with different details');
+            throw new ConflictException(
+              'Idempotency key was reused with different details',
+            );
           return this.toResponse(existing);
         }
       }

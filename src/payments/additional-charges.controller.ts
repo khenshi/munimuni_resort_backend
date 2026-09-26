@@ -11,7 +11,10 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { ZodResponse } from 'nestjs-zod';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
-import { CurrentUser, RequirePermissions } from '../auth/decorators/auth.decorators';
+import {
+  CurrentUser,
+  RequirePermissions,
+} from '../auth/decorators/auth.decorators';
 import {
   ReservationAdditionalChargeParamsDto,
   AdditionalChargeListResponseDto,
@@ -36,7 +39,10 @@ export class AdditionalChargesController {
 
   @Post()
   @ApiOperation({ summary: 'Record an approved arrival additional charge' })
-  @ZodResponse({ status: HttpStatus.CREATED, type: AdditionalChargeResponseDto })
+  @ZodResponse({
+    status: HttpStatus.CREATED,
+    type: AdditionalChargeResponseDto,
+  })
   add(
     @CurrentUser() actor: AccessTokenPayload,
     @Param() params: ReservationAdditionalChargeParamsDto,
