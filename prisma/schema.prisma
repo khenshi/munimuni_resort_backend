@@ -3,7 +3,6 @@ generator client {
   output       = "../src/generated/prisma"
   moduleFormat = "cjs"
 }
-
 datasource db {
   provider = "postgresql"
 }
@@ -616,37 +615,37 @@ model HousekeepingMaterialMovement {
   id                     String                            @id @default(uuid()) @db.Uuid
   type                   HousekeepingMaterialMovementType
   housekeepingTaskId     String?                           @map("housekeeping_task_id") @db.Uuid
-  housekeepingTask       HousekeepingTask?                 @relation(fields: [housekeepingTaskId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  housekeepingTask       HousekeepingTask?                 @relation(fields: [housekeepingTaskId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movements_task_fkey")
   sourceMovementId       String?                           @map("source_movement_id") @db.Uuid
-  sourceMovement         HousekeepingMaterialMovement?     @relation("MaterialMovementReturns", fields: [sourceMovementId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  sourceMovement         HousekeepingMaterialMovement?     @relation("MaterialMovementReturns", fields: [sourceMovementId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movements_source_fkey")
   returns                HousekeepingMaterialMovement[]    @relation("MaterialMovementReturns")
   reference              String?                           @db.VarChar(150)
   reason                 String?                           @db.VarChar(500)
   idempotencyKey         String                            @unique @map("idempotency_key") @db.Uuid
   idempotencyFingerprint String                            @map("idempotency_fingerprint") @db.VarChar(64)
   createdByUserId        String                            @map("created_by_user_id") @db.Uuid
-  createdBy              User                              @relation("HousekeepingMaterialMovementActor", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdBy              User                              @relation("HousekeepingMaterialMovementActor", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movements_actor_fkey")
   lines                  HousekeepingMaterialMovementLine[]
   createdAt              DateTime                          @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([type, createdAt])
-  @@index([housekeepingTaskId, createdAt])
-  @@index([createdByUserId, createdAt])
-  @@index([sourceMovementId])
+  @@index([housekeepingTaskId, createdAt], map: "housekeeping_material_movements_task_created_at_idx")
+  @@index([createdByUserId, createdAt], map: "housekeeping_material_movements_actor_created_at_idx")
+  @@index([sourceMovementId], map: "housekeeping_material_movements_source_idx")
   @@map("housekeeping_material_movements")
 }
 
 model HousekeepingMaterialMovementLine {
   id                String                       @id @default(uuid()) @db.Uuid
   movementId        String                       @map("movement_id") @db.Uuid
-  movement          HousekeepingMaterialMovement @relation(fields: [movementId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  movement          HousekeepingMaterialMovement @relation(fields: [movementId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movement_lines_movement_fkey")
   materialId        String                       @map("material_id") @db.Uuid
-  material          HousekeepingMaterial         @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  material          HousekeepingMaterial         @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movement_lines_material_fkey")
   quantity          Decimal                      @db.Decimal(14, 3)
   beforeQuantity    Decimal                      @map("before_quantity") @db.Decimal(14, 3)
   afterQuantity     Decimal                      @map("after_quantity") @db.Decimal(14, 3)
 
-  @@unique([movementId, materialId])
+  @@unique([movementId, materialId], map: "housekeeping_material_movement_lines_movement_id_material_id_ke")
   @@index([materialId, id])
   @@map("housekeeping_material_movement_lines")
 }

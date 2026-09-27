@@ -46,12 +46,16 @@ additions, and expose rental payments through the centralized payment ledger.
 - `20260926020000_revised_booking_payments`
 - `20260926030000_reservation_additional_charges`
 - `20260926040000_centralize_rental_payments`
+- `20260927010000_reconcile_payment_housekeeping_names`
 
 Migrations backfill the configurable setting, payment purposes, additional
 charge tables, and legacy rental receipts without deleting financial history.
 The central rental-payment migration explicitly makes `payments.reservation_id`
 nullable before importing legacy rental receipts, because rental transactions
 are linked through `equipment_rental_id` instead.
+The reconciliation migration removes the temporary downpayment backfill
+default and normalizes legacy housekeeping constraint/index names without
+changing rows.
 
 ## Verification
 
