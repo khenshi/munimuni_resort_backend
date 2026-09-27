@@ -90,11 +90,15 @@ confirming those objects against the target database, run the idempotent
 recovery tail from the repository:
 
 ```sh
-psql "$DIRECT_URL" -v ON_ERROR_STOP=1 \
-  -f prisma/migrations/20260926040000_centralize_rental_payments/recover-partial.sql
+npx prisma db execute \
+  --file prisma/migrations/20260926040000_centralize_rental_payments/recover-partial.sql
 npx prisma migrate resolve --applied 20260926040000_centralize_rental_payments
 npx prisma migrate deploy
 ```
+
+`prisma db execute` uses the configured `DIRECT_URL` and does not require the
+`psql` client. Run the resolve command only after the recovery script succeeds;
+if the migration was already marked applied, skip that resolve step.
 
 The recovery script only makes `reservation_id` nullable, backfills and links
 legacy rental receipts, and creates the final link index/foreign key. It aborts
