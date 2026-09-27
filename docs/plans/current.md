@@ -105,6 +105,20 @@ legacy rental receipts, and creates the final link index/foreign key. It aborts
 if any legacy rental row remains unlinked. Do not mark the migration applied
 unless that script completes successfully and the link check passes.
 
+For a read-only post-recovery drift check against a deployed database, compare
+the Prisma schema directly; comparing a migrations directory requires a
+shadow database:
+
+```sh
+npx prisma migrate diff \
+  --from-schema prisma/schema.prisma \
+  --to-config-datasource \
+  --exit-code
+```
+
+Do not configure a production or shared Neon database as Prisma's shadow
+database.
+
 ## Assumptions and deferred work
 
 - Online payments remain manual proof/reference workflows; no provider or
