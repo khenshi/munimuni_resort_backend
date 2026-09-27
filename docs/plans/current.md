@@ -67,19 +67,39 @@ are linked through `equipment_rental_id` instead.
 ## Failed migration recovery
 
 For a database that recorded
-`20260926040000_centralize_rental_payments` as failed, first confirm the failed
-PostgreSQL transaction rolled back and that its new columns/indexes are absent.
-Then mark only that failed migration as rolled back and redeploy with the
-corrected SQL:
+`20260926040000_centralize_rental_payments` as failed, inspect the database
+before choosing a recovery path. Never run `prisma migrate reset` against a
+shared or deployed database.
+
+If the failed transaction rolled back completely and the migration's new
+columns/indexes are absent, mark only that failed migration as rolled back and
+redeploy with the corrected SQL:
 
 ```sh
 npx prisma migrate resolve --rolled-back 20260926040000_centralize_rental_payments
 npx prisma migrate deploy
 ```
 
-Do not mark the migration applied unless the rental backfill and link update
-completed successfully. If partial DDL remains, reconcile it against the
-database backup before retrying rather than applying the migration blindly.
+The failed migration may instead have committed its early DDL before the
+legacy rental backfill failed. If the drift report shows
+`payments.equipment_rental_id`, `equipment_rental_payments.ledger_payment_id`,
+the new rental-payment index/foreign key, or the simplified booking-payment
+foreign key already present, do not use `--rolled-back` and do not redeploy
+blindly: the migration will try to add objects that already exist. After
+confirming those objects against the target database, run the idempotent
+recovery tail from the repository:
+
+```sh
+psql "$DIRECT_URL" -v ON_ERROR_STOP=1 \
+  -f prisma/migrations/20260926040000_centralize_rental_payments/recover-partial.sql
+npx prisma migrate resolve --applied 20260926040000_centralize_rental_payments
+npx prisma migrate deploy
+```
+
+The recovery script only makes `reservation_id` nullable, backfills and links
+legacy rental receipts, and creates the final link index/foreign key. It aborts
+if any legacy rental row remains unlinked. Do not mark the migration applied
+unless that script completes successfully and the link check passes.
 
 ## Assumptions and deferred work
 
