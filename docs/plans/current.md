@@ -49,6 +49,9 @@ additions, and expose rental payments through the centralized payment ledger.
 
 Migrations backfill the configurable setting, payment purposes, additional
 charge tables, and legacy rental receipts without deleting financial history.
+The central rental-payment migration explicitly makes `payments.reservation_id`
+nullable before importing legacy rental receipts, because rental transactions
+are linked through `equipment_rental_id` instead.
 
 ## Verification
 
@@ -57,9 +60,26 @@ charge tables, and legacy rental receipts without deleting financial history.
 - `npm run build` passed.
 - `npm run test:e2e -- --runInBand` passed: 26 suites, 144 tests. The command
   required local loopback networking permission in this environment.
-- Docker-backed migration verification remains pending; rerun
-  `npm run verify:test-db` when the development database/migration container is
-  available.
+- Docker-backed migration deployment passed against the isolated test database:
+  all 34 migrations applied successfully, including the corrected rental-ledger
+  migration.
+
+## Failed migration recovery
+
+For a database that recorded
+`20260926040000_centralize_rental_payments` as failed, first confirm the failed
+PostgreSQL transaction rolled back and that its new columns/indexes are absent.
+Then mark only that failed migration as rolled back and redeploy with the
+corrected SQL:
+
+```sh
+npx prisma migrate resolve --rolled-back 20260926040000_centralize_rental_payments
+npx prisma migrate deploy
+```
+
+Do not mark the migration applied unless the rental backfill and link update
+completed successfully. If partial DDL remains, reconcile it against the
+database backup before retrying rather than applying the migration blindly.
 
 ## Assumptions and deferred work
 

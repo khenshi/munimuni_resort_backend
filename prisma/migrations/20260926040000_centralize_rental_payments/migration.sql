@@ -1,6 +1,12 @@
 ALTER TABLE "payments" ADD COLUMN "equipment_rental_id" UUID;
 ALTER TABLE "equipment_rental_payments" ADD COLUMN "ledger_payment_id" UUID;
 
+-- Rental payments are independent transactions and therefore do not have a
+-- reservation_id. Make the legacy reservation-only ledger nullable before
+-- backfilling rental receipts below.
+ALTER TABLE "payments"
+  ALTER COLUMN "reservation_id" DROP NOT NULL;
+
 ALTER TABLE "booking_payment_requests"
   DROP CONSTRAINT IF EXISTS "booking_payment_requests_payment_id_reservation_id_fkey";
 
