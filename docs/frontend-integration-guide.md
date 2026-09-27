@@ -6,8 +6,9 @@ frontend applications:
 
 - **Public booking frontend:** customers discover and select extras, submit
   checkout and payment proof, and view the saved booking.
-- **Admin/staff frontend:** authorized staff manage the extras catalog and
-  review payment requests that contain selected extras.
+- **Admin/staff frontend:** authorized staff manage the extras catalog, review
+  initial booking requests and remaining-balance proofs, and operate
+  housekeeping and material inventory workflows.
 
 Swagger at `<backend-base-url>/api/v1/docs` defines the exact generated request
 and response schemas. This guide explains the workflow rules that the frontend
@@ -287,11 +288,43 @@ with `bookingReference` and normalized `email`. Render the saved `extras`,
 
 ### Settle the remaining balance
 
-Customers who chose `DOWNPAYMENT` may submit the remaining balance through the
-public payment-proof route or pay at the front desk. An online proof must equal
-the entire current `paymentSummary.balanceDue`; partial online submissions are
-rejected. A rejected later proof does not release the confirmed reservation;
-the customer may submit a replacement proof.
+Customers who chose `DOWNPAYMENT` may submit the remaining balance online or
+pay at the front desk. An online proof must equal the entire current
+`paymentSummary.balanceDue`; partial online submissions are rejected. A
+rejected later proof does not release the confirmed reservation; the customer
+may submit a replacement proof.
+
+Submit an online balance proof with:
+
+```http
+POST /api/v1/public/reservations/payment-submissions
+Content-Type: multipart/form-data
+```
+
+Include exactly one proof image (`JPEG`, `PNG`, or `WebP`, at most 5 MB) and:
+
+```text
+bookingReference   MUNI-... reference for the confirmed reservation
+email              normalized booking contact email
+amount             exact outstanding balance, as a two-decimal string
+method             CASH, BANK_TRANSFER, E_WALLET, CARD, or OTHER
+externalReference  required for non-CASH methods
+idempotencyKey     optional UUID; reuse only for an identical retry
+```
+
+Use the customer lookup route to display the proof history and current
+statuses:
+
+```http
+POST /api/v1/public/reservations/payment-submissions/lookup
+```
+
+with `{ "bookingReference": "MUNI-...", "email": "customer@example.com" }`.
+The response contains `submissions` with `PENDING`, `APPROVED`, `REJECTED`, or
+`SUPERSEDED` status, the rejection reason, and a short-lived proof URL.
+
+Do not create a second submission for a network retry with the same
+`idempotencyKey`. Use a new key and new proof when replacing a rejected proof.
 
 ## Admin/staff frontend
 
@@ -375,6 +408,29 @@ continue to return the saved extra snapshots and `extrasSubtotal`. Do not offer
 catalog-based edits to those historical lines; post-booking extra adjustments,
 waivers, substitutions, and refunds remain outside this payment milestone.
 
+### Review remaining-balance proofs
+
+Staff with `payments:review` review balance submissions separately from initial
+booking payment requests:
+
+```http
+GET  /api/v1/payment-submissions?status=PENDING&page=1&limit=20
+GET  /api/v1/payment-submissions/:id
+POST /api/v1/payment-submissions/:id/approve
+POST /api/v1/payment-submissions/:id/reject
+```
+
+The list supports `PENDING`, `APPROVED`, `REJECTED`, and `SUPERSEDED` status
+filters. Review responses include the reservation reference/contact summary,
+submitted amount and method, external reference, proof URL, reviewer, review
+timestamp, rejection reason, and the created `paymentId` after approval.
+
+Approve only a pending proof whose amount is valid for the current reservation
+balance. Reject with `{ "reason": "..." }`; the rejection is retained in
+history and does not release a confirmed reservation. Repeating the same
+review action is idempotent; an already-reviewed submission cannot be changed
+with different action details.
+
 ### Record arrival additions
 
 Staff validates these requests in person. There is no customer-facing pending
@@ -429,6 +485,8 @@ Public booking frontend:
 - [ ] Offer `FULL` and `DOWNPAYMENT` using the quote's authoritative amounts.
 - [ ] Require exact outstanding balance for online balance proofs; allow
       front-desk cash entries according to staff policy.
+- [ ] Provide public balance-proof submission/history and staff
+      `payment-submissions` review queues.
 - [ ] Show original reservation charges separately from approved arrival
       additions and equipment-rental payments.
 - [ ] Show saved extra snapshots after approval.
@@ -438,6 +496,8 @@ Admin/staff frontend:
 - [ ] Gate catalog controls by `booking-extras:*` permissions.
 - [ ] Support catalog list, create, view, update, activation, and inactivation.
 - [ ] Gate payment review by `payments:review` and show saved extra snapshots.
+- [ ] Review remaining-balance proofs through the `payment-submissions` queue;
+      require rejection reasons and preserve proof history.
 - [ ] Record front-desk payments with the correct payment purpose and reference
       for staff-recorded online payments.
 - [ ] Release equipment only after its `EQUIPMENT_RENTAL` payment succeeds.
