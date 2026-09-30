@@ -76,6 +76,47 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
     );
   });
 
+  it('accepts all 16 text fields for overnight checkout with extras and downpayment', async () => {
+    const selectedExtras = [
+      { extraId: 'b9271c63-36dc-4c1e-adc6-27d58b019ba8' },
+      { extraId: 'c9271c63-36dc-4c1e-adc6-27d58b019ba8', quantity: 2 },
+    ];
+    const response = {
+      ...BOOKING_PAYMENT_REQUEST_EXAMPLE,
+      paymentOption: 'DOWNPAYMENT',
+      requiredInitialAmount: '600.00',
+      amount: '600.00',
+    };
+    submissions.submit.mockResolvedValue(response);
+    await request(app.getHttpServer())
+      .post('/api/v1/public/booking-payment-requests')
+      .field({
+        ...fields,
+        endDate: '2026-10-03',
+        specialRequests: 'Quiet room requested',
+        selectedExtras: JSON.stringify(selectedExtras),
+        paymentOption: 'DOWNPAYMENT',
+        amount: '600.00',
+      })
+      .attach('file', TINY_VALID_PNG, {
+        filename: 'proof.png',
+        contentType: 'image/png',
+      })
+      .expect(201)
+      .expect(response);
+    expect(submissions.submit).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({
+        endDate: '2026-10-03',
+        specialRequests: 'Quiet room requested',
+        selectedExtras,
+        paymentOption: 'DOWNPAYMENT',
+        amount: '600.00',
+      }),
+      expect.any(Object),
+    );
+  });
+
   it('rejects checkout without proof before the service can hold inventory', async () => {
     await checkout().expect(400);
     expect(submissions.submit).not.toHaveBeenCalled();
@@ -153,6 +194,13 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
               'quotedTotalAmount',
               'idempotencyKey',
             ]) as unknown,
+            properties: {
+              selectedExtras: { type: 'string', example: '[]' },
+              paymentOption: {
+                type: 'string',
+                enum: ['FULL', 'DOWNPAYMENT'],
+              },
+            },
           },
         },
       },

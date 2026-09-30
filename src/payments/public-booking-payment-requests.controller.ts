@@ -44,11 +44,12 @@ export class PublicBookingPaymentRequestsController {
   @UseInterceptors(
     ImageUploadErrorInterceptor,
     FileInterceptor('file', {
-      limits: { fileSize: MAX_IMAGE_SIZE_BYTES, files: 1, fields: 14 },
+      limits: { fileSize: MAX_IMAGE_SIZE_BYTES, files: 1, fields: 16 },
     }),
   )
   @ApiOperation({
-    summary: 'Submit checkout details and private full-payment proof together',
+    summary:
+      'Submit checkout details and private full/downpayment proof together',
     description:
       'Acceptance holds inventory during review; it does not create a reservation. Price, amount, or inventory conflicts retain proof with REQUIRES_RECONCILIATION and inventoryHeld=false. Do not treat that response as a booked slot.',
   })
@@ -85,6 +86,18 @@ export class PublicBookingPaymentRequestsController {
         email: { type: 'string', format: 'email', maxLength: 320 },
         phone: { type: 'string', example: '+639171234567' },
         specialRequests: { type: 'string', maxLength: 2000 },
+        selectedExtras: {
+          type: 'string',
+          description:
+            'JSON array of up to 20 unique { extraId, quantity? } selections. Send quantity only for PER_QUANTITY extras. Omission defaults to an empty array.',
+          example: '[]',
+        },
+        paymentOption: {
+          type: 'string',
+          enum: ['FULL', 'DOWNPAYMENT'],
+          description: 'Initial payment option. Omission defaults to FULL.',
+          example: 'FULL',
+        },
         quotedTotalAmount: {
           type: 'string',
           pattern: '^(?:0|[1-9]\\d{0,9})\\.\\d{2}$',

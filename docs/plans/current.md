@@ -131,3 +131,16 @@ database.
   retained only in the append-only audit log.
 - Rental issuance keeps the existing atomic payment-before-release contract;
   a separate unpaid preparation record is deferred.
+
+## Booking frontend contract repair — 2026-10-01
+
+- Multipart checkout Swagger now includes the runtime-supported `selectedExtras`
+  JSON text and optional `FULL`/`DOWNPAYMENT` payment option.
+- Raised the text-field limit to 16 so complete overnight submissions fit;
+  the one-file and 5 MB limits remain enforced.
+- Added HTTP regression coverage for all 16 fields and Swagger field exposure.
+- Verification passed: lint, 425 unit tests across 53 suites, build, and all 9
+  focused checkout HTTP tests, including 16-field submission and Swagger checks.
+- Deployment and live database/payment workflow verification remain pending.
+  Frontend payment-option and balance-settlement work remains separate and
+  awaits review of this contract repair.

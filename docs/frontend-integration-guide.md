@@ -236,6 +236,11 @@ The other fields are `packageId`, `startDate`, optional overnight `endDate`,
 `guestCount`, `firstName`, `lastName`, `email`, `phone`, optional
 `specialRequests`, and optional `externalReference`.
 
+Multipart checkout accepts up to 16 text fields plus one proof file, covering
+overnight dates, extras, payment option, special requests, and transaction
+reference together. For backward compatibility, omitting `selectedExtras`
+defaults to an empty selection and omitting `paymentOption` defaults to `FULL`.
+
 The server recalculates the catalog selection, total, and required initial
 amount. Keep the same
 `idempotencyKey` only when retrying the identical booking, extras, amounts, and
