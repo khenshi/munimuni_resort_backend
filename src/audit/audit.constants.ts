@@ -1,4 +1,5 @@
 export const AUDIT_ACTIONS = [
+  'HRIS_CHANGED',
   'AUTH_LOGIN_SUCCEEDED',
   'AUTH_LOGIN_FAILED',
   'AUTH_LOGOUT',
@@ -85,6 +86,7 @@ export const AUDIT_ACTIONS = [
 ] as const;
 
 export const AUDIT_TARGET_TYPES = [
+  'HRIS',
   'ACCOMMODATION_TYPE',
   'ACCOMMODATION_UNIT',
   'AMENITY',

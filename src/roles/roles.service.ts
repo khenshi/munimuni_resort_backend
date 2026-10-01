@@ -13,7 +13,13 @@ import type {
   UpdateRolePermissionsDto,
 } from './dto/roles.dto';
 
-const ADMIN_VISIBLE_ROLES = ['MANAGER', 'FRONT_DESK', 'HOUSEKEEPING'] as const;
+const ADMIN_VISIBLE_ROLES = [
+  'MANAGER',
+  'FRONT_DESK',
+  'HOUSEKEEPING',
+  'HR',
+  'STAFF',
+] as const;
 
 @Injectable()
 export class RolesService {
@@ -45,7 +51,8 @@ export class RolesService {
 
   async updatePermissions(
     actor: AccessTokenPayload,
-    roleKey: 'ADMIN' | 'MANAGER' | 'FRONT_DESK' | 'HOUSEKEEPING',
+    roleKey:
+      'ADMIN' | 'MANAGER' | 'FRONT_DESK' | 'HOUSEKEEPING' | 'HR' | 'STAFF',
     dto: UpdateRolePermissionsDto,
     context: SessionContext,
   ): Promise<RoleResponseDto> {

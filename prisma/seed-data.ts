@@ -1,4 +1,24 @@
 export const permissions = [
+  { key: 'staff:read', description: 'View operational staff profiles' },
+  {
+    key: 'staff:manage',
+    description: 'Manage personnel and HRIS configuration',
+  },
+  {
+    key: 'hris:read',
+    description: 'View team rosters attendance and requests',
+  },
+  { key: 'hris:schedule', description: 'Draft and publish duty schedules' },
+  {
+    key: 'hris:attendance',
+    description: 'Record attendance and request corrections',
+  },
+  { key: 'hris:leave', description: 'Submit leave on behalf of staff' },
+  {
+    key: 'hris:approve',
+    description: 'Approve team leave and attendance corrections',
+  },
+
   {
     key: 'housekeeping:read',
     description: 'View accommodation housekeeping tasks',
@@ -198,6 +218,26 @@ export const permissions = [
 
 export const roles = [
   {
+    key: 'HR',
+    name: 'HR',
+    description: 'Resort personnel administration',
+    permissions: [
+      'staff:read',
+      'staff:manage',
+      'hris:read',
+      'hris:schedule',
+      'hris:attendance',
+      'hris:leave',
+      'hris:approve',
+    ],
+  },
+  {
+    key: 'STAFF',
+    name: 'Staff',
+    description: 'Linked employee self-service only',
+    permissions: [],
+  },
+  {
     key: 'SUPERADMIN',
     name: 'Superadmin',
     description: 'Unrestricted system administration',
@@ -208,6 +248,14 @@ export const roles = [
     name: 'Admin',
     description: 'Operational account administration',
     permissions: [
+      'staff:read',
+      'staff:manage',
+      'hris:read',
+      'hris:schedule',
+      'hris:attendance',
+      'hris:leave',
+      'hris:approve',
+
       'users:read',
       'users:create',
       'users:update',
@@ -265,6 +313,13 @@ export const roles = [
     name: 'Manager',
     description: 'Resort management operations',
     permissions: [
+      'staff:read',
+      'hris:read',
+      'hris:schedule',
+      'hris:attendance',
+      'hris:leave',
+      'hris:approve',
+
       'accommodations:read',
       'accommodations:create',
       'accommodations:update',

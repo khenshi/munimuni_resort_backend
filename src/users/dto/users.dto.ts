@@ -7,6 +7,8 @@ export const roleKeySchema = z.enum([
   'MANAGER',
   'FRONT_DESK',
   'HOUSEKEEPING',
+  'HR',
+  'STAFF',
 ]);
 
 const userResponseSchema = z.object({

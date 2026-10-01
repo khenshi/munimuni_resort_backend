@@ -191,6 +191,18 @@ enum EquipmentRentalChargeKind {
 }
 
 model User {
+  staffHistoryActions  StaffHistory[]         @relation("StaffHistoryActor")
+  rosterActions        RosterRevision[]       @relation("RosterActor")
+  attendanceActions    AttendanceRevision[]   @relation("AttendanceActor")
+  correctionsRequested AttendanceCorrection[] @relation("CorrectionRequester")
+  correctionsReviewed  AttendanceCorrection[] @relation("CorrectionReviewer")
+  leavesRequested      StaffLeave[]           @relation("LeaveRequester")
+  leavesReviewed       StaffLeave[]           @relation("LeaveReviewer")
+  hrisRequestActions   HrisRequestEvent[]
+
+  staffProfile                   StaffProfile?
+  managedDepartments             DepartmentManager[]
+
   id                             String                   @id @default(uuid()) @db.Uuid
   email                          String                   @unique @db.VarChar(320)
   passwordHash                   String                   @map("password_hash") @db.VarChar(255)
@@ -214,7 +226,6 @@ model User {
   equipmentRentalCharges         EquipmentRentalCharge[]  @relation("RentalChargeRecorder")
   equipmentRentalPayments        EquipmentRentalPayment[] @relation("RentalPaymentRecorder")
   equipmentRentalPaymentsVoided  EquipmentRentalPayment[] @relation("RentalPaymentVoider")
-  housekeepingTasksAssigned      HousekeepingTask[]        @relation("HousekeepingAssignee")
   housekeepingTasksCreated       HousekeepingTask[]        @relation("HousekeepingCreator")
   housekeepingTasksStarted       HousekeepingTask[]        @relation("HousekeepingStarter")
   housekeepingTasksCompleted     HousekeepingTask[]        @relation("HousekeepingCompleter")
@@ -567,8 +578,8 @@ model HousekeepingTask {
   status              HousekeepingTaskStatus   @default(PENDING)
   priority            HousekeepingTaskPriority @default(NORMAL)
   notes               String?                  @db.VarChar(2000)
-  assignedToUserId    String?                  @map("assigned_to_user_id") @db.Uuid
-  assignedTo          User?                    @relation("HousekeepingAssignee", fields: [assignedToUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  assignedToStaffId   String?                  @map("assigned_to_staff_id") @db.Uuid
+  assignedToStaff     StaffProfile?            @relation("HousekeepingStaffAssignee", fields: [assignedToStaffId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   createdByUserId     String                   @map("created_by_user_id") @db.Uuid
   createdBy           User                     @relation("HousekeepingCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   startedAt           DateTime?                @map("started_at") @db.Timestamptz(3)
@@ -587,7 +598,7 @@ model HousekeepingTask {
 
   @@index([accommodationUnitId, status])
   @@index([status, priority, createdAt])
-  @@index([assignedToUserId, status])
+  @@index([assignedToStaffId, status])
   @@index([reservationId])
   @@map("housekeeping_tasks")
 }
@@ -1136,4 +1147,243 @@ model EquipmentRentalPayment {
 
   @@index([rentalId, receivedAt])
   @@map("equipment_rental_payments")
+}
+
+
+model StaffDepartment {
+  id                 String              @id @default(uuid()) @db.Uuid
+  name               String              @unique @db.VarChar(100)
+  active             Boolean             @default(true)
+  housekeepingEnabled Boolean             @default(false)
+  staff              StaffProfile[]
+  managers           DepartmentManager[]
+  rosters            DutyRoster[]
+
+  @@map("staff_departments")
+}
+
+model StaffJobTitle {
+  id     String         @id @default(uuid()) @db.Uuid
+  name   String         @unique @db.VarChar(100)
+  active Boolean        @default(true)
+  staff  StaffProfile[]
+
+  @@map("staff_job_titles")
+}
+
+model DepartmentManager {
+  departmentId String          @db.Uuid
+  userId       String          @db.Uuid
+  department   StaffDepartment @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  user         User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([departmentId, userId])
+  @@map("department_managers")
+}
+
+model StaffProfile {
+  id                    String          @id @default(uuid()) @db.Uuid
+  employeeNumber        String          @unique @db.VarChar(50)
+  firstName             String          @db.VarChar(100)
+  lastName              String          @db.VarChar(100)
+  email                 String?         @db.VarChar(320)
+  phone                 String?         @db.VarChar(50)
+  emergencyContactName  String?         @db.VarChar(200)
+  emergencyContactPhone String?         @db.VarChar(50)
+  departmentId          String          @db.Uuid
+  jobTitleId            String          @db.Uuid
+  employmentType        String          @db.VarChar(30)
+  status                String          @default("ACTIVE") @db.VarChar(20)
+  startDate             DateTime        @db.Date
+  endDate               DateTime?       @db.Date
+  userId                String?         @unique @db.Uuid
+  version               Int             @default(1)
+  createdAt             DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime        @updatedAt @db.Timestamptz(3)
+  department            StaffDepartment @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  jobTitle              StaffJobTitle   @relation(fields: [jobTitleId], references: [id], onDelete: Restrict)
+  user                  User?           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  history               StaffHistory[]
+  duties                StaffDuty[]
+  leaves                StaffLeave[]
+  housekeepingTasks     HousekeepingTask[] @relation("HousekeepingStaffAssignee")
+
+  @@index([departmentId, status])
+  @@map("staff_profiles")
+}
+
+model StaffHistory {
+  actor     User         @relation("StaffHistoryActor", fields: [actorId], references: [id], onDelete: Restrict)
+  id        String       @id @default(uuid()) @db.Uuid
+  staffId   String       @db.Uuid
+  version   Int
+  actorId   String       @db.Uuid
+  reason    String       @db.VarChar(1000)
+  snapshot  Json
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+  staff     StaffProfile @relation(fields: [staffId], references: [id], onDelete: Restrict)
+
+  @@unique([staffId, version])
+  @@map("staff_history")
+}
+
+model ShiftTemplate {
+  id        String  @id @default(uuid()) @db.Uuid
+  name      String  @unique @db.VarChar(100)
+  startTime String  @db.VarChar(5)
+  endTime   String  @db.VarChar(5)
+  overnight Boolean @default(false)
+  active    Boolean @default(true)
+
+  @@map("shift_templates")
+}
+
+model DutyRoster {
+  id               String           @id @default(uuid()) @db.Uuid
+  departmentId     String           @db.Uuid
+  weekStart        DateTime         @db.Date
+  version          Int              @default(1)
+  publishedVersion Int              @default(0)
+  draft            Json
+  department       StaffDepartment  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  revisions        RosterRevision[]
+  duties           StaffDuty[]
+
+  @@unique([departmentId, weekStart])
+  @@map("duty_rosters")
+}
+
+model RosterRevision {
+  actor     User       @relation("RosterActor", fields: [actorId], references: [id], onDelete: Restrict)
+  id        String     @id @default(uuid()) @db.Uuid
+  rosterId  String     @db.Uuid
+  version   Int
+  actorId   String     @db.Uuid
+  snapshot  Json
+  reason    String?    @db.VarChar(1000)
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+  roster    DutyRoster @relation(fields: [rosterId], references: [id], onDelete: Restrict)
+
+  @@unique([rosterId, version])
+  @@map("roster_revisions")
+}
+
+model StaffDuty {
+  id         String           @id @default(uuid()) @db.Uuid
+  staffId    String           @db.Uuid
+  rosterId   String           @db.Uuid
+  date       DateTime         @db.Date
+  kind       String           @db.VarChar(20)
+  startsAt   DateTime?        @db.Timestamptz(3)
+  endsAt     DateTime?        @db.Timestamptz(3)
+  released   Boolean          @default(false)
+  staff      StaffProfile     @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  roster     DutyRoster       @relation(fields: [rosterId], references: [id], onDelete: Restrict)
+  attendance StaffAttendance?
+
+  @@unique([staffId, date])
+  @@index([rosterId])
+  @@map("staff_duties")
+}
+
+model StaffAttendance {
+  id               String                 @id @default(uuid()) @db.Uuid
+  dutyId           String                 @unique @db.Uuid
+  version          Int                    @default(1)
+  outcome          String                 @db.VarChar(20)
+  actualStart      DateTime?              @db.Timestamptz(3)
+  actualEnd        DateTime?              @db.Timestamptz(3)
+  breakMinutes     Int                    @default(0)
+  workedMinutes    Int                    @default(0)
+  lateMinutes      Int                    @default(0)
+  undertimeMinutes Int                    @default(0)
+  duty             StaffDuty              @relation(fields: [dutyId], references: [id], onDelete: Restrict)
+  revisions        AttendanceRevision[]
+  corrections      AttendanceCorrection[]
+
+  @@map("staff_attendance")
+}
+
+model AttendanceRevision {
+  actor        User            @relation("AttendanceActor", fields: [actorId], references: [id], onDelete: Restrict)
+  id           String          @id @default(uuid()) @db.Uuid
+  attendanceId String          @db.Uuid
+  version      Int
+  actorId      String          @db.Uuid
+  reason       String          @db.VarChar(1000)
+  snapshot     Json
+  createdAt    DateTime        @default(now()) @db.Timestamptz(3)
+  attendance   StaffAttendance @relation(fields: [attendanceId], references: [id], onDelete: Restrict)
+
+  @@unique([attendanceId, version])
+  @@map("attendance_revisions")
+}
+
+model AttendanceCorrection {
+  requester    User               @relation("CorrectionRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+  reviewer     User?              @relation("CorrectionReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict)
+  events       HrisRequestEvent[]
+  id           String             @id @default(uuid()) @db.Uuid
+  attendanceId String             @db.Uuid
+  baseVersion  Int
+  requestedBy  String             @db.Uuid
+  proposal     Json
+  reason       String             @db.VarChar(1000)
+  status       String             @default("PENDING") @db.VarChar(20)
+  reviewedBy   String?            @db.Uuid
+  reviewReason String?            @db.VarChar(1000)
+  createdAt    DateTime           @default(now()) @db.Timestamptz(3)
+  attendance   StaffAttendance    @relation(fields: [attendanceId], references: [id], onDelete: Restrict)
+
+  @@index([attendanceId, status])
+  @@map("attendance_corrections")
+}
+
+model LeaveType {
+  id     String       @id @default(uuid()) @db.Uuid
+  name   String       @unique @db.VarChar(100)
+  active Boolean      @default(true)
+  leaves StaffLeave[]
+
+  @@map("leave_types")
+}
+
+model StaffLeave {
+  requester     User               @relation("LeaveRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+  reviewer      User?              @relation("LeaveReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict)
+  events        HrisRequestEvent[]
+  id            String             @id @default(uuid()) @db.Uuid
+  staffId       String             @db.Uuid
+  leaveTypeId   String             @db.Uuid
+  leaveTypeName String             @db.VarChar(100)
+  from          DateTime           @db.Date
+  to            DateTime           @db.Date
+  reason        String             @db.VarChar(1000)
+  requestedBy   String             @db.Uuid
+  status        String             @default("PENDING") @db.VarChar(20)
+  reviewedBy    String?            @db.Uuid
+  reviewReason  String?            @db.VarChar(1000)
+  createdAt     DateTime           @default(now()) @db.Timestamptz(3)
+  staff         StaffProfile       @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  leaveType     LeaveType          @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+
+  @@index([staffId, status, from, to])
+  @@map("staff_leaves")
+}
+
+model HrisRequestEvent {
+  id           String                @id @default(uuid()) @db.Uuid
+  leaveId      String?               @db.Uuid
+  correctionId String?               @db.Uuid
+  actorId      String                @db.Uuid
+  status       String                @db.VarChar(20)
+  reason       String                @db.VarChar(1000)
+  createdAt    DateTime              @default(now()) @db.Timestamptz(3)
+  leave        StaffLeave?           @relation(fields: [leaveId], references: [id], onDelete: Restrict)
+  correction   AttendanceCorrection? @relation(fields: [correctionId], references: [id], onDelete: Restrict)
+  actor        User                  @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([leaveId, createdAt])
+  @@index([correctionId, createdAt])
+  @@map("hris_request_events")
 }

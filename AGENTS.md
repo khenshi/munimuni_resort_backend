@@ -18,8 +18,8 @@ booking frontend and an authenticated staff-administration frontend.
 The repository is organized by feature under `src/`. Current operational areas
 include staff identity/authentication/RBAC, audit logs, settings,
 accommodations, packages, equipment, media, reservations, guests, payments,
-and equipment rentals. Notifications, payment-gateway automation, offline
-synchronization, HR/payroll, maintenance, and reporting remain future scope
+equipment rentals, and staff/HRIS. Notifications, payment-gateway automation,
+offline synchronization, payroll, maintenance, and reporting remain future scope
 unless the current plan explicitly approves them.
 
 ## Architecture
@@ -50,6 +50,8 @@ Important module boundaries:
   combined payment-proof request flow for new bookings.
 - `equipment-rentals`: checked-in-stay rentals, separate rental money, returns,
   charges, payments, and timed extensions.
+- `hris`: personnel profiles, user links, departmental rosters, manager-recorded
+  attendance, leave/correction approvals, and employee self-service. No payroll.
 - `common`, `config`, `prisma`, `health`: genuinely shared infrastructure.
 
 ## Business and data invariants

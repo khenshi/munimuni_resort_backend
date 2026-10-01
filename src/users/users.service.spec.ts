@@ -40,6 +40,7 @@ describe('UsersService', () => {
     | undefined;
   const database = {
     role: { findUnique: jest.fn() },
+    staffProfile: { findUnique: jest.fn() },
     user: {
       create: jest.fn(),
       findFirst: jest.fn(),
@@ -144,5 +145,37 @@ describe('UsersService', () => {
     ).rejects.toBeInstanceOf(ConflictException);
 
     expect(database.user.update).not.toHaveBeenCalled();
+  });
+  it('requires rehiring before a linked ended employee can regain account access', async () => {
+    database.user.findFirst.mockResolvedValue({
+      ...target,
+      status: UserStatus.SUSPENDED,
+    });
+    database.staffProfile.findUnique.mockResolvedValue({ status: 'ENDED' });
+    await expect(
+      service.updateStatus(
+        superadmin,
+        target.id,
+        { status: UserStatus.ACTIVE },
+        context,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(database.user.update).not.toHaveBeenCalled();
+  });
+  it('allows explicit account reactivation after rehiring', async () => {
+    database.user.findFirst.mockResolvedValue({
+      ...target,
+      status: UserStatus.SUSPENDED,
+    });
+    database.staffProfile.findUnique.mockResolvedValue({ status: 'ACTIVE' });
+    database.user.update.mockResolvedValue(target);
+    await expect(
+      service.updateStatus(
+        superadmin,
+        target.id,
+        { status: UserStatus.ACTIVE },
+        context,
+      ),
+    ).resolves.toEqual(expect.objectContaining({ status: UserStatus.ACTIVE }));
   });
 });

@@ -26,6 +26,8 @@ const ADMIN_ASSIGNABLE_ROLES = [
   'MANAGER',
   'FRONT_DESK',
   'HOUSEKEEPING',
+  'HR',
+  'STAFF',
 ] as const;
 const ALL_ROLES = [
   'SUPERADMIN',
@@ -33,6 +35,8 @@ const ALL_ROLES = [
   'MANAGER',
   'FRONT_DESK',
   'HOUSEKEEPING',
+  'HR',
+  'STAFF',
 ] as const;
 
 const userSelect = {
@@ -253,6 +257,16 @@ export class UsersService {
         target.status === UserStatus.ACTIVE
       ) {
         await this.assertNotFinalSuperadmin(transaction, target);
+      }
+
+      if (dto.status === UserStatus.ACTIVE) {
+        const employment = await transaction.staffProfile.findUnique({
+          where: { userId: target.id },
+        });
+        if (employment?.status === 'ENDED')
+          throw new ConflictException(
+            'Rehire the linked employee before reactivating the account',
+          );
       }
 
       if (target.status === dto.status) return this.toResponse(target);
