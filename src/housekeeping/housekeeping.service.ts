@@ -8,17 +8,41 @@ import {
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { dateOnly, manilaDate } from '../hris/hris.rules';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import type {
   AssignHousekeepingTaskDto,
   CancelHousekeepingTaskDto,
   CreateHousekeepingTaskDto,
+  HousekeepingAssigneeListQueryDto,
+  HousekeepingAssigneeListResponseDto,
   HousekeepingTaskListResponseDto,
   HousekeepingTaskResponseDto,
   ListHousekeepingTasksQueryDto,
 } from './dto/housekeeping.dto';
 
 const openStatuses = ['PENDING', 'IN_PROGRESS'] as const;
+const broadRoles = ['SUPERADMIN', 'ADMIN'];
+const assigneeSelect = {
+  id: true,
+  employeeNumber: true,
+  firstName: true,
+  lastName: true,
+  userId: true,
+  status: true,
+  startDate: true,
+  endDate: true,
+  departmentId: true,
+  department: {
+    select: {
+      id: true,
+      name: true,
+      active: true,
+      housekeepingEnabled: true,
+    },
+  },
+  jobTitle: { select: { id: true, name: true } },
+} satisfies Prisma.StaffProfileSelect;
 const taskInclude = {
   accommodationUnit: {
     select: {
@@ -32,14 +56,7 @@ const taskInclude = {
   reservation: {
     select: { id: true, bookingReference: true, status: true },
   },
-  assignedTo: {
-    select: {
-      id: true,
-      firstName: true,
-      lastName: true,
-      role: { select: { key: true } },
-    },
-  },
+  assignedToStaff: { select: assigneeSelect },
   createdBy: {
     select: {
       id: true,
@@ -76,6 +93,10 @@ const taskInclude = {
 type TaskRecord = Prisma.HousekeepingTaskGetPayload<{
   include: typeof taskInclude;
 }>;
+type AssigneeRecord = Prisma.StaffProfileGetPayload<{
+  select: typeof assigneeSelect;
+}>;
+type Database = PrismaService | Prisma.TransactionClient;
 
 @Injectable()
 export class HousekeepingService {
@@ -85,8 +106,45 @@ export class HousekeepingService {
   ) {}
 
   async list(
+    actor: AccessTokenPayload,
     query: ListHousekeepingTasksQueryDto,
   ): Promise<HousekeepingTaskListResponseDto> {
+    const conditions: Prisma.HousekeepingTaskWhereInput[] = [];
+    if (query.assignedToStaffId)
+      conditions.push({ assignedToStaffId: query.assignedToStaffId });
+    if (query.mine) {
+      const own = await this.prisma.staffProfile.findUnique({
+        where: { userId: actor.sub },
+        select: { id: true },
+      });
+      conditions.push(
+        own ? { assignedToStaffId: own.id } : { assignedToStaffId: { in: [] } },
+      );
+    }
+    if (query.unassigned) conditions.push({ assignedToStaffId: null });
+    if (query.needsReassignment) {
+      const today = this.manilaToday();
+      conditions.push({
+        status: { in: [...openStatuses] },
+        assignedToStaffId: { not: null },
+        assignedToStaff: {
+          is: {
+            OR: [
+              { status: { not: 'ACTIVE' } },
+              { startDate: { gt: today } },
+              { endDate: { lt: today } },
+              {
+                department: {
+                  is: {
+                    OR: [{ active: false }, { housekeepingEnabled: false }],
+                  },
+                },
+              },
+            ],
+          },
+        },
+      });
+    }
     const where: Prisma.HousekeepingTaskWhereInput = {
       status: query.status,
       priority: query.priority,
@@ -96,7 +154,7 @@ export class HousekeepingService {
       accommodationUnit: query.accommodationTypeId
         ? { accommodationTypeId: query.accommodationTypeId }
         : undefined,
-      assignedToUserId: query.assignedToUserId,
+      AND: conditions.length ? conditions : undefined,
     };
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.housekeepingTask.findMany({
@@ -126,6 +184,170 @@ export class HousekeepingService {
 
   async findOne(id: string): Promise<HousekeepingTaskResponseDto> {
     return this.toResponse(await this.findTask(this.prisma, id));
+  }
+
+  async assignees(
+    actor: AccessTokenPayload,
+    query: HousekeepingAssigneeListQueryDto,
+  ): Promise<HousekeepingAssigneeListResponseDto> {
+    this.assertSupervisor(actor);
+    const now = new Date();
+    const today = this.manilaToday(now);
+    let departmentFilter: Prisma.StringFilter | string | undefined;
+    if (this.isBroad(actor)) {
+      departmentFilter = query.departmentId;
+    } else {
+      const managed = await this.managedDepartmentIds(this.prisma, actor.sub);
+      if (query.departmentId && !managed.includes(query.departmentId))
+        throw new NotFoundException(
+          'Department not found or outside your management scope',
+        );
+      departmentFilter = query.departmentId ?? { in: managed };
+    }
+    const searchConditions = query.search
+      ? {
+          OR: [
+            {
+              employeeNumber: {
+                contains: query.search,
+                mode: 'insensitive' as const,
+              },
+            },
+            {
+              firstName: {
+                contains: query.search,
+                mode: 'insensitive' as const,
+              },
+            },
+            {
+              lastName: {
+                contains: query.search,
+                mode: 'insensitive' as const,
+              },
+            },
+          ],
+        }
+      : undefined;
+    const where: Prisma.StaffProfileWhereInput = {
+      status: 'ACTIVE',
+      startDate: { lte: today },
+      OR: [{ endDate: null }, { endDate: { gte: today } }],
+      department: {
+        is: {
+          active: true,
+          housekeepingEnabled: true,
+          id: departmentFilter,
+        },
+      },
+      ...(searchConditions ? { AND: [searchConditions] } : {}),
+    };
+    const [staff, total] = await this.prisma.$transaction([
+      this.prisma.staffProfile.findMany({
+        where,
+        select: assigneeSelect,
+        orderBy: [
+          { lastName: 'asc' },
+          { firstName: 'asc' },
+          { employeeNumber: 'asc' },
+        ],
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      this.prisma.staffProfile.count({ where }),
+    ]);
+    const staffIds = staff.map((employee) => employee.id);
+    const [taskCounts, duties, leaves] = staffIds.length
+      ? await Promise.all([
+          this.prisma.housekeepingTask.groupBy({
+            by: ['assignedToStaffId'],
+            where: {
+              assignedToStaffId: { in: staffIds },
+              status: { in: [...openStatuses] },
+            },
+            _count: { _all: true },
+          }),
+          this.prisma.staffDuty.findMany({
+            where: {
+              staffId: { in: staffIds },
+              released: false,
+              OR: [
+                {
+                  kind: 'SHIFT',
+                  startsAt: { lte: now },
+                  endsAt: { gt: now },
+                },
+                { kind: 'DAY_OFF', date: today },
+              ],
+            },
+            select: {
+              staffId: true,
+              kind: true,
+              startsAt: true,
+              endsAt: true,
+              attendance: { select: { outcome: true } },
+            },
+          }),
+          this.prisma.staffLeave.findMany({
+            where: {
+              staffId: { in: staffIds },
+              status: 'APPROVED',
+              from: { lte: today },
+              to: { gte: today },
+            },
+            select: { staffId: true },
+          }),
+        ])
+      : [[], [], []];
+    const countByStaff = new Map(
+      taskCounts.map((entry) => [entry.assignedToStaffId, entry._count._all]),
+    );
+    const dayOffStaff = new Set(
+      duties
+        .filter((duty) => duty.kind === 'DAY_OFF')
+        .map((duty) => duty.staffId),
+    );
+    const leaveStaff = new Set(leaves.map((leave) => leave.staffId));
+    const dutyByStaff = new Map<string, (typeof duties)[number]>();
+    for (const duty of duties)
+      if (duty.kind === 'SHIFT' && duty.startsAt && duty.endsAt)
+        dutyByStaff.set(duty.staffId, duty);
+    return {
+      data: staff.map((employee) => {
+        const duty = dutyByStaff.get(employee.id);
+        const warnings: Array<
+          | 'APPROVED_LEAVE'
+          | 'DAY_OFF'
+          | 'NO_CURRENT_SHIFT'
+          | 'ABSENT_ATTENDANCE'
+          | 'EXCUSED_ATTENDANCE'
+        > = [];
+        if (leaveStaff.has(employee.id)) warnings.push('APPROVED_LEAVE');
+        if (dayOffStaff.has(employee.id)) warnings.push('DAY_OFF');
+        if (!duty) warnings.push('NO_CURRENT_SHIFT');
+        if (duty?.attendance?.outcome === 'ABSENT')
+          warnings.push('ABSENT_ATTENDANCE');
+        if (duty?.attendance?.outcome === 'EXCUSED')
+          warnings.push('EXCUSED_ATTENDANCE');
+        return {
+          ...this.toStaffSummary(employee),
+          openTaskCount: countByStaff.get(employee.id) ?? 0,
+          currentShift:
+            duty?.startsAt && duty.endsAt
+              ? {
+                  startsAt: duty.startsAt.toISOString(),
+                  endsAt: duty.endsAt.toISOString(),
+                }
+              : null,
+          availabilityWarnings: warnings,
+        };
+      }),
+      pagination: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages: Math.ceil(total / query.limit),
+      },
+    };
   }
 
   async createManual(
@@ -175,22 +397,29 @@ export class HousekeepingService {
     id: string,
     context: SessionContext,
   ): Promise<HousekeepingTaskResponseDto> {
-    return this.prisma.$transaction(async (tx) => {
-      await this.lockTask(tx, id);
+    return this.staffSensitiveMutation(id, async (tx) => {
       const before = await this.findTask(tx, id);
       if (
         !openStatuses.includes(before.status as (typeof openStatuses)[number])
-      ) {
+      )
         throw new ConflictException(
           'Only open housekeeping tasks can be claimed',
         );
-      }
-      if (before.assignedTo?.id === actor.sub) return this.toResponse(before);
-      if (before.assignedTo)
+      const employee = await tx.staffProfile.findUnique({
+        where: { userId: actor.sub },
+        select: assigneeSelect,
+      });
+      if (!employee || !this.isEligible(employee, new Date()))
+        throw new ForbiddenException(
+          'A linked, eligible staff profile is required to claim work',
+        );
+      if (before.assignedToStaffId === employee.id)
+        return this.toResponse(before);
+      if (before.assignedToStaffId)
         throw new ConflictException('Housekeeping task is already assigned');
       const after = await tx.housekeepingTask.update({
         where: { id },
-        data: { assignedToUserId: actor.sub },
+        data: { assignedToStaffId: employee.id },
         include: taskInclude,
       });
       await this.audit.record(
@@ -199,7 +428,7 @@ export class HousekeepingService {
           action: 'HOUSEKEEPING_TASK_CLAIMED',
           targetType: 'HOUSEKEEPING_TASK',
           targetId: id,
-          details: { before: null, after: actor.sub },
+          details: { before: null, after: employee.id },
           context,
         },
         tx,
@@ -214,31 +443,37 @@ export class HousekeepingService {
     dto: AssignHousekeepingTaskDto,
     context: SessionContext,
   ): Promise<HousekeepingTaskResponseDto> {
-    return this.prisma.$transaction(async (tx) => {
-      await this.lockTask(tx, id);
+    this.assertSupervisor(actor);
+    return this.staffSensitiveMutation(id, async (tx) => {
       const before = await this.findTask(tx, id);
       if (
         !openStatuses.includes(before.status as (typeof openStatuses)[number])
-      ) {
+      )
         throw new ConflictException(
           'Only open housekeeping tasks can be assigned',
         );
-      }
-      if (dto.assignedToUserId) {
-        const user = await tx.user.findFirst({
-          where: { id: dto.assignedToUserId, status: 'ACTIVE' },
-          select: { id: true },
-        });
-        if (!user)
-          throw new BadRequestException(
-            'Assignee must be an active staff user',
-          );
-      }
-      if (before.assignedTo?.id === dto.assignedToUserId)
+      const assignee = dto.assignedToStaffId
+        ? await tx.staffProfile.findUnique({
+            where: { id: dto.assignedToStaffId },
+            select: assigneeSelect,
+          })
+        : null;
+      if (dto.assignedToStaffId && !assignee)
+        throw new BadRequestException('Assignee staff profile was not found');
+      const departments = [
+        before.assignedToStaff?.departmentId,
+        assignee?.departmentId,
+      ].filter((value): value is string => Boolean(value));
+      await this.assertManagedDepartments(actor, departments, tx);
+      if (assignee && !this.isEligible(assignee, new Date()))
+        throw new BadRequestException(
+          'Assignee must have active, started employment in an active housekeeping department',
+        );
+      if (before.assignedToStaffId === dto.assignedToStaffId)
         return this.toResponse(before);
       const after = await tx.housekeepingTask.update({
         where: { id },
-        data: { assignedToUserId: dto.assignedToUserId },
+        data: { assignedToStaffId: dto.assignedToStaffId },
         include: taskInclude,
       });
       await this.audit.record(
@@ -248,8 +483,8 @@ export class HousekeepingService {
           targetType: 'HOUSEKEEPING_TASK',
           targetId: id,
           details: {
-            before: before.assignedTo?.id ?? null,
-            after: dto.assignedToUserId,
+            before: before.assignedToStaffId,
+            after: dto.assignedToStaffId,
           },
           context,
         },
@@ -264,16 +499,17 @@ export class HousekeepingService {
     id: string,
     context: SessionContext,
   ): Promise<HousekeepingTaskResponseDto> {
-    return this.prisma.$transaction(async (tx) => {
-      await this.lockTask(tx, id);
+    return this.staffSensitiveMutation(id, async (tx) => {
       const before = await this.findTask(tx, id);
-      if (before.status === 'IN_PROGRESS' && this.canOperate(actor, before))
+      if (before.status === 'IN_PROGRESS') {
+        await this.assertCanOperate(tx, actor, before);
         return this.toResponse(before);
+      }
       if (before.status !== 'PENDING')
         throw new ConflictException(
           'Only pending housekeeping tasks can be started',
         );
-      this.assertCanOperate(actor, before);
+      await this.assertCanOperate(tx, actor, before);
       const now = new Date();
       const after = await tx.housekeepingTask.update({
         where: { id },
@@ -304,15 +540,14 @@ export class HousekeepingService {
     id: string,
     context: SessionContext,
   ): Promise<HousekeepingTaskResponseDto> {
-    return this.prisma.$transaction(async (tx) => {
-      await this.lockTask(tx, id);
+    return this.staffSensitiveMutation(id, async (tx) => {
       const before = await this.findTask(tx, id);
       if (before.status === 'COMPLETED') return this.toResponse(before);
       if (before.status !== 'IN_PROGRESS')
         throw new ConflictException(
           'Only in-progress housekeeping tasks can be completed',
         );
-      this.assertCanOperate(actor, before);
+      await this.assertCanOperate(tx, actor, before);
       const now = new Date();
       const after = await tx.housekeepingTask.update({
         where: { id },
@@ -344,15 +579,24 @@ export class HousekeepingService {
     dto: CancelHousekeepingTaskDto,
     context: SessionContext,
   ): Promise<HousekeepingTaskResponseDto> {
-    return this.prisma.$transaction(async (tx) => {
-      await this.lockTask(tx, id);
+    return this.staffSensitiveMutation(id, async (tx) => {
       const before = await this.findTask(tx, id);
       if (before.status === 'CANCELLED') return this.toResponse(before);
       if (
         !openStatuses.includes(before.status as (typeof openStatuses)[number])
-      ) {
+      )
         throw new ConflictException(
           'Only open housekeeping tasks can be cancelled',
+        );
+      if (before.assignedToStaff) {
+        if (!this.isBroad(actor) && actor.role !== 'MANAGER')
+          throw new ForbiddenException(
+            'Only a department manager or administrator can cancel assigned work',
+          );
+        await this.assertManagedDepartments(
+          actor,
+          [before.assignedToStaff.departmentId],
+          tx,
         );
       }
       const now = new Date();
@@ -442,10 +686,7 @@ export class HousekeepingService {
     }
   }
 
-  private async findTask(
-    database: PrismaService | Prisma.TransactionClient,
-    id: string,
-  ): Promise<TaskRecord> {
+  private async findTask(database: Database, id: string): Promise<TaskRecord> {
     const task = await database.housekeepingTask.findUnique({
       where: { id },
       include: taskInclude,
@@ -454,19 +695,103 @@ export class HousekeepingService {
     return task;
   }
 
-  private canOperate(actor: AccessTokenPayload, task: TaskRecord): boolean {
+  private async assertCanOperate(
+    tx: Prisma.TransactionClient,
+    actor: AccessTokenPayload,
+    task: TaskRecord,
+  ): Promise<void> {
+    const assignee = task.assignedToStaff;
+    if (!assignee)
+      throw new ConflictException(
+        'Assign an eligible employee before operating this task',
+      );
+    if (assignee.userId !== actor.sub) {
+      if (!this.isSupervisor(actor))
+        throw new ForbiddenException(
+          'Only the assigned employee or an authorized supervisor can operate this task',
+        );
+      await this.assertManagedDepartments(actor, [assignee.departmentId], tx);
+    }
+    if (!this.isEligible(assignee, new Date()))
+      throw new ConflictException(
+        'The assigned employee is no longer eligible; reassign this task before continuing',
+      );
+  }
+
+  private isEligible(staff: AssigneeRecord, now: Date): boolean {
+    const today = manilaDate(now);
     return (
-      task.assignedTo?.id === actor.sub ||
+      staff.status === 'ACTIVE' &&
+      dateOnly(staff.startDate) <= today &&
+      (!staff.endDate || dateOnly(staff.endDate) >= today) &&
+      staff.department.active &&
+      staff.department.housekeepingEnabled
+    );
+  }
+
+  private assertSupervisor(actor: AccessTokenPayload): void {
+    if (!this.isSupervisor(actor))
+      throw new ForbiddenException(
+        'Housekeeping assignment requires an assigned department manager or administrator',
+      );
+  }
+
+  private isSupervisor(actor: AccessTokenPayload): boolean {
+    return (
+      (this.isBroad(actor) || actor.role === 'MANAGER') &&
       actor.permissions.includes('housekeeping:assign')
     );
   }
 
-  private assertCanOperate(actor: AccessTokenPayload, task: TaskRecord): void {
-    if (!this.canOperate(actor, task)) {
+  private isBroad(actor: AccessTokenPayload): boolean {
+    return broadRoles.includes(actor.role);
+  }
+
+  private async assertManagedDepartments(
+    actor: AccessTokenPayload,
+    departmentIds: string[],
+    database: Database,
+  ): Promise<void> {
+    if (this.isBroad(actor)) return;
+    if (actor.role !== 'MANAGER')
       throw new ForbiddenException(
-        'Claim or receive assignment before operating this task',
+        'This operation requires a department manager or administrator',
       );
-    }
+    const managed = await this.managedDepartmentIds(database, actor.sub);
+    if (departmentIds.some((id) => !managed.includes(id)))
+      throw new NotFoundException(
+        'Staff profile not found or outside your management scope',
+      );
+  }
+
+  private async managedDepartmentIds(
+    database: Database,
+    userId: string,
+  ): Promise<string[]> {
+    const rows = await database.departmentManager.findMany({
+      where: { userId },
+      select: { departmentId: true },
+    });
+    return rows.map((row) => row.departmentId);
+  }
+
+  private async staffSensitiveMutation<T>(
+    id: string,
+    operation: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(20260814)::text AS lock`;
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(20261001)::text AS lock`;
+        await this.lockTask(tx, id);
+        return operation(tx);
+      },
+      { maxWait: 10000, timeout: 20000 },
+    );
+  }
+
+  private manilaToday(now = new Date()): Date {
+    return new Date(`${manilaDate(now)}T00:00:00.000Z`);
   }
 
   private async lockTask(
@@ -498,8 +823,21 @@ export class HousekeepingService {
     }
   }
 
+  private toStaffSummary(staff: AssigneeRecord) {
+    return {
+      id: staff.id,
+      employeeNumber: staff.employeeNumber,
+      firstName: staff.firstName,
+      lastName: staff.lastName,
+      department: { id: staff.department.id, name: staff.department.name },
+      jobTitle: { id: staff.jobTitle.id, name: staff.jobTitle.name },
+    };
+  }
+
   private toResponse(task: TaskRecord): HousekeepingTaskResponseDto {
-    const user = (value: TaskRecord['assignedTo']) =>
+    const user = (
+      value: TaskRecord['createdBy'] | TaskRecord['startedBy'] | null,
+    ) =>
       value
         ? {
             id: value.id,
@@ -508,6 +846,12 @@ export class HousekeepingService {
             role: value.role.key,
           }
         : null;
+    const needsReassignment =
+      openStatuses.includes(task.status as (typeof openStatuses)[number]) &&
+      Boolean(
+        task.assignedToStaff &&
+        !this.isEligible(task.assignedToStaff, new Date()),
+      );
     return {
       id: task.id,
       source: task.source,
@@ -517,7 +861,10 @@ export class HousekeepingService {
       cancellationReason: task.cancellationReason,
       accommodationUnit: task.accommodationUnit,
       reservation: task.reservation,
-      assignedTo: user(task.assignedTo),
+      assignedTo: task.assignedToStaff
+        ? this.toStaffSummary(task.assignedToStaff)
+        : null,
+      needsReassignment,
       createdBy: user(task.createdBy)!,
       startedAt: task.startedAt?.toISOString() ?? null,
       startedBy: user(task.startedBy),

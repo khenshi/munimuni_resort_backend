@@ -107,7 +107,7 @@ const unitSelect = {
       status: true,
       priority: true,
       reservationId: true,
-      assignedToUserId: true,
+      assignedToStaffId: true,
       createdAt: true,
     },
     orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],

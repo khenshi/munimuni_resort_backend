@@ -21,6 +21,7 @@ export const HOUSEKEEPING_TASK_EXAMPLE = {
     status: 'CHECKED_OUT',
   },
   assignedTo: null,
+  needsReassignment: false,
   createdBy: {
     id: 'a2b8f1e0-0d11-4d07-9fd5-1bf2c8ce4c14',
     firstName: 'Front',
@@ -35,4 +36,25 @@ export const HOUSEKEEPING_TASK_EXAMPLE = {
   cancelledBy: null,
   createdAt: '2026-09-26T08:00:00.000Z',
   updatedAt: '2026-09-26T08:00:00.000Z',
+} as const;
+
+export const HOUSEKEEPING_ASSIGNEE_EXAMPLE = {
+  id: 'bf2af353-2a7a-44d2-8714-926f991c20d1',
+  employeeNumber: 'MM-041',
+  firstName: 'Sample',
+  lastName: 'Housekeeper',
+  department: {
+    id: '71095af5-d69a-4791-8f8d-4f1d740a8f18',
+    name: 'Housekeeping',
+  },
+  jobTitle: {
+    id: '8b6b2216-629e-4898-895e-c594b386af00',
+    name: 'Room Attendant',
+  },
+  openTaskCount: 2,
+  currentShift: {
+    startsAt: '2026-10-01T00:00:00.000Z',
+    endsAt: '2026-10-01T09:00:00.000Z',
+  },
+  availabilityWarnings: [],
 } as const;

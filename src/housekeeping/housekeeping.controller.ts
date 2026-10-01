@@ -9,6 +9,7 @@ import {
   Post,
   Query,
   Req,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -25,10 +26,16 @@ import {
   ApiValidationError,
 } from '../common/http/swagger-error.decorators';
 import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
-import { HOUSEKEEPING_TASK_EXAMPLE } from './housekeeping.examples';
+import { LiveSessionPermissionsGuard } from '../auth/guards/live-session-permissions.guard';
+import {
+  HOUSEKEEPING_ASSIGNEE_EXAMPLE,
+  HOUSEKEEPING_TASK_EXAMPLE,
+} from './housekeeping.examples';
 import { HousekeepingService } from './housekeeping.service';
 import {
   AssignHousekeepingTaskDto,
+  HousekeepingAssigneeListQueryDto,
+  HousekeepingAssigneeListResponseDto,
   CancelHousekeepingTaskDto,
   CreateHousekeepingTaskDto,
   HousekeepingTaskIdParamsDto,
@@ -39,6 +46,7 @@ import {
 
 @ApiTags('Housekeeping')
 @ApiBearerAuth()
+@UseGuards(LiveSessionPermissionsGuard)
 @ApiProtectedErrors()
 @ApiValidationError()
 @ApiNotFoundError('Housekeeping task or accommodation unit not found')
@@ -54,8 +62,11 @@ export class HousekeepingController {
     pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
   })
   @ZodResponse({ status: HttpStatus.OK, type: HousekeepingTaskListResponseDto })
-  list(@Query() query: ListHousekeepingTasksQueryDto) {
-    return this.housekeeping.list(query);
+  list(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Query() query: ListHousekeepingTasksQueryDto,
+  ) {
+    return this.housekeeping.list(actor, query);
   }
 
   @Get(':id')
@@ -175,5 +186,37 @@ export class HousekeepingController {
       ipAddress: request.ip,
       userAgent: typeof userAgent === 'string' ? userAgent : undefined,
     };
+  }
+}
+
+@ApiTags('Housekeeping')
+@ApiBearerAuth()
+@UseGuards(LiveSessionPermissionsGuard)
+@ApiProtectedErrors()
+@ApiValidationError()
+@ApiNotFoundError('Department not found or outside your management scope')
+@Controller('housekeeping')
+export class HousekeepingAssigneesController {
+  constructor(private readonly housekeeping: HousekeepingService) {}
+
+  @Get('assignees')
+  @RequirePermissions('housekeeping:assign')
+  @ApiOperation({
+    summary:
+      'List eligible housekeeping staff and current availability warnings',
+  })
+  @ApiSuccessExample(HousekeepingAssigneeListResponseDto, {
+    data: [HOUSEKEEPING_ASSIGNEE_EXAMPLE],
+    pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+  })
+  @ZodResponse({
+    status: HttpStatus.OK,
+    type: HousekeepingAssigneeListResponseDto,
+  })
+  assignees(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Query() query: HousekeepingAssigneeListQueryDto,
+  ) {
+    return this.housekeeping.assignees(actor, query);
   }
 }

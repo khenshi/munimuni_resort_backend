@@ -48,7 +48,7 @@ const housekeepingTaskSummarySchema = z.object({
   status: z.enum(['PENDING', 'IN_PROGRESS']),
   priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']),
   reservationId: id.nullable(),
-  assignedToUserId: id.nullable(),
+  assignedToStaffId: id.nullable(),
   createdAt: z.iso.datetime(),
 });
 const accommodationUnitSchema = z.object({
