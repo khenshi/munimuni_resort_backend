@@ -1,543 +1,14 @@
-# Frontend Integration Guide — Booking Payments, Extras, Housekeeping, and Materials
-
-This guide covers the revised booking-payment flow, booking extras, Milestone
-19 housekeeping, and Milestone 20 housekeeping-material contracts for both
-frontend applications:
-
-- **Public booking frontend:** customers discover and select extras, submit
-  checkout and payment proof, and view the saved booking.
-- **Admin/staff frontend:** authorized staff manage the extras catalog, review
-  initial booking requests and remaining-balance proofs, and operate
-  housekeeping and material inventory workflows.
-
-Swagger at `<backend-base-url>/api/v1/docs` defines the exact generated request
-and response schemas. This guide explains the workflow rules that the frontend
-must preserve.
-
-## Scope and foundation
-
-The backend implementation is complete. The frontend must integrate the
-revised full-payment/downpayment flow, optional priced extras, payment review,
-and booking-detail contracts into the existing quote and checkout screens.
-
-Use the configured backend base URL and API prefix (`/api/v1` by default). Do
-not hard-code an environment URL in the frontend bundle.
-
-Shared rules for both applications:
-
-- Money is returned and submitted as decimal strings with two fractional digits;
-  do not use JavaScript numbers as the API contract.
-- Dates are `YYYY-MM-DD`. Clock values are `HH:mm` in `Asia/Manila`.
-- Send only fields documented by Swagger. Unknown fields are rejected.
-- Handle `400` validation errors, `401` expired sessions, `403` permissions,
-  `404` missing records, `409` conflicts, `410` retired creation routes, and
-  `429` throttling explicitly.
-- Quotes are advisory and create no reservation or inventory hold. Checkout
-  recalculates price, availability, and extras transactionally. A successful
-  proof submission creates a held `BookingPaymentRequest`; the reservation is
-  created only after staff approval.
-- The server is the only pricing authority. Never submit a client-calculated
-  extra price or subtotal.
-
-The public app uses unauthenticated routes. The admin app uses the existing
-staff login/refresh flow, sends browser credentials for the refresh cookie, and
-keeps the short-lived access token in memory. Hide controls without the required
-permission, but still handle a server `403` because permissions can change.
-
-## Extras data model
-
-### Catalog definition
-
-Public discovery returns active catalog entries with these fields:
-
-```json
-{
-  "id": "b9271c63-36dc-4c1e-adc6-27d58b019ba8",
-  "name": "Early Check-in",
-  "slug": "early-check-in",
-  "description": "Arrive from 10:00 instead of the standard overnight check-in time.",
-  "applicablePackageTypes": ["OVERNIGHT"],
-  "pricingMode": "FLAT",
-  "price": "500.00",
-  "maxQuantity": null,
-  "effect": "EARLY_CHECK_IN",
-  "earlyCheckInTime": "10:00"
-}
-```
-
-The supported values are:
-
-| Field                    | Values and behavior                                            |
-| ------------------------ | -------------------------------------------------------------- |
-| `applicablePackageTypes` | `DAY_TOUR`, `OVERNIGHT`, or both                               |
-| `pricingMode`            | `FLAT`, `PER_GUEST`, `PER_NIGHT`, `PER_QUANTITY`               |
-| `effect`                 | `NONE` or `EARLY_CHECK_IN`                                     |
-| `maxQuantity`            | Required only for `PER_QUANTITY`; a positive integer up to 100 |
-| `earlyCheckInTime`       | Required only for `EARLY_CHECK_IN`; `HH:mm`                    |
-
-Quantity rules:
-
-- `FLAT`: omit `quantity`; the server uses quantity `1`.
-- `PER_GUEST`: omit `quantity`; the server uses the booking guest count.
-- `PER_NIGHT`: omit `quantity`; the server uses the overnight night count.
-- `PER_QUANTITY`: send a positive integer `quantity` no greater than
-  `maxQuantity`.
-
-Only one schedule-changing extra may be selected per booking. The backend
-rejects conflicting schedule effects instead of choosing an order on the
-frontend.
-
-The initial catalog is:
-
-- **Early Check-in:** PHP 500 flat, overnight only, effective arrival `10:00`,
-  fixed quantity one.
-- **Corkage:** PHP 500 per quantity, available for day-tour and overnight,
-  maximum quantity `10`.
-
-Do not hard-code catalog IDs. Discover the current active rows and use their
-IDs; staff may change names, prices, applicability, status, and supported
-configuration for future bookings.
-
-### Historical snapshots
-
-The quote, payment request, and approved reservation return immutable extra line
-snapshots. A snapshot contains:
-
-```json
-{
-  "id": "b9271c63-36dc-4c1e-adc6-27d58b019ba8",
-  "name": "Early Check-in",
-  "pricingMode": "FLAT",
-  "unitPrice": "500.00",
-  "quantity": 1,
-  "subtotal": "500.00",
-  "effect": "EARLY_CHECK_IN",
-  "earlyCheckInTime": "10:00"
-}
-```
-
-Render saved bookings from these snapshot lines, not from a live catalog lookup.
-Catalog edits must never rewrite an existing payment request or reservation.
-
-## Public booking frontend
-
-### 1. Discover selectable extras
-
-Call:
-
-```http
-GET /api/v1/public/booking-extras?packageType=DAY_TOUR
-GET /api/v1/public/booking-extras?packageType=OVERNIGHT
-```
-
-The response is `{ "data": [...] }` and contains active extras applicable to
-the requested package type. A package selector should refresh this list when
-the package type changes. Show `description`, `price`, and the quantity control
-appropriate for `pricingMode`.
-
-### 2. Include selections in the quote
-
-Call:
-
-```http
-POST /api/v1/public/reservations/quote
-Content-Type: application/json
-```
-
-Request shape:
-
-```json
-{
-  "packageId": "a909eb13-c9a5-40b3-9d59-e6ef42c1ef38",
-  "startDate": "2026-09-10",
-  "endDate": "2026-09-13",
-  "guestCount": 8,
-  "selectedExtras": [
-    { "extraId": "b9271c63-36dc-4c1e-adc6-27d58b019ba8" },
-    { "extraId": "c9271c63-36dc-4c1e-adc6-27d58b019ba8", "quantity": 2 }
-  ]
-}
-```
-
-`endDate` is required for overnight bookings and omitted for day tours. Each
-extra ID may appear only once. Send `quantity` only for `PER_QUANTITY` extras.
-Use an empty array when no extras are selected.
-
-Read these quote response fields:
-
-```json
-{
-  "extras": [
-    {
-      "id": "b9271c63-36dc-4c1e-adc6-27d58b019ba8",
-      "name": "Early Check-in",
-      "pricingMode": "FLAT",
-      "unitPrice": "500.00",
-      "quantity": 1,
-      "subtotal": "500.00",
-      "effect": "EARLY_CHECK_IN",
-      "earlyCheckInTime": "10:00"
-    }
-  ],
-  "pricing": {
-    "packageSubtotal": "37500.00",
-    "entranceSubtotal": "0.00",
-    "extrasSubtotal": "500.00",
-    "totalAmount": "38000.00"
-  },
-  "schedule": {
-    "checkInTime": "10:00",
-    "checkOutTime": "12:00",
-    "timezone": "Asia/Manila",
-    "scheduledCheckInAt": "2026-09-10T02:00:00.000Z",
-    "scheduledCheckOutAt": "2026-09-13T04:00:00.000Z"
-  },
-  "payment": {
-    "fullPaymentRequired": false,
-    "downpaymentPercentage": 50,
-    "fullAmount": "38000.00",
-    "requiredAmount": "19000.00"
-  }
-}
-```
-
-Display the server-returned `extras` lines and `pricing.extrasSubtotal`. Offer
-`FULL` using `payment.fullAmount` or `DOWNPAYMENT` using the configured
-`payment.downpaymentPercentage` and `payment.requiredAmount`; do not recalculate
-either amount from the catalog. For Early Check-in, display the returned saved
-`schedule.checkInTime` rather than interpreting the effect on the client.
-
-If a quote is no longer available at submission time, refresh the quote and ask
-the customer to review the changed total or availability.
-
-### 3. Submit checkout and payment proof together
-
-New bookings use one multipart request:
-
-```http
-POST /api/v1/public/booking-payment-requests
-Content-Type: multipart/form-data
-```
-
-Include the normal booking/contact fields plus:
-
-| Field               | Requirement                                                                       |
-| ------------------- | --------------------------------------------------------------------------------- |
-| `selectedExtras`    | JSON text containing the same `[{ extraId, quantity? }]` array used for the quote |
-| `quotedTotalAmount` | The quote’s total, as a two-decimal string                                        |
-| `paymentOption`     | `FULL` or `DOWNPAYMENT`                                                           |
-| `amount`            | The exact server-required initial amount for the selected option                  |
-| `method`            | `CASH`, `BANK_TRANSFER`, `E_WALLET`, `CARD`, or `OTHER`                           |
-| `externalReference` | Required for online methods; optional for cash                                    |
-| `idempotencyKey`    | New UUID for this exact submission                                                |
-| `file`              | Exactly one private JPEG, PNG, or WebP proof image, at most 5 MB                  |
-
-The other fields are `packageId`, `startDate`, optional overnight `endDate`,
-`guestCount`, `firstName`, `lastName`, `email`, `phone`, optional
-`specialRequests`, and optional `externalReference`.
-
-Multipart checkout accepts up to 16 text fields plus one proof file, covering
-overnight dates, extras, payment option, special requests, and transaction
-reference together. For backward compatibility, omitting `selectedExtras`
-defaults to an empty selection and omitting `paymentOption` defaults to `FULL`.
-
-The server recalculates the catalog selection, total, and required initial
-amount. Keep the same
-`idempotencyKey` only when retrying the identical booking, extras, amounts, and
-proof file. A changed extra or quantity requires a new quote and new key.
-Never call the retired unpaid creation route first; it returns `410 Gone`.
-
-The successful response includes `paymentOption`, `downpaymentPercentage`,
-`requiredInitialAmount`, `booking.extras`, `booking.pricing.extrasSubtotal`,
-`booking.pricing.totalAmount`, and the saved `booking.schedule`.
-
-### 4. Show payment-request state
-
-Use the returned `reference` and the lookup route:
-
-```http
-POST /api/v1/public/booking-payment-requests/lookup
-Content-Type: application/json
-```
-
-```json
-{
-  "reference": "PAYREQ-A1B2C3D4E5F60708",
-  "email": "customer@example.com"
-}
-```
-
-Handle the statuses independently:
-
-- `PENDING_REVIEW`: `inventoryHeld` is `true`; staff review is pending.
-- `REQUIRES_RECONCILIATION`: `inventoryHeld` is `false`; show that price,
-  amount, or availability conflicted. Do not promise a booking or automatic
-  refund.
-- `APPROVED`: the hold was converted to a `CONFIRMED` reservation; use
-  `bookingReference` to open the saved reservation details. The reservation
-  payment state is `PAID` for `FULL` or `PARTIALLY_PAID` for `DOWNPAYMENT`.
-- `REJECTED`: the initial hold has been released. Show the returned reason and
-  let the customer resubmit with a fresh proof and idempotency key.
-
-The proof URL is private and expires after five minutes. Do not persist or
-expose it as a permanent public URL.
-
-For approved bookings, use:
-
-```http
-POST /api/v1/public/reservations/lookup
-```
-
-with `bookingReference` and normalized `email`. Render the saved `extras`,
-`pricing.extrasSubtotal`, and schedule from that response.
-
-### Settle the remaining balance
-
-Customers who chose `DOWNPAYMENT` may submit the remaining balance online or
-pay at the front desk. An online proof must equal the entire current
-`paymentSummary.balanceDue`; partial online submissions are rejected. A
-rejected later proof does not release the confirmed reservation; the customer
-may submit a replacement proof.
-
-Submit an online balance proof with:
-
-```http
-POST /api/v1/public/reservations/payment-submissions
-Content-Type: multipart/form-data
-```
-
-Include exactly one proof image (`JPEG`, `PNG`, or `WebP`, at most 5 MB) and:
-
-```text
-bookingReference   MUNI-... reference for the confirmed reservation
-email              normalized booking contact email
-amount             exact outstanding balance, as a two-decimal string
-method             CASH, BANK_TRANSFER, E_WALLET, CARD, or OTHER
-externalReference  required for non-CASH methods
-idempotencyKey     optional UUID; reuse only for an identical retry
-```
-
-Use the customer lookup route to display the proof history and current
-statuses:
-
-```http
-POST /api/v1/public/reservations/payment-submissions/lookup
-```
-
-with `{ "bookingReference": "MUNI-...", "email": "customer@example.com" }`.
-The response contains `submissions` with `PENDING`, `APPROVED`, `REJECTED`, or
-`SUPERSEDED` status, the rejection reason, and a short-lived proof URL.
-
-Do not create a second submission for a network retry with the same
-`idempotencyKey`. Use a new key and new proof when replacing a rejected proof.
-
-## Admin/staff frontend
-
-### Authentication and permissions
-
-Use the existing staff session flow (`/auth/login`, `/auth/refresh`, and
-`/auth/logout`) with browser credentials. Booking extras use these permissions:
-
-- `booking-extras:read` — list and view catalog entries.
-- `booking-extras:create` — create catalog entries.
-- `booking-extras:update` — edit entries, including active/inactive status.
-- `payments:review` — list, inspect, approve, or reject new payment requests.
-- `payments:create` — record front-desk cash or staff-recorded online payments.
-- `reservations:read` — view the saved reservation after approval.
-- `reservations:update` — record or decline validated arrival additions.
-
-Catalog mutations are audited by the backend. Do not expose audit actor data in
-the public frontend.
-
-### Manage the extras catalog
-
-Catalog routes:
-
-```http
-GET   /api/v1/booking-extras?status=ACTIVE&packageType=OVERNIGHT&page=1&limit=20
-GET   /api/v1/booking-extras/:id
-POST  /api/v1/booking-extras
-PATCH /api/v1/booking-extras/:id
-```
-
-The staff list supports optional `search`, `status`, `packageType`, `page`, and
-`limit`. Create/update fields are:
-
-```json
-{
-  "name": "Corkage",
-  "slug": "corkage",
-  "description": "Outside drinks fee",
-  "status": "ACTIVE",
-  "applicablePackageTypes": ["DAY_TOUR", "OVERNIGHT"],
-  "pricingMode": "PER_QUANTITY",
-  "price": "500.00",
-  "maxQuantity": 10,
-  "effect": "NONE",
-  "earlyCheckInTime": null
-}
-```
-
-The backend rejects invalid combinations. In particular, `maxQuantity` is only
-valid for `PER_QUANTITY`; `EARLY_CHECK_IN` must be overnight-only and must have
-an earlier valid `earlyCheckInTime`; other effects must not send a time. Repricing
-or inactivating an item affects new quotes only.
-
-### Review payment requests containing extras
-
-Use:
-
-```http
-GET  /api/v1/booking-payment-requests?status=PENDING_REVIEW&page=1&limit=20
-GET  /api/v1/booking-payment-requests/:id
-POST /api/v1/booking-payment-requests/:id/approve
-POST /api/v1/booking-payment-requests/:id/reject
-```
-
-The detail and queue responses include the saved booking snapshot, including
-`booking.extras`, `booking.pricing.extrasSubtotal`, the full total, and the
-effective schedule. Staff should review the saved lines and proof, not resolve
-the extra IDs against the current catalog.
-
-- Approve only an eligible `PENDING_REVIEW` request with a valid hold. Approval
-  creates the confirmed reservation and posts the exact full/downpayment
-  amount, plus immutable reservation-extra rows.
-- `REQUIRES_RECONCILIATION` cannot be approved directly.
-- Reject with `{ "reason": "..." }`; rejection releases the request hold and
-  preserves the evidence.
-- Repeating an identical approve/reject action returns the original result.
-  Opposing or changed action details return `409`.
-
-After approval, `GET /api/v1/reservations/:id` and public reservation lookup
-continue to return the saved extra snapshots and `extrasSubtotal`. Do not offer
-catalog-based edits to those historical lines; post-booking extra adjustments,
-waivers, substitutions, and refunds remain outside this payment milestone.
-
-### Review remaining-balance proofs
-
-Staff with `payments:review` review balance submissions separately from initial
-booking payment requests:
-
-```http
-GET  /api/v1/payment-submissions?status=PENDING&page=1&limit=20
-GET  /api/v1/payment-submissions/:id
-POST /api/v1/payment-submissions/:id/approve
-POST /api/v1/payment-submissions/:id/reject
-```
-
-The list supports `PENDING`, `APPROVED`, `REJECTED`, and `SUPERSEDED` status
-filters. Review responses include the reservation reference/contact summary,
-submitted amount and method, external reference, proof URL, reviewer, review
-timestamp, rejection reason, and the created `paymentId` after approval.
-
-Approve only a pending proof whose amount is valid for the current reservation
-balance. Reject with `{ "reason": "..." }`; the rejection is retained in
-history and does not release a confirmed reservation. Repeating the same
-review action is idempotent; an already-reviewed submission cannot be changed
-with different action details.
-
-### Record arrival additions
-
-Staff validates these requests in person. There is no customer-facing pending
-charge workflow:
-
-```http
-GET  /api/v1/reservations/:id/additional-charges
-POST /api/v1/reservations/:id/additional-charges
-POST /api/v1/reservations/:id/additional-charges/decline
-POST /api/v1/reservations/:id/payments
-```
-
-The add route creates an approved immutable charge immediately. A decline only
-adds an audit event with the requested details and reason. Pay an accepted
-charge with `purpose: "RESERVATION_ADDITIONAL"` and its `additionalChargeId`.
-Payment history separates original reservation charges from arrival additions.
-
-### Equipment rental payments
-
-Equipment rental issuance is payment-first. The staff workflow prepares the
-rental, submits the required payment, and releases the equipment only after the
-payment succeeds. Rental money is a separate transaction and does not reduce
-the reservation balance. In centralized payment history, identify these rows
-with `purpose: "EQUIPMENT_RENTAL"` and the `equipmentRentalId`; do not display
-them as booking or additional-charge payments.
-
-## Error and retry behavior
-
-The most important extras-specific failures are:
-
-| Status | Meaning                                                                                          | Frontend action                                                                                             |
-| ------ | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `400`  | Duplicate extra, invalid quantity, malformed selection, or invalid catalog configuration         | Correct the request or form fields                                                                          |
-| `409`  | Extra became inactive/inapplicable, quote/amount changed, inventory conflict, or action conflict | Refresh authoritative data; do not silently reuse the old total                                             |
-| `410`  | Attempted use of a retired unpaid reservation-creation route                                      | Use combined checkout/payment-proof submission                                                              |
-| `429`  | Public lookup, quote, or submission throttled                                                    | Respect retry/backoff and preserve the user’s form state                                                    |
-| `503`  | Private proof access/storage failure                                                             | Show a retryable service error; do not create a second request with a new key unless the submission changed |
-
-Never treat a quote as a hold, never show a reconciliation request as booked,
-and never replace a saved snapshot with live catalog data.
-
-## Booking-payment and extras integration checklist
-
-Public booking frontend:
-
-- [ ] Discover active extras by package type; do not hard-code IDs.
-- [ ] Render pricing-mode-specific quantity controls and validate locally.
-- [ ] Send the same `selectedExtras` selection to quote and multipart checkout.
-- [ ] Render authoritative extra lines, `extrasSubtotal`, total, and saved schedule.
-- [ ] Keep idempotency keys stable only for identical retries.
-- [ ] Handle all four payment-request statuses and private proof expiry.
-- [ ] Offer `FULL` and `DOWNPAYMENT` using the quote's authoritative amounts.
-- [ ] Require exact outstanding balance for online balance proofs; allow
-      front-desk cash entries according to staff policy.
-- [ ] Provide public balance-proof submission/history and staff
-      `payment-submissions` review queues.
-- [ ] Show original reservation charges separately from approved arrival
-      additions and equipment-rental payments.
-- [ ] Show saved extra snapshots after approval.
-
-Admin/staff frontend:
-
-- [ ] Gate catalog controls by `booking-extras:*` permissions.
-- [ ] Support catalog list, create, view, update, activation, and inactivation.
-- [ ] Gate payment review by `payments:review` and show saved extra snapshots.
-- [ ] Review remaining-balance proofs through the `payment-submissions` queue;
-      require rejection reasons and preserve proof history.
-- [ ] Record front-desk payments with the correct payment purpose and reference
-      for staff-recorded online payments.
-- [ ] Release equipment only after its `EQUIPMENT_RENTAL` payment succeeds.
-- [ ] Prevent approval of reconciliation requests and require rejection reasons.
-- [ ] Show historical extras from reservation/payment snapshots, not live catalog rows.
-
-Out of scope for this milestone: scarce-inventory extras, quotas, coupons,
-tax/service-charge automation, bundles, extra dependencies, and post-booking
-extra adjustments or refunds.
-
-## Accommodation type creation with optional units
-
-Staff with `accommodations:create` may create a type and its initial physical
-units atomically through `POST /api/v1/accommodation-types`:
-
-```json
-{
-  "name": "Deluxe Room",
-  "maxGuests": 4,
-  "status": "ACTIVE",
-  "amenityIds": [],
-  "unitGeneration": { "count": 5, "codePrefix": "DLX" }
-}
-```
-
-`unitGeneration` is optional. When present, `count` is 1–100 and the prefix is
-normalized to uppercase. The response adds `generatedUnits`, ordered as
-`PREFIX-01`, `PREFIX-02`, and so on; generated names are `<type name> 1`,
-`<type name> 2`, and so on. A type-only request returns `generatedUnits: []`.
-
-An `ACTIVE` type must include `unitGeneration`; generated units are active.
-Validation or a `409` code/name conflict means the complete request rolled back,
-so the frontend must not assume that the type or any units were saved.
-Existing list, detail, public catalog, and separate manual unit routes are
-unchanged. Renaming a type does not rename existing units.
+# Frontend Integration Guide — Housekeeping and HRIS
+
+This guide covers the staff frontend contracts for housekeeping operations and
+human resources information system (HRIS) workflows. Swagger at
+`<backend-base-url>/api/v1/docs` defines the generated request and response
+schemas; this guide describes the workflow rules the frontend must preserve.
+
+Use the configured backend base URL and API prefix (`/api/v1` by default). Dates
+use `YYYY-MM-DD`, and clock values use `HH:mm` in `Asia/Manila`. Send only
+fields documented by Swagger, and handle validation, authentication,
+permission, conflict, and throttling responses explicitly.
 
 ## Housekeeping and unit readiness
 
@@ -554,14 +25,22 @@ housekeeping task automatically.
 
 Checkout creates one unassigned turnover task for each released occupied unit.
 Authorized staff can also create manual tasks for spills, refreshes, or
-re-cleaning. Tasks are not assigned automatically: a staff member claims work,
-or a manager assigns it.
+re-cleaning. Tasks are not assigned automatically: a linked eligible employee
+can claim work, or a manager can assign it to a staff profile.
+
+Housekeeping assignments point to HRIS staff profiles. A staff profile is
+eligible when employment is active and has started, and its department is
+active with `housekeepingEnabled: true`. A login account is optional. Configure
+departments through the HRIS department routes before using assignments; new
+departments default to `housekeepingEnabled: false`. HR permissions and staff
+profiles do not grant housekeeping permissions.
 
 The staff housekeeping API is:
 
 ```http
 GET   /api/v1/housekeeping/tasks
 GET   /api/v1/housekeeping/tasks/:id
+GET   /api/v1/housekeeping/assignees
 POST  /api/v1/housekeeping/tasks
 POST  /api/v1/housekeeping/tasks/:id/claim
 PATCH /api/v1/housekeeping/tasks/:id/assignee
@@ -577,42 +56,46 @@ cancelled with a reason. A unit with an open task remains visible in quotes,
 holds, and future assignments, but check-in returns the `UNIT_NOT_CLEAN`
 blocker until the task is completed or cancelled.
 
-### Increasing the physical-unit total
-
-Staff with `accommodations:update` may increase an existing type's total through
-`PATCH /api/v1/accommodation-types/:id`:
+Set or clear an assignment with `PATCH /api/v1/housekeeping/tasks/:id/assignee`:
 
 ```json
-{
-  "unitProvisioning": { "targetCount": 5, "codePrefix": "DLX" }
-}
+{ "assignedToStaffId": "bf2af353-2a7a-44d2-8714-926f991c20d1" }
 ```
 
-`targetCount` is the desired total number of associated unit records across all
-statuses. The backend locks and re-reads the type before comparing the target,
-so repeating an already-applied request creates no additional units. A higher
-target creates only the missing difference and returns those records in ordered
-`generatedUnits`. A target equal to the current total returns
-`generatedUnits: []`.
+Send `{"assignedToStaffId": null}` to clear it. Task responses keep the field
+name `assignedTo`, now a minimal staff summary with the staff ID, employee
+number, name, department, and job title. `needsReassignment` is true only for
+open tasks whose retained assignee is no longer eligible. The field becomes
+true after employment ends or the profile's department becomes inactive or
+loses housekeeping capability. Reassign or cancel the task before starting or
+completing it. Reassignment is permitted for in-progress work and does not
+rewrite the recorded action history.
 
-A lower target returns `409 Conflict` without updating the type or any units.
-The frontend must explain that units may have booking, availability,
-maintenance, or audit history and must be managed manually. It must then retain
-or reload the authoritative `unitCount`; deactivating a unit changes
-`activeUnitCount`, not the total `unitCount`.
+Tasks remain visible across the resort to users with `housekeeping:read`.
+Managers can assign or supervise tasks only in departments assigned to them;
+reassignment must be within their scope for both the current and proposed
+assignee. Managers can cancel unassigned tasks. Admins and superadmins operate
+resort-wide. The assigned employee can start and complete their own task; an
+authorized manager or administrator can record those actions on their behalf.
+User accounts remain the actors in the created, started, completed, cancelled,
+and audit history fields. Starting or completing an unassigned task is rejected.
 
-The update response has the normal accommodation-type fields plus
-`generatedUnits`, using the same generated-unit shape as creation. Existing
-units are never renamed or otherwise modified by provisioning.
+`GET /api/v1/housekeeping/assignees` requires `housekeeping:assign` and accepts
+`page`, `limit`, `search`, and `departmentId`. It returns only eligible staff
+within the manager's departments (or all departments for admins and
+superadmins), with open-task counts, current shift times, and
+`availabilityWarnings`. Warnings may include `APPROVED_LEAVE`, `DAY_OFF`,
+`NO_CURRENT_SHIFT`, `ABSENT_ATTENDANCE`, or `EXCUSED_ATTENDANCE`. They use the
+current server time and Manila date, including overnight shifts. Warnings never
+block assignment or claiming. Missing or `PRESENT` attendance is not required;
+housekeeping actions do not create or edit attendance. The response omits
+contact details and leave reasons.
 
-### Permanently deleting a physical unit
-
-Staff with `accommodations:update` may call
-`DELETE /api/v1/accommodation-units/:id` for an inactive unit that has no
-reservation assignments or active occupancy. The endpoint returns `204 No
-Content` and records an audit event. Active units must be deactivated first;
-units with reservation history or current occupancy cannot be permanently
-deleted and return a conflict so historical inventory remains intact.
+Task list filters are `assignedToStaffId`, `mine=true`, `unassigned=true`, and
+`needsReassignment=true`; use at most one of these assignment filters at a
+time. `mine` resolves the authenticated account's linked staff profile. The
+former `assignedToUserId` assignment body and query field return `400` and must
+be removed from clients.
 
 ## Housekeeping materials inventory
 
@@ -660,3 +143,217 @@ Movement creation requires an `idempotencyKey`. Exact retries return the
 original movement; reusing a key with different details returns `409 Conflict`.
 Insufficient stock, inactive materials, duplicate lines, invalid return
 quantities, and negative balances also return conflicts or validation errors.
+
+## Staff and HRIS — October 2026
+
+The backend adds personnel management and employee self-service without payroll.
+No salaries, deductions, leave balances/accrual, clock-in devices, document
+uploads, or notifications are included. Attendance is entered by managers;
+employees request corrections rather than clocking themselves in/out.
+
+### Access and personnel
+
+- New roles: `HR` (personnel/HRIS administration) and `STAFF` (self-service only).
+  Existing linked users can use self-service regardless of their system role.
+- Default grants: `SUPERADMIN`, `ADMIN`, and `HR` have all seven new permissions.
+  `MANAGER` has all except `staff:manage`, scoped to explicitly assigned
+  departments. Existing operational grants are preserved.
+- Permissions: `staff:read`, `staff:manage`, `hris:read`, `hris:schedule`,
+  `hris:attendance`, `hris:leave`, and `hris:approve`.
+- HRIS checks the live account, session, role, and permissions on every request.
+  Suspension/revocation immediately blocks HRIS access despite an unexpired JWT.
+- Personnel writes require `staff:manage` plus an HR/admin/superadmin role.
+  Managers receive operational fields; `email`, `phone`, and emergency contact
+  fields are omitted from their staff responses. The employee and HR/admins
+  receive those fields. Personnel history is HR/admin-only.
+- Staff profiles and login accounts are separate. `userId` is optional and
+  unique; linking does not create credentials or synchronize names/emails.
+  Only a superadmin can link/unlink a superadmin account.
+
+| Route (under `/api/v1`)                                               | Purpose                                                                                            |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `GET /staff`                                                          | Paginated staff directory; `page`, `limit`, `search`, `departmentId`, `status`                     |
+| `POST /staff`                                                         | Create a profile without a login account                                                           |
+| `GET/PATCH /staff/:id`                                                | Read/update profile; updates require `version` and `reason`                                        |
+| `PATCH /staff/:id/user`                                               | Link/unlink with `{userId, version, reason}`; `null` unlinks                                       |
+| `POST /staff/:id/employment`                                          | `{status, endDate, version, reason}` employment transition                                         |
+| `GET /staff/:id/history`                                              | Immutable personnel revisions                                                                      |
+| `GET/POST /hris/departments`, `/hris/job-titles`, `/hris/leave-types` | Configuration lists and creation; departments include `housekeepingEnabled`                        |
+| `PATCH /hris/departments/:id`                                         | Replace `{name, active, housekeepingEnabled}`; the flag defaults to `false`                        |
+| `PATCH /hris/job-titles/:id`, `/hris/leave-types/:id`                 | Replace `{name, active}`; deactivate rather than delete                                            |
+| `GET/PATCH /hris/departments/:id/managers`                            | List assignments; write `{userId, assigned}` for an active MANAGER account                         |
+| `GET /hris/user-options`                                              | HR-only paginated account selector; includes role, status and current `staffId`, never credentials |
+
+Create profile example:
+
+```json
+{
+  "employeeNumber": "MM-001",
+  "firstName": "Sample",
+  "lastName": "Employee",
+  "departmentId": "71095af5-d69a-4791-8f8d-4f1d740a8f18",
+  "jobTitleId": "8b6b2216-629e-4898-895e-c594b386af00",
+  "employmentType": "REGULAR",
+  "startDate": "2026-01-01"
+}
+```
+
+Employment types are `REGULAR`, `PROBATIONARY`, `CONTRACT`, `SEASONAL`, and
+`PART_TIME`. Status is `ACTIVE` or `ENDED`. Ending employment requires an end
+date between the start date and today in Manila, suspends the linked account,
+and revokes its sessions atomically. The final active superadmin remains
+protected. Future duties after the end date are released; attendance after that
+end date must be reconciled first. Rehiring clears the end date but leaves the
+account suspended until an authorized account administrator reactivates it.
+Account reactivation fails while the linked employee remains ended.
+
+Release current/future duties before moving an employee to another department.
+All profile writes append a personnel revision; stale versions return `409`.
+
+### Weekly duty rosters
+
+- `GET/POST /hris/shift-templates` and `PATCH /hris/shift-templates/:id` manage
+  `{name, startTime, endTime, overnight, active}`. Times use `HH:mm` in Manila.
+  Configuration writes are HR/admin-only.
+- `GET /hris/rosters?from=YYYY-MM-DD&to=YYYY-MM-DD&departmentId=...` discovers
+  departmental weekly rosters, including drafts. `GET /hris/rosters/:id`
+  returns a draft; `GET /hris/rosters/:id/history` returns published revisions.
+- `POST /hris/rosters` saves the entire draft:
+  `{departmentId, weekStart, version, entries}`. Monday is the week start.
+  Use `version: 0` for a new roster, otherwise its current version.
+- Entries are `{staffId, date, kind: "DAY_OFF"}` or
+  `{staffId, date, kind: "SHIFT", startsAt, endsAt, templateId?}`. Supply ISO
+  timestamps with an offset; responses normalize timestamps to UTC. An optional
+  template ID validates the submitted times against that active template.
+- A staff member has at most one entry per Manila date. Shifts last more than
+  zero and at most 24 hours, including overnight shifts. Their `date` is the
+  Manila starting date. Unscheduled dates are neither day offs nor absences.
+- `POST /hris/rosters/:id/publish` accepts `{version, correctionReason?}`.
+  Publishing rechecks employment, department, approved leave, and overlaps
+  across weeks in one transaction. Draft edits do not change published duties.
+  An exact repeat of a successful publication creates no new revision.
+- Published shifts with attendance cannot be removed or converted to day offs.
+  Changing their times requires `correctionReason`, appends a recalculated
+  attendance revision, and cannot be performed for the publisher's own
+  attendance. These changes retain the recorded actual times.
+- `GET /hris/duties` returns published duties with attendance and
+  `attendanceState`: `PENDING`, `INCOMPLETE`, `RECORDED`, or `NOT_REQUIRED`.
+  Released duties remain visible for history; do not display them as active
+  assignments. Employees never receive draft rosters.
+
+### Attendance and corrections
+
+`POST /hris/duties/:id/attendance` records the first attendance entry:
+
+```json
+{
+  "outcome": "PRESENT",
+  "actualStart": "2026-09-28T08:05:00+08:00",
+  "actualEnd": "2026-09-28T17:00:00+08:00",
+  "breakMinutes": 60,
+  "reason": "Daily attendance record"
+}
+```
+
+- Outcomes are `PRESENT`, `ABSENT`, or `EXCUSED`. Missing start/end values use
+  `null` and make PRESENT attendance incomplete; breaks require both times.
+  ABSENT/EXCUSED require null times and zero break minutes.
+- Recording requires an active published shift that has started. Future actual
+  timestamps, reversed times, excessive breaks, and attendance over 48 hours
+  are rejected. No automatic absence is generated from missing attendance.
+- Returned integer minute totals include `workedMinutes` (elapsed less actual
+  breaks), `lateMinutes`, and `undertimeMinutes`. Differences round down to
+  whole minutes, with no configurable grace period or compensation calculation.
+- Existing attendance cannot be overwritten directly. Submit
+  `POST /hris/attendance/:id/corrections` with `{version, proposal, reason}`.
+  `proposal` contains the four attendance fields shown above without `reason`.
+- `GET /hris/corrections` lists requests by duty-date range.
+  `POST /hris/corrections/:id/review` accepts
+  `{decision: "APPROVED" | "REJECTED", reason}`. Approval rechecks the base
+  attendance version and appends a revision. Stale corrections return `409`.
+- `GET /hris/attendance/:id/history` exposes attendance revisions.
+  `GET /hris/corrections/:id/history` exposes immutable request decisions.
+
+### Leave, day offs, and approvals
+
+- `POST /hris/leaves` submits `{staffId, leaveTypeId, from, to, reason}` on behalf
+  of an employee. Leave is whole-day, inclusive Manila dates; maximum 366 days.
+  Leave-type names are snapshotted, with no entitlement/balance calculation.
+- Pending and approved leave requests cannot overlap another such request for
+  the same employee. Pending leave does not block roster publication.
+- `GET /hris/leaves` lists requests overlapping the requested date range.
+  `POST /hris/leaves/:id/review` accepts
+  `{decision: "APPROVED" | "REJECTED", reason, releaseDuties?: boolean}`.
+- A team manager or HR/admin approves once. Request submitters and the employee
+  concerned cannot approve/reject their own request; another approver must act.
+- Approved leave conflicts with every shift that intersects the covered Manila
+  calendar days, including shifts starting on the previous evening. Approval
+  requires `releaseDuties: true` to release conflicting published shifts.
+  Recorded attendance must first be corrected to EXCUSED before release.
+- Leave approval does not alter a draft. Refresh the roster and remove released
+  shifts from its draft before republishing while that leave remains approved.
+- `POST /hris/leaves/:id/cancel` with `{reason}` cancels approved leave or
+  withdraws pending leave. Pending submissions may be withdrawn by their
+  submitter; cancelling approved leave requires another authorized approver.
+  Cancellation never restores duties automatically. Republish the intended
+  schedule explicitly.
+- Leave statuses: `PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`, `WITHDRAWN`.
+  `GET /hris/leaves/:id/history` retains all request decisions/reasons.
+- Day offs are explicit roster entries. Absences are attendance outcomes for
+  scheduled shifts. Approved leave is tracked separately from both.
+
+### Employee self-service and summaries
+
+No operational permission is needed for `/hris/me`; a live session and linked
+profile are required. Self-service always resolves the authenticated employee,
+regardless of `staffId` or `departmentId` filters supplied by the frontend.
+
+| Route under `/api/v1/hris/me`                         | Purpose                                      |
+| ----------------------------------------------------- | -------------------------------------------- |
+| `GET /profile`                                        | Own staff profile                            |
+| `GET /duties`, `/summary`, `/leaves`, `/corrections`  | Own published schedule, totals, and requests |
+| `POST /leaves`                                        | Own leave request; omit `staffId`            |
+| `POST /leaves/:id/withdraw`                           | Withdraw own pending leave with `{reason}`   |
+| `POST /attendance/:id/corrections`                    | Request correction to own attendance         |
+| `GET /attendance/:id/history`                         | Own attendance revisions                     |
+| `GET /leaves/:id/history`, `/corrections/:id/history` | Own request history                          |
+
+Duties, rosters, summaries, leave lists, and correction lists require `from`
+and `to`, ordered and at most 93 calendar days apart inclusive. Administrative
+queries optionally filter by `staffId`/`departmentId`. Rosters are selected by
+week overlap; corrections by duty date; leaves by leave-date overlap.
+
+`GET /hris/summary` and `/hris/me/summary` return scheduled/pending/incomplete,
+present/absent/excused, day-off and approved leave-day counts plus net worked,
+late, and undertime minutes. Leave days are calendar days clipped to the range,
+including day offs; they are not leave-balance deductions. Released duties do
+not contribute attendance totals.
+
+All POST routes return `201`, GET/PATCH routes return `200`. Handle `400` for
+invalid input, `401` for inactive/revoked sessions, `403` for permissions or
+self-approval, `404` for missing/out-of-team resources, and `409` for stale
+versions and operational conflicts. Swagger includes schemas and success
+examples for every HRIS endpoint.
+
+### Rollout and verification
+
+Apply `20261001000000_staff_hris` with `prisma migrate deploy` through an approved
+DIRECT_URL. It creates empty HRIS catalogs and records, adds HR/STAFF roles and
+additive permission grants, and does not link or backfill existing users.
+Existing access tokens may need refresh/login to receive the added grants.
+Create departments/titles/types/templates, assign managers, create/link staff,
+and publish schedules before entering attendance.
+
+HRIS writes use the existing superadmin lifecycle lock followed by a resort-wide
+HRIS advisory lock. PostgreSQL exclusion constraints additionally prevent shift
+and approved-leave overlaps; unique constraints protect employee numbers,
+user links, and per-date assignments. Revision/request histories reject database
+updates/deletes. This favors consistent resort-scale writes over parallel bulk
+imports; imports are not included.
+
+Unit and HTTP contract tests use mocked persistence. The full migration chain,
+schema drift, concurrent overlaps, rollback, immutable history, and seeded role upgrades were verified in an explicitly approved
+disposable PostgreSQL 17 container. Repeat with
+`node scripts/verify-hris-database.mjs --isolated --container munimuni-hris-test-...`
+against a migrated, labelled test container. No production database changes or
+full browser/Prisma-service integration checks are part of this delivery.

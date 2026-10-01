@@ -3,8 +3,8 @@
 Start with the repository-wide [agent instructions](../AGENTS.md) and the
 [current plan](./plans/current.md).
 
-- [Milestone 17 frontend integration guide](./frontend-integration-guide.md) —
-  booking-extras handoff for the public booking and admin/staff frontends
+- [Frontend integration guide](./frontend-integration-guide.md) —
+  booking, operational, and staff/HRIS contracts for the customer and staff frontends
 - [Test accounts](./test-accounts.md) — development-only seeded accounts and
   records
 - [Plan archives](./plans/archives/README.md) — completed milestones and
