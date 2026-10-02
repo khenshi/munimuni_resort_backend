@@ -1,4 +1,9 @@
 import {
+  assertUnitHasNoBlockingBookings,
+  assertRemainingActiveUnits,
+  lockPhysicalUnit,
+} from './unit-booking-safety';
+import {
   BadRequestException,
   ConflictException,
   Injectable,
@@ -654,6 +659,16 @@ export class AccommodationsService {
   ): Promise<AccommodationUnitResponseDto> {
     try {
       return await this.prisma.$transaction(async (transaction) => {
+        const initial = await transaction.accommodationUnit.findUnique({
+          where: { id },
+          select: { accommodationTypeId: true },
+        });
+        if (!initial)
+          throw new NotFoundException('Accommodation unit not found');
+        await transaction.$queryRaw(
+          Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-type:${initial.accommodationTypeId}`}, 0))::text AS lock`,
+        );
+        await lockPhysicalUnit(transaction, id);
         const before = await transaction.accommodationUnit.findUnique({
           where: { id },
           select: unitSelect,
@@ -670,36 +685,20 @@ export class AccommodationsService {
             (dto.accommodationTypeId !== undefined &&
               dto.accommodationTypeId !== before.accommodationType.id));
         if (
-          removesActiveUnit &&
-          before.accommodationType.status === AccommodationTypeStatus.ACTIVE
+          (dto.status !== undefined &&
+            dto.status !== AccommodationUnitStatus.ACTIVE) ||
+          (dto.accommodationTypeId !== undefined &&
+            dto.accommodationTypeId !== before.accommodationType.id)
         ) {
-          const otherActiveUnits = await transaction.accommodationUnit.count({
-            where: {
-              accommodationTypeId: before.accommodationType.id,
-              status: AccommodationUnitStatus.ACTIVE,
-              id: { not: id },
-            },
-          });
-          if (otherActiveUnits === 0) {
-            throw new BadRequestException(
-              'An active accommodation type must retain at least one active unit',
-            );
-          }
-          const activePackageRequirement =
-            await transaction.packageAccommodationRequirement.aggregate({
-              where: {
-                accommodationTypeId: before.accommodationType.id,
-                package: { status: 'ACTIVE' },
-              },
-              _max: { quantity: true },
-            });
-          const requiredQuantity = activePackageRequirement._max.quantity ?? 0;
-          if (otherActiveUnits < requiredQuantity) {
-            throw new BadRequestException(
-              'Active packages require more usable units of this accommodation type',
-            );
-          }
+          await assertUnitHasNoBlockingBookings(transaction, id);
         }
+        if (removesActiveUnit)
+          await assertRemainingActiveUnits(
+            transaction,
+            id,
+            before.accommodationType.id,
+            before.accommodationType.status,
+          );
         const after = await transaction.accommodationUnit.update({
           where: { id },
           data: dto,

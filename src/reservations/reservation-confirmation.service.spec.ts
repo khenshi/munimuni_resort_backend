@@ -70,6 +70,30 @@ describe('ReservationConfirmationService', () => {
     transaction.reservationUnitAssignment.findMany.mockResolvedValue([]);
   });
 
+  it('does not assign a candidate deactivated while waiting for its unit lock', async () => {
+    transaction.accommodationUnit.findMany
+      .mockResolvedValueOnce([
+        {
+          id: 'unit-1',
+          code: 'ROOM-001',
+          accommodationTypeId: 'b5596fd7-49a4-470f-89c2-34f791f1998d',
+        },
+      ])
+      .mockResolvedValueOnce([]);
+    await expect(
+      service.evaluate(
+        transaction as unknown as Prisma.TransactionClient,
+        reservationId,
+        actor,
+        {},
+      ),
+    ).resolves.toMatchObject({ state: 'AWAITING_UNIT_ASSIGNMENT' });
+    expect(
+      transaction.reservationUnitAssignment.createMany,
+    ).not.toHaveBeenCalled();
+    expect(transaction.reservation.update).not.toHaveBeenCalled();
+  });
+
   it('assigns the first available matching unit and confirms atomically', async () => {
     const result = await service.evaluate(
       transaction as unknown as Prisma.TransactionClient,
@@ -125,7 +149,7 @@ describe('ReservationConfirmationService', () => {
       ),
     ).resolves.toEqual({ state: 'CONFIRMED' });
 
-    expect(transaction.accommodationUnit.findMany).toHaveBeenCalledTimes(1);
+    expect(transaction.accommodationUnit.findMany).toHaveBeenCalledTimes(2);
     expect(transaction.reservationUnitAssignment.createMany).toHaveBeenCalled();
   });
 

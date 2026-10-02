@@ -35,8 +35,8 @@ describe('AccommodationsService', () => {
       count: jest.fn(),
       update: jest.fn(),
     },
-    reservationUnitAssignment: { count: jest.fn() },
-    reservationUnitOccupancy: { count: jest.fn() },
+    reservationUnitAssignment: { count: jest.fn(), findFirst: jest.fn() },
+    reservationUnitOccupancy: { count: jest.fn(), findUnique: jest.fn() },
     amenity: { count: jest.fn() },
     package: { count: jest.fn() },
     $queryRaw: jest.fn(),
@@ -50,6 +50,8 @@ describe('AccommodationsService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    database.reservationUnitAssignment.findFirst.mockResolvedValue(null);
+    database.reservationUnitOccupancy.findUnique.mockResolvedValue(null);
     database.$transaction.mockImplementation(
       async (operation: unknown): Promise<unknown> => {
         if (typeof operation === 'function') {
@@ -457,6 +459,53 @@ describe('AccommodationsService', () => {
     ).rejects.toThrow(/failure/);
     expect(database.$transaction).toHaveBeenCalledTimes(1);
     expect(database.accommodationType.findUniqueOrThrow).not.toHaveBeenCalled();
+  });
+
+  it.each(['INACTIVE', 'MAINTENANCE'])(
+    'rejects direct %s status changes for an assigned unit',
+    async (status) => {
+      database.accommodationUnit.findUnique.mockResolvedValue({
+        id: 'unit-1',
+        accommodationTypeId: typeRecord.id,
+        status: 'ACTIVE',
+        accommodationType: typeRecord,
+      });
+      database.reservationUnitAssignment.findFirst.mockResolvedValue({
+        id: 'assignment-1',
+      });
+      await expect(
+        service.updateUnit(
+          actor,
+          'unit-1',
+          { status: status as AccommodationUnitStatus },
+          {},
+        ),
+      ).rejects.toMatchObject({
+        response: { code: 'DEACTIVATION_REQUIRES_REVIEW' },
+      });
+      expect(database.accommodationUnit.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('preserves activation of an inactive assigned unit', async () => {
+    const before = {
+      ...generatedUnit('unit-1', 'DLX-01', 1),
+      status: AccommodationUnitStatus.INACTIVE,
+    };
+    database.accommodationUnit.findUnique.mockResolvedValue(before);
+    database.accommodationUnit.update.mockResolvedValue({
+      ...before,
+      status: AccommodationUnitStatus.ACTIVE,
+    });
+    await expect(
+      service.updateUnit(
+        actor,
+        before.id,
+        { status: AccommodationUnitStatus.ACTIVE },
+        {},
+      ),
+    ).resolves.toMatchObject({ status: 'ACTIVE' });
+    expect(database.reservationUnitAssignment.findFirst).not.toHaveBeenCalled();
   });
 
   it('prevents removal of the last active unit from an active type', async () => {

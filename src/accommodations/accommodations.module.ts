@@ -1,3 +1,5 @@
+import { UnitDeactivationController } from './unit-deactivation.controller';
+import { UnitDeactivationService } from './unit-deactivation.service';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { AuditModule } from '../audit/audit.module';
@@ -15,12 +17,17 @@ import { AccommodationsService } from './accommodations.service';
 @Module({
   imports: [AuthModule, AuditModule, MediaModule],
   controllers: [
+    UnitDeactivationController,
     AccommodationTypeImagesController,
     AccommodationTypesController,
     AccommodationUnitsController,
     AmenitiesController,
     PublicAccommodationTypesController,
   ],
-  providers: [AccommodationsService, AccommodationTypeImagesService],
+  providers: [
+    AccommodationsService,
+    AccommodationTypeImagesService,
+    UnitDeactivationService,
+  ],
 })
 export class AccommodationsModule {}
