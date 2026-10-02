@@ -162,13 +162,11 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
       .post('/api/v1/public/booking-payment-requests/lookup')
       .send({
         reference: ' payreq-a1b2c3d4e5f60708 ',
-        email: 'MARIA@EXAMPLE.COM',
       })
       .expect(200)
       .expect(BOOKING_PAYMENT_REQUEST_EXAMPLE);
     expect(submissions.lookup).toHaveBeenCalledWith({
       reference: 'PAYREQ-A1B2C3D4E5F60708',
-      email: 'maria@example.com',
     });
     await request(app.getHttpServer())
       .post('/api/v1/public/booking-payment-requests/lookup')
@@ -223,7 +221,6 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
         .post('/api/v1/public/booking-payment-requests/lookup')
         .send({
           reference: 'PAYREQ-A1B2C3D4E5F60708',
-          email: 'maria@example.com',
         });
       statuses.push(response.status);
     }

@@ -48,10 +48,6 @@ export class LookupBookingPaymentRequestDto extends createZodDto(
       .trim()
       .transform((value) => value.toUpperCase())
       .pipe(z.string().regex(/^PAYREQ-[A-F0-9]{16}$/)),
-    email: z
-      .email()
-      .max(320)
-      .transform((value) => value.trim().toLowerCase()),
   }),
 ) {}
 

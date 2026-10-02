@@ -65,7 +65,6 @@ export class ReplaceReservationOccupantsDto extends createZodDto(
 export class LookupPublicOccupantsDto extends createZodDto(
   z.object({
     bookingReference: bookingReferenceInput,
-    email: contactEmailInput,
   }),
 ) {}
 

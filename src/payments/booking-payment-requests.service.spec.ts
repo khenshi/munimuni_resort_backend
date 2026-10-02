@@ -396,12 +396,11 @@ describe('BookingPaymentRequestsService', () => {
     expect(database.bookingPaymentRequest.findUnique).not.toHaveBeenCalled();
   });
 
-  it('uses reference and email together for lookup with generic ownership failures', async () => {
+  it('uses only the reference for lookup with generic missing-reference failures', async () => {
     database.bookingPaymentRequest.findFirst.mockResolvedValue(null);
     await expect(
       service.lookup({
         reference: 'PAYREQ-A1B2C3D4E5F60708',
-        email: 'wrong@example.com',
       }),
     ).rejects.toBeInstanceOf(NotFoundException);
     await submit();
@@ -409,14 +408,12 @@ describe('BookingPaymentRequestsService', () => {
     expect(
       await service.lookup({
         reference: 'PAYREQ-A1B2C3D4E5F60708',
-        email: input.email,
       }),
     ).toMatchObject({ inventoryHeld: true });
     expect(database.bookingPaymentRequest.findFirst).toHaveBeenLastCalledWith(
       expect.objectContaining({
         where: {
           reference: 'PAYREQ-A1B2C3D4E5F60708',
-          contactEmail: input.email,
         },
       }),
     );

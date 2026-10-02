@@ -695,20 +695,18 @@ describe('ReservationsService availability', () => {
     expect(result.schedule.checkInTime).toBe('10:00');
   });
 
-  it('looks up a reservation using both reference and normalized email', async () => {
+  it('looks up a reservation using only the booking reference', async () => {
     database.reservation.findFirst.mockResolvedValue(null);
 
     await expect(
       service.lookupPublic({
         bookingReference: 'MUNI-ABCD1234EF567890',
-        email: 'maria@example.com',
       }),
     ).rejects.toThrow('Reservation not found');
     expect(database.reservation.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           bookingReference: 'MUNI-ABCD1234EF567890',
-          contactEmail: 'maria@example.com',
         },
       }),
     );

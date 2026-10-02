@@ -112,13 +112,11 @@ describe('Reservation routes (e2e)', () => {
       .post('/api/v1/public/reservations/lookup')
       .send({
         bookingReference: ' muni-a1b2c3d4e5f60708 ',
-        email: 'MARIA@EXAMPLE.COM',
       })
       .expect(200)
       .expect(PUBLIC_RESERVATION_EXAMPLE);
     expect(publicReservations.lookupPublic).toHaveBeenCalledWith({
       bookingReference: 'MUNI-A1B2C3D4E5F60708',
-      email: 'maria@example.com',
     });
   });
 

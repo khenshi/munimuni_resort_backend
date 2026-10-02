@@ -85,7 +85,7 @@ export class SubmitPaymentProofDto extends createZodDto(
 ) {}
 
 export class LookupPaymentSubmissionsDto extends createZodDto(
-  z.object({ bookingReference, email }),
+  z.object({ bookingReference }),
 ) {}
 
 export class PaymentSubmissionResponseDto extends createZodDto(submission) {}

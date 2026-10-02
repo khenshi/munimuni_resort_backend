@@ -108,7 +108,7 @@ export class PublicReservationsController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('lookup')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Look up a reservation by reference and email' })
+  @ApiOperation({ summary: 'Look up a reservation by booking reference' })
   @ApiValidationError()
   @ApiNotFoundError('Reservation not found')
   @ApiRateLimitError()

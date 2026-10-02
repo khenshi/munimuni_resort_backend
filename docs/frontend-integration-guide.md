@@ -364,3 +364,8 @@ disposable PostgreSQL 17 container. Repeat with
 `node scripts/verify-hris-database.mjs --isolated --container munimuni-hris-test-...`
 against a migrated, labelled test container. No production database changes or
 full browser/Prisma-service integration checks are part of this delivery.
+
+
+## Reference-only lookup (2026-10-03)
+
+Public reservation, occupant, and payment-submission lookup endpoints require only `bookingReference`; booking-payment-request lookup requires only `reference`. Email is no longer required for reads. This supersedes the email requirements in older lookup examples. Reference format validation, throttling, generic not-found responses, and short-lived proof links remain enforced. Keep references private: they grant access to the existing public details and proof history. Occupant replacement and payment-proof upload retain their email fields; the SPA supplies the contact email from the reservation lookup response. Checkout still collects contact email. No migration is required. Deploy frontend and backend together; live deployment has not been verified.

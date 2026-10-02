@@ -80,3 +80,8 @@ completed milestones remain in the [archive index](./archives/README.md).
 Housekeeping frontend implementation, deployment, automatic assignment,
 workload balancing, future task scheduling, notifications, payroll, and
 attendance automation remain outside the completed backend milestone.
+
+
+## Reference-only lookup (2026-10-03)
+
+Public reservation, occupant, and payment-submission lookup endpoints require only `bookingReference`; booking-payment-request lookup requires only `reference`. Email is no longer required for reads. This supersedes the email requirements in older lookup examples. Reference format validation, throttling, generic not-found responses, and short-lived proof links remain enforced. Keep references private: they grant access to the existing public details and proof history. Occupant replacement and payment-proof upload retain their email fields; the SPA supplies the contact email from the reservation lookup response. Checkout still collects contact email. No migration is required. Deploy frontend and backend together; live deployment has not been verified.

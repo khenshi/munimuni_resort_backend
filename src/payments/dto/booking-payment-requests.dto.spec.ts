@@ -81,16 +81,13 @@ describe('combined booking/payment request DTOs', () => {
     expect(
       LookupBookingPaymentRequestDto.schema.parse({
         reference: ' payreq-a1b2c3d4e5f60708 ',
-        email: 'MARIA@EXAMPLE.COM',
       }),
     ).toEqual({
       reference: 'PAYREQ-A1B2C3D4E5F60708',
-      email: 'maria@example.com',
     });
     expect(
       LookupBookingPaymentRequestDto.schema.safeParse({
         reference: 'MUNI-A1B2C3D4E5F60708',
-        email: 'maria@example.com',
       }).success,
     ).toBe(false);
   });

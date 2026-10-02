@@ -78,7 +78,6 @@ export class OccupantsService {
     const record = await this.prisma.reservation.findFirst({
       where: {
         bookingReference: dto.bookingReference,
-        contactEmail: dto.email,
       },
       select: registrationSelect,
     });

@@ -67,8 +67,8 @@ Important module boundaries:
 - Review-held and booked units share the database exclusion protection. Holds
   transfer to the approved reservation atomically; reconciliation conflicts
   retain evidence without promising inventory.
-- Customers do not need accounts. Public lookup uses booking reference plus
-  normalized email and must remain throttled and minimal.
+- Customers do not need accounts. Public lookup uses only the booking or payment-request reference and
+  must remain throttled and minimal. Mutation endpoints retain email checks.
 - Money is stored as PostgreSQL decimal and returned as decimal strings. Do not
   use JavaScript numbers as the API contract.
 - Day-tour capacity is shared; overnight accommodation overlap and current
