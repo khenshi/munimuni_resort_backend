@@ -1,8 +1,17 @@
 # Current Plan: MuniMuni Resort Management API
 
-**Status:** No active backend implementation milestone.
+**Status:** Testing database reset completed; housekeeping frontend rollout remains pending.
 
-**Last updated:** 2026-10-01
+**Last updated:** 2026-10-02
+
+## Testing database reset
+
+The user-authorized configured testing database reset completed on 2026-10-02.
+All 58 application tables contain fixtures, enum/HRIS status checks passed, and
+16 existing gallery rows were preserved without calling Cloudinary. The
+housekeeping login was verified with active staff profile `TEST-2` and four
+assigned tasks. See the [implementation record](./archives/testing-database-reset.md)
+and [repeatable run instructions](../testing-database-reset.md).
 
 ## Current state
 

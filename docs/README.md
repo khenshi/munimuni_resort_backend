@@ -7,6 +7,8 @@ Start with the repository-wide [agent instructions](../AGENTS.md) and the
   booking, operational, and staff/HRIS contracts for the customer and staff frontends
 - [Test accounts](./test-accounts.md) — development-only seeded accounts and
   records
+- [Testing database reset](./testing-database-reset.md) — repeatable scenario
+  fixtures and preservation of existing Cloudinary gallery links
 - [Plan archives](./plans/archives/README.md) — completed milestones and
   historical plans
 

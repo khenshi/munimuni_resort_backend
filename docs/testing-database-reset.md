@@ -1,0 +1,93 @@
+# Resetting a development/testing database
+
+The repeatable command is `npm run db:reset:testing`. It erases all application
+records and recreates test fixtures. It retains Prisma migration history and
+does not change the schema. Apply migrations first. Use Node.js 22–24.
+
+Only use a dedicated development/test database. Stop the API, workers, and
+other database writers before resetting. Existing accounts, sessions, bookings,
+payments, and staff records will be replaced. Demo login accounts are listed in
+[test accounts](./test-accounts.md); no bootstrap administrator secrets are
+required by this command.
+
+## Run
+
+Point `DIRECT_URL` at the intended test database through your local environment
+or `.env`. Do not place credentials in commands or documentation.
+
+```sh
+npm run db:reset:testing -- --preview
+```
+
+The preview prints `hostname/database` without connecting. Copy that exact
+value into `TEST_DATABASE_RESET_TARGET` below. Confirm that it identifies your
+test database before applying migrations or resetting.
+
+```sh
+npm run prisma:migrate:deploy
+NODE_ENV=development TEST_DATABASE_RESET=YES TEST_DATABASE_RESET_TARGET='hostname/database' npm run db:reset:testing
+```
+
+The acknowledgement is a guard against accidental invocation, not a reliable
+way to detect a production Neon branch. You must select the correct branch.
+Do not use `prisma migrate reset`: that would erase the gallery metadata before
+this command can preserve it. On a new database, run migrations and this command
+directly; the ordinary seed is unnecessary.
+
+## Photos
+
+The reset reads every current package, accommodation-type, and equipment-type
+gallery row inside the reset transaction. It preserves delivery URLs, image
+dimensions, formats, sizes, and text. It restores images to seeded records with
+the same name when possible; otherwise it attaches them to the first seeded
+record in that category. Positions and cover flags are rebuilt consistently.
+Catalog IDs and original catalog-to-image associations are not guaranteed to
+survive because the catalog itself is replaced.
+
+Restored images use synthetic provider identifiers so deleting a fixture photo
+through the API does not target the original Cloudinary asset. The command
+never calls Cloudinary to upload, delete, or enumerate assets. An asset that is
+only in Cloudinary, without a current gallery row, cannot be discovered by the
+reset. Empty galleries receive the existing seed's public sample photo URLs.
+Private payment proofs are synthetic fixtures; they are not usable receipts.
+Their original Cloudinary bytes are untouched, but original proof records are
+removed with the other test data.
+
+## Fixture coverage
+
+The fixtures include every application table, all Prisma enum values, and the
+HRIS string statuses for employment, attendance, leave, and corrections.
+The command checks these before committing and prints table counts and the
+number of retained gallery rows. Missing coverage or a failed insertion rolls
+back the entire reset, including the original gallery metadata.
+
+Scenarios include all reservation and proof-review statuses, each reconciliation
+conflict, active/inactive catalogs, maintenance/retired assets, both equipment
+tracking modes, every rental pricing mode, occupied and returned equipment,
+extensions, unpaid extra rental charges, refunds and voids, additional stay
+charges, housekeeping task priorities/statuses, material movement types,
+linked/unlinked and ended staff, roster revisions, recorded/pending/incomplete
+attendance, and reviewed leave/correction requests. Dates follow the current
+Manila date so fixtures remain useful on subsequent resets. Retired unpaid
+booking and downpayment records are explicitly legacy testing fixtures.
+
+This is a scenario catalog, not exhaustive edge-case testing. Race conditions,
+invalid requests, authorization failures, and every combination of statuses
+still require tests or deliberate API actions.
+
+## Verification state
+
+Lint, application build, seed type checks, 491 unit tests, 162 HTTP E2E tests,
+and the read-only preview passed during preparation. After live fixture fixes,
+lint and seed type checks passed again.
+
+The user-authorized configured testing database reset committed on 2026-10-02.
+All 58 application tables contain data, and enum plus HRIS status coverage
+checks passed. It retained 16 existing gallery rows. A separate read-only check
+verified the active housekeeping role, demo password hash, linked active staff
+profile `TEST-2`, enabled department, four task assignments, and 16 gallery rows.
+
+Prisma reported all 38 migrations already applied before the reset. This was
+one successful committed reset after rolled-back fixture failures. A second
+successful reset has not been run; concurrent application use and full browser
+workflows have not been verified.

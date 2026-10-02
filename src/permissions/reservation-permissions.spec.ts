@@ -1,4 +1,4 @@
-import { permissions, roles } from '../../prisma/seed-data';
+import { permissions, roles } from '../../prisma/identity-definitions';
 
 describe('default reservation creation permission', () => {
   it('publishes reservations:create and grants it to operational roles', () => {

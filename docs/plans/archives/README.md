@@ -33,6 +33,9 @@ The numbered files are the final implementation records for Milestones 1–22:
 
 ## Historical plan records
 
+- [Testing database reset implementation](./testing-database-reset.md) —
+  guarded reset, photo preservation, fixture coverage, and live execution record
+
 Files prefixed with `plan-` preserve the original approved plans and decision
 logs for Milestones 10–16, including the payment-first prerequisite. The three
 frontend transition records are also retained here as historical rollout notes.

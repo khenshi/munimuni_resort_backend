@@ -1,6 +1,6 @@
 # Test Accounts
 
-These accounts are created by `npm run prisma:seed` for development and
+These accounts are created by `npm run prisma:seed` or `npm run db:reset:testing` for development and
 frontend testing only. Never use this shared password in a production database.
 
 All demo accounts use:
@@ -15,12 +15,20 @@ Password: MuniMuni-Test-2026!
 | Admin      | `admin@test.munimuni.local`        | Daily administration and resort settings     |
 | Manager    | `manager@test.munimuni.local`      | Operations, packages, reservations, payments |
 | Front Desk | `frontdesk@test.munimuni.local`    | Bookings, guests, assignments, and payments  |
+| Housekeeping | `housekeeping@test.munimuni.local` | View, start/complete tasks, and issue/return materials |
 | Suspended  | `suspended@test.munimuni.local`    | Suspended-account authentication handling    |
 
-The bootstrap Superadmin configured through `BOOTSTRAP_ADMIN_EMAIL` is also
+With the ordinary seed, the bootstrap Superadmin configured through `BOOTSTRAP_ADMIN_EMAIL` is also
 created. Its password is the value of `BOOTSTRAP_ADMIN_PASSWORD`; it is required
-to change that password on first login. The four demo accounts above do not
+to change that password on first login. The active demo accounts above do not
 require an initial password change.
+
+The testing reset links the housekeeping login to active staff profile
+`TEST-2` in the housekeeping-enabled department and assigns housekeeping
+fixtures to that profile. `TEST-1` remains linked to the front desk login.
+Running the ordinary seed on an already seeded database adds a missing
+housekeeping login without replacing existing demo data or passwords; only
+the testing reset creates these staff links and task assignments.
 
 ## Public booking test records
 

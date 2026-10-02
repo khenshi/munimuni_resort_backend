@@ -41,7 +41,8 @@
     "prisma:migrate:dev": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
-    "verify:rental-concurrency": "npm run build && node scripts/verify-rental-concurrency.mjs --development"
+    "verify:rental-concurrency": "npm run build && node scripts/verify-rental-concurrency.mjs --development",
+    "db:reset:testing": "tsx prisma/reset-testing.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",

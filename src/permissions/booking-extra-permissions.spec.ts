@@ -1,4 +1,4 @@
-import { permissions, roles } from '../../prisma/seed-data';
+import { permissions, roles } from '../../prisma/identity-definitions';
 
 const keys = [
   'booking-extras:read',

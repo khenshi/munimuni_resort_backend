@@ -1,4 +1,4 @@
-import { permissions, roles } from '../../prisma/seed-data';
+import { permissions, roles } from '../../prisma/identity-definitions';
 
 describe('Rental permission defaults', () => {
   it.each(['SUPERADMIN', 'ADMIN', 'MANAGER', 'FRONT_DESK'])(

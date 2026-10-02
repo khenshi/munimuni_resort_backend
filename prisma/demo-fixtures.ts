@@ -21,7 +21,6 @@ import {
   PaymentMethod,
   PaymentSubmissionStatus,
   Prisma,
-  PrismaClient,
   ReservationOccupantCategory,
   ReservationStatus,
   UserStatus,
@@ -138,12 +137,31 @@ function image(
   };
 }
 
-export async function seedDemoData(prisma: PrismaClient): Promise<void> {
+export async function seedDemoData(
+  prisma: Prisma.TransactionClient,
+): Promise<void> {
   const existingDemoAccount = await prisma.user.findUnique({
     where: { email: 'superadmin@test.munimuni.local' },
     select: { id: true },
   });
-  if (existingDemoAccount) return;
+  if (existingDemoAccount) {
+    const housekeepingRole = await prisma.role.findUniqueOrThrow({
+      where: { key: 'HOUSEKEEPING' },
+    });
+    await prisma.user.upsert({
+      where: { email: 'housekeeping@test.munimuni.local' },
+      update: {},
+      create: {
+        email: 'housekeeping@test.munimuni.local',
+        passwordHash: await hash(DEMO_PASSWORD, { type: argon2id }),
+        firstName: 'Demo',
+        lastName: 'Housekeeping',
+        roleId: housekeepingRole.id,
+        mustChangePassword: false,
+      },
+    });
+    return;
+  }
 
   const passwordHash = await hash(DEMO_PASSWORD, { type: argon2id });
   const roleRecords = await prisma.role.findMany({
@@ -161,6 +179,12 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
       ['admin@test.munimuni.local', 'Demo', 'Admin', 'ADMIN'],
       ['manager@test.munimuni.local', 'Demo', 'Manager', 'MANAGER'],
       ['frontdesk@test.munimuni.local', 'Demo', 'Front Desk', 'FRONT_DESK'],
+      [
+        'housekeeping@test.munimuni.local',
+        'Demo',
+        'Housekeeping',
+        'HOUSEKEEPING',
+      ],
     ].map(([email, firstName, lastName, role]) =>
       prisma.user.create({
         data: {
@@ -413,34 +437,38 @@ export async function seedDemoData(prisma: PrismaClient): Promise<void> {
     },
   });
 
-  const earlyCheckIn = await prisma.bookingExtra.update({
+  const earlyCheckInData = {
+    name: 'Early Check-in',
+    description:
+      'Arrive from 10:00 instead of the standard overnight check-in time.',
+    status: BookingExtraStatus.ACTIVE,
+    applicablePackageTypes: [PackageType.OVERNIGHT],
+    pricingMode: BookingExtraPricingMode.FLAT,
+    price: decimal('500.00'),
+    maxQuantity: null,
+    effect: BookingExtraEffect.EARLY_CHECK_IN,
+    earlyCheckInTime: '10:00',
+  };
+  const earlyCheckIn = await prisma.bookingExtra.upsert({
     where: { slug: 'early-check-in' },
-    data: {
-      name: 'Early Check-in',
-      description:
-        'Arrive from 10:00 instead of the standard overnight check-in time.',
-      status: BookingExtraStatus.ACTIVE,
-      applicablePackageTypes: [PackageType.OVERNIGHT],
-      pricingMode: BookingExtraPricingMode.FLAT,
-      price: decimal('500.00'),
-      maxQuantity: null,
-      effect: BookingExtraEffect.EARLY_CHECK_IN,
-      earlyCheckInTime: '10:00',
-    },
+    update: earlyCheckInData,
+    create: { slug: 'early-check-in', ...earlyCheckInData },
   });
-  const corkage = await prisma.bookingExtra.update({
+  const corkageData = {
+    name: 'Corkage',
+    description: 'Bring outside food or beverages, charged per quantity.',
+    status: BookingExtraStatus.ACTIVE,
+    applicablePackageTypes: [PackageType.DAY_TOUR, PackageType.OVERNIGHT],
+    pricingMode: BookingExtraPricingMode.PER_QUANTITY,
+    price: decimal('500.00'),
+    maxQuantity: 10,
+    effect: BookingExtraEffect.NONE,
+    earlyCheckInTime: null,
+  };
+  const corkage = await prisma.bookingExtra.upsert({
     where: { slug: 'corkage' },
-    data: {
-      name: 'Corkage',
-      description: 'Bring outside food or beverages, charged per quantity.',
-      status: BookingExtraStatus.ACTIVE,
-      applicablePackageTypes: [PackageType.DAY_TOUR, PackageType.OVERNIGHT],
-      pricingMode: BookingExtraPricingMode.PER_QUANTITY,
-      price: decimal('500.00'),
-      maxQuantity: 10,
-      effect: BookingExtraEffect.NONE,
-      earlyCheckInTime: null,
-    },
+    update: corkageData,
+    create: { slug: 'corkage', ...corkageData },
   });
   await prisma.bookingExtra.createMany({
     data: [
@@ -1208,7 +1236,10 @@ type ReservationSeed = {
   expiredAt?: Date;
 };
 
-async function createReservation(prisma: PrismaClient, input: ReservationSeed) {
+async function createReservation(
+  prisma: Prisma.TransactionClient,
+  input: ReservationSeed,
+) {
   const packageSubtotal = input.packageSubtotal ?? '0.00';
   const entranceSubtotal = input.entranceSubtotal ?? '0.00';
   const extrasSubtotal = input.extrasSubtotal ?? '0.00';
@@ -1240,6 +1271,7 @@ async function createReservation(prisma: PrismaClient, input: ReservationSeed) {
       entranceSubtotal: decimal(entranceSubtotal),
       extrasSubtotal: decimal(extrasSubtotal),
       totalAmount: decimal(input.total),
+      paymentOption: fullPayment ? 'FULL' : 'DOWNPAYMENT',
       depositPercentage: fullPayment ? 100 : 50,
       requiredDepositAmount: decimal(
         fullPayment ? input.total : decimal(input.total).mul('0.5').toFixed(2),
@@ -1255,11 +1287,13 @@ async function createReservation(prisma: PrismaClient, input: ReservationSeed) {
           : '08:00'),
       checkOutTime:
         input.packageRecord.type === PackageType.OVERNIGHT ? '12:00' : '17:00',
-      confirmedAt: [
-        ReservationStatus.CONFIRMED,
-        ReservationStatus.CHECKED_IN,
-        ReservationStatus.CHECKED_OUT,
-      ].includes(input.status)
+      confirmedAt: (
+        [
+          ReservationStatus.CONFIRMED,
+          ReservationStatus.CHECKED_IN,
+          ReservationStatus.CHECKED_OUT,
+        ] as ReservationStatus[]
+      ).includes(input.status)
         ? instant(input.createdOffset, '10:00')
         : null,
       checkedInAt: input.checkedInAt,
@@ -1311,7 +1345,7 @@ async function createReservation(prisma: PrismaClient, input: ReservationSeed) {
 }
 
 async function assignReservation(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   reservation: {
     startDate: Date;
     endDate: Date;
@@ -1334,7 +1368,7 @@ async function assignReservation(
 }
 
 async function createPayment(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   reservationId: string,
   reference: string,
   amount: string,
@@ -1526,6 +1560,9 @@ function bookingRequestData(input: {
     guestCount: input.guestCount,
     contactEmail: input.guest.email,
     bookingSnapshot: input.snapshot,
+    paymentOption: 'FULL',
+    downpaymentPercentage: 50,
+    requiredInitialAmount: decimal(input.total),
     quotedTotalAmount: decimal(input.quotedTotal),
     totalAmount: decimal(input.total),
     amount: decimal(input.amount),

@@ -141,7 +141,7 @@ Important module boundaries:
 
 - Never commit `.env` files, credentials, tokens, database URLs, customer data,
   provider secrets, private keys, or production exports.
-- Never run `prisma/demo-seed.ts` against production. It contains a known demo
+- Never run `prisma/demo-fixtures.ts` against production. It contains a known demo
   password and development fixtures.
 - Do not expose password hashes, tokens, cookies, authorization headers,
   provider identifiers, idempotency fingerprints, or permanent private-media

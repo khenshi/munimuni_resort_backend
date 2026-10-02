@@ -17,7 +17,7 @@ import {
   LEAVE_EXAMPLE,
   CORRECTION_EXAMPLE,
 } from './hris.examples';
-import { roles } from '../../prisma/seed-data';
+import { roles } from '../../prisma/identity-definitions';
 
 const staff = {
   ...STAFF_EXAMPLE,

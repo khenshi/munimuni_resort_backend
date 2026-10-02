@@ -3,8 +3,8 @@ import { PrismaNeon } from '@prisma/adapter-neon';
 import { argon2id, hash } from 'argon2';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { validateBootstrapEnvironment } from '../src/config/bootstrap-environment.schema';
-import { permissions, roles } from './seed-data';
-import { seedDemoData } from './demo-seed';
+import { permissions, roles } from './identity-definitions';
+import { seedDemoData } from './demo-fixtures';
 
 const environment = validateBootstrapEnvironment(process.env);
 const adapter = new PrismaNeon({ connectionString: environment.DIRECT_URL });
