@@ -1,8 +1,32 @@
 # Current Plan: MuniMuni Resort Management API
 
-**Status:** Testing database reset completed; housekeeping frontend rollout remains pending.
+**Status:** Booking-safe unit deactivation backend completed and locally verified. Housekeeping and deactivation frontend rollout remain pending.
 
 **Last updated:** 2026-10-02
+
+## Booking-safe physical unit deactivation
+
+The backend-only preview and atomic confirmation flow is implemented on the
+existing branch, with no migrations. Source/replacement assignments, current
+occupancy, payment-review holds and existing catalog capacity are protected.
+Booking selection rereads ACTIVE status after unit locks. The API and frontend
+handoff are documented in [unit deactivation](../unit-deactivation.md).
+
+Authorization uses `accommodations:read` plus `reservations:read` for preview
+and `accommodations:update` plus `reservations:assign` for confirmation. No
+payment permission is required to move held inventory. Payment-proof access
+and payment-review actions retain their existing permissions.
+
+Verification: lint and production build passed; 520 unit tests across 57 suites
+and 179 HTTP E2E tests across 28 suites passed. The tests cover deactivation
+preview/approval, booking and hold moves, conflicting plans, stale inventory,
+checked-in/overdue occupancy, direct PATCH protection, permission checks and
+transaction/audit failures. Authorization regressions also confirm inventory-only
+Admin access with/without valid holds, required reservation-assignment authority,
+and continued denial of payment-proof access and payment approval/rejection.
+HTTP E2E services are mocked. Live PostgreSQL
+concurrency/rollback checks have not been run for this feature. Frontend work
+and deployment remain separate.
 
 ## Testing database reset
 
