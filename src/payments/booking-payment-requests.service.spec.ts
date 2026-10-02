@@ -258,6 +258,37 @@ describe('BookingPaymentRequestsService', () => {
     ]);
   });
 
+  it('does not hold a candidate deactivated while waiting for its unit lock', async () => {
+    const typeId = 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38';
+    reservations.preparePaymentRequest.mockResolvedValue({
+      snapshot: {
+        ...snapshot,
+        package: {
+          ...snapshot.package,
+          accommodationRequirements: [
+            {
+              accommodationTypeId: typeId,
+              accommodationTypeName: 'Room',
+              maxGuestsPerUnit: 2,
+              quantity: 1,
+            },
+          ],
+        },
+      },
+      available: true,
+    });
+    database.accommodationUnit.findMany
+      .mockResolvedValueOnce([{ id: 'unit-a', accommodationTypeId: typeId }])
+      .mockResolvedValueOnce([]);
+    expect(await submit()).toMatchObject({
+      inventoryHeld: false,
+      conflict: 'INVENTORY_UNAVAILABLE',
+    });
+    expect(
+      database.bookingPaymentRequest.create.mock.calls[0][0].data.unitHolds,
+    ).toBeUndefined();
+  });
+
   it('retains proof for reconciliation if no concrete unit spans the stay', async () => {
     reservations.preparePaymentRequest.mockResolvedValue({
       snapshot: {

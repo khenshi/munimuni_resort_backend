@@ -1,4 +1,7 @@
-import { findOverdueOccupiedUnits } from './unit-occupancy';
+import {
+  blockingUnitAssignmentsWhere,
+  findOverdueOccupiedUnits,
+} from './unit-occupancy';
 import { toStaySchedule } from './stay-schedule';
 import {
   BadRequestException,
@@ -477,6 +480,9 @@ export class ReservationManagementService {
           );
         }
         const unitIds = requestedUnits.map(({ unitId }) => unitId);
+        for (const unitId of [...unitIds].sort()) {
+          await this.lockUnit(transaction, unitId);
+        }
         const units = await transaction.accommodationUnit.findMany({
           where: { id: { in: unitIds } },
           select: {
@@ -508,20 +514,13 @@ export class ReservationManagementService {
           }
         }
 
-        for (const unitId of [...unitIds].sort()) {
-          await this.lockUnit(transaction, unitId);
-        }
         const overlap = await transaction.reservationUnitAssignment.findFirst({
-          where: {
-            accommodationUnitId: { in: unitIds },
-            blocksAvailability: true,
-            startDate: { lt: before.endDate },
-            endDate: { gt: before.startDate },
-            OR: [
-              { reservationRequirement: { reservationId: { not: id } } },
-              { bookingPaymentRequestId: { not: null } },
-            ],
-          },
+          where: blockingUnitAssignmentsWhere(
+            unitIds,
+            before.startDate,
+            before.endDate,
+            id,
+          ),
           select: { accommodationUnit: { select: { code: true } } },
         });
         if (overlap) {

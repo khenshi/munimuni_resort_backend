@@ -41,3 +41,30 @@ export async function findOverdueOccupiedUnits(
     return now.getTime() >= Date.parse(schedule.scheduledCheckOutAt);
   });
 }
+
+// Shared scheduled-inventory rule for booking, reassignment and deactivation.
+export function blockingUnitAssignmentsWhere(
+  unitIds: string[],
+  startDate: Date,
+  endDate: Date,
+  excludeReservationId?: string,
+): Prisma.ReservationUnitAssignmentWhereInput {
+  return {
+    accommodationUnitId: { in: unitIds },
+    blocksAvailability: true,
+    startDate: { lt: endDate },
+    endDate: { gt: startDate },
+    ...(excludeReservationId
+      ? {
+          OR: [
+            {
+              reservationRequirement: {
+                reservationId: { not: excludeReservationId },
+              },
+            },
+            { bookingPaymentRequestId: { not: null } },
+          ],
+        }
+      : {}),
+  };
+}

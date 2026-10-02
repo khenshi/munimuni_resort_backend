@@ -1,4 +1,7 @@
-import { findOverdueOccupiedUnits } from './unit-occupancy';
+import {
+  blockingUnitAssignmentsWhere,
+  findOverdueOccupiedUnits,
+} from './unit-occupancy';
 import { Injectable } from '@nestjs/common';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
@@ -131,7 +134,7 @@ export class ReservationConfirmationService {
     const typeIds = reservation.accommodationRequirements.map(
       ({ accommodationTypeId }) => accommodationTypeId,
     );
-    const candidates = await transaction.accommodationUnit.findMany({
+    let candidates = await transaction.accommodationUnit.findMany({
       where: {
         accommodationTypeId: { in: typeIds },
         status: AccommodationUnitStatus.ACTIVE,
@@ -143,19 +146,22 @@ export class ReservationConfirmationService {
       await this.lockUnit(transaction, unitId);
     }
 
-    const overlaps = await transaction.reservationUnitAssignment.findMany({
+    candidates = await transaction.accommodationUnit.findMany({
       where: {
-        accommodationUnitId: { in: candidates.map(({ id }) => id) },
-        blocksAvailability: true,
-        startDate: { lt: reservation.endDate },
-        endDate: { gt: reservation.startDate },
-        OR: [
-          {
-            reservationRequirement: { reservationId: { not: reservation.id } },
-          },
-          { bookingPaymentRequestId: { not: null } },
-        ],
+        id: { in: candidates.map((item) => item.id) },
+        accommodationTypeId: { in: typeIds },
+        status: AccommodationUnitStatus.ACTIVE,
       },
+      select: { id: true, code: true, accommodationTypeId: true },
+      orderBy: [{ code: 'asc' }, { id: 'asc' }],
+    });
+    const overlaps = await transaction.reservationUnitAssignment.findMany({
+      where: blockingUnitAssignmentsWhere(
+        candidates.map(({ id }) => id),
+        reservation.startDate,
+        reservation.endDate,
+        reservation.id,
+      ),
       select: { accommodationUnitId: true },
     });
     const unavailableIds = new Set(

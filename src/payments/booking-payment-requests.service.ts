@@ -1,4 +1,7 @@
-import { findOverdueOccupiedUnits } from '../reservations/unit-occupancy';
+import {
+  blockingUnitAssignmentsWhere,
+  findOverdueOccupiedUnits,
+} from '../reservations/unit-occupancy';
 import {
   BadGatewayException,
   BadRequestException,
@@ -245,7 +248,7 @@ export class BookingPaymentRequestsService {
   ): Promise<string[] | null> {
     const requirements = snapshot.package.accommodationRequirements;
     if (!requirements.length) return [];
-    const candidates = await transaction.accommodationUnit.findMany({
+    let candidates = await transaction.accommodationUnit.findMany({
       where: {
         status: 'ACTIVE',
         accommodationTypeId: {
@@ -260,13 +263,20 @@ export class BookingPaymentRequestsService {
         Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-unit:${unitId}`}, 0))::text AS lock`,
       );
     }
-    const overlaps = await transaction.reservationUnitAssignment.findMany({
+    candidates = await transaction.accommodationUnit.findMany({
       where: {
-        accommodationUnitId: { in: candidates.map((item) => item.id) },
-        blocksAvailability: true,
-        startDate: { lt: new Date(`${snapshot.stay.endDate}T00:00:00.000Z`) },
-        endDate: { gt: new Date(`${snapshot.stay.startDate}T00:00:00.000Z`) },
+        id: { in: candidates.map((item) => item.id) },
+        status: 'ACTIVE',
       },
+      select: { id: true, accommodationTypeId: true },
+      orderBy: [{ code: 'asc' }, { id: 'asc' }],
+    });
+    const overlaps = await transaction.reservationUnitAssignment.findMany({
+      where: blockingUnitAssignmentsWhere(
+        candidates.map((item) => item.id),
+        new Date(snapshot.stay.startDate + 'T00:00:00.000Z'),
+        new Date(snapshot.stay.endDate + 'T00:00:00.000Z'),
+      ),
       select: { accommodationUnitId: true },
     });
     const unavailable = new Set(

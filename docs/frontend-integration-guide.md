@@ -10,6 +10,13 @@ use `YYYY-MM-DD`, and clock values use `HH:mm` in `Asia/Manila`. Send only
 fields documented by Swagger, and handle validation, authentication,
 permission, conflict, and throttling responses explicitly.
 
+## Booking-safe physical unit deactivation
+
+The backend now exposes read-only deactivation preview and atomic approved
+reassignment/deactivation routes. See [the API contract and modal integration
+steps](./unit-deactivation.md). The Admin Dashboard must implement this workflow;
+direct status PATCH cannot deactivate a unit with live assignments or occupancy.
+
 ## Housekeeping and unit readiness
 
 Staff accommodation-unit responses now include `housekeepingStatus` and an

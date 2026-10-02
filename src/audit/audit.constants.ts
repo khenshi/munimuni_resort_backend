@@ -20,6 +20,8 @@ export const AUDIT_ACTIONS = [
   'accommodation_type.image_deleted',
   'ACCOMMODATION_UNIT_CREATED',
   'ACCOMMODATION_UNIT_UPDATED',
+  'ACCOMMODATION_UNIT_DEACTIVATED',
+  'booking_payment_request.units_reassigned',
   'ACCOMMODATION_UNIT_DELETED',
   'AMENITY_CREATED',
   'AMENITY_UPDATED',
