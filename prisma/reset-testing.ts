@@ -220,6 +220,11 @@ export async function main(
         }
         for (const [table, column, values] of [
           ['staff_profiles', 'status', ['ACTIVE', 'ENDED']],
+          [
+            'notification_email_deliveries',
+            'status',
+            ['PENDING', 'SENDING', 'ACCEPTED', 'FAILED'],
+          ],
           ['staff_attendance', 'outcome', ['PRESENT', 'ABSENT', 'EXCUSED']],
           [
             'staff_leaves',
@@ -2414,6 +2419,17 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       },
     });
   }
+  await db.passwordRecovery.create({
+    data: {
+      userId: employee.id,
+      challengeId: randomUUID(),
+      lastSentAt: new Date(Date.now() - 2 * DAY_MS),
+      windowStartedAt: new Date(Date.now() - 2 * DAY_MS),
+      sendCount: 0,
+      failedAttempts: 0,
+    },
+  });
+  await seedNotificationFixtures(db, reservation.id, employee.id);
 }
 
 export async function seedWalkInFixtures(
@@ -2659,6 +2675,60 @@ export async function seedWalkInFixtures(
           bookingType: 'WALK_IN',
           paymentId: payment.id,
           fixture: true,
+        },
+      },
+    });
+  }
+}
+
+export async function seedNotificationFixtures(
+  db: Prisma.TransactionClient,
+  reservationId: string,
+  userId: string,
+) {
+  if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test')
+    throw new Error('Notification fixtures require development or test mode');
+  const createdAt = new Date(Date.now() - 2 * DAY_MS);
+  for (const [index, status] of [
+    'PENDING',
+    'SENDING',
+    'ACCEPTED',
+    'FAILED',
+  ].entries()) {
+    await db.notificationEvent.create({
+      data: {
+        deduplicationKey: `fixture:notification:${status}`,
+        type: 'BOOKING_CONFIRMED',
+        resourceType: 'RESERVATION',
+        resourceId: reservationId,
+        title: 'Test booking notification',
+        message: 'Development fixture. No live email is sent.',
+        createdAt,
+        inbox: {
+          create: {
+            userId,
+            requiredPermission: 'reservations:read',
+            readAt: index % 2 ? new Date() : null,
+            createdAt,
+          },
+        },
+        delivery: {
+          create: {
+            recipient: 'guest@example.invalid',
+            sender: 'notifications@example.invalid',
+            subject: 'Test notification fixture',
+            body: 'Expired development fixture. Never send.',
+            status,
+            attempts: status === 'PENDING' ? 0 : status === 'FAILED' ? 6 : 1,
+            createdAt,
+            nextAttemptAt: createdAt,
+            leaseId: status === 'SENDING' ? randomUUID() : null,
+            leaseUntil: status === 'SENDING' ? createdAt : null,
+            acceptedAt:
+              status === 'ACCEPTED'
+                ? new Date(createdAt.getTime() + 1000)
+                : null,
+          },
         },
       },
     });

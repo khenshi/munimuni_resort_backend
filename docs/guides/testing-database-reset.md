@@ -91,6 +91,11 @@ attendance, and reviewed leave/correction requests. Dates follow the current
 Manila date so fixtures remain useful on subsequent resets. Retired unpaid
 booking and downpayment records are explicitly legacy testing fixtures.
 
+Notification fixtures include read/unread staff inbox entries and every email
+outbox status. Their deliveries are expired or terminal and cannot send real
+emails when the worker starts. Recovery fixtures contain no usable OTP or reset
+token. Stop notification workers along with the API before resetting.
+
 This is a scenario catalog, not exhaustive edge-case testing. Race conditions,
 invalid requests, authorization failures, and every combination of statuses
 still require tests or deliberate API actions.

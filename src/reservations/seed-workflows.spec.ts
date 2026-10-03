@@ -7,6 +7,7 @@ import {
 import {
   main as reset,
   preparePreservedGalleryRow,
+  seedNotificationFixtures,
 } from '../../prisma/reset-testing';
 
 jest.mock('argon2', () => ({
@@ -218,5 +219,46 @@ describe('Seed responsibilities and reset guards', () => {
     });
     expect(db.$disconnect).toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
+  });
+  it('seeds notification status coverage with expired or terminal deliveries that cannot send live email', async () => {
+    process.env.NODE_ENV = 'test';
+    const db = { notificationEvent: { create: jest.fn() } };
+    await seedNotificationFixtures(
+      db as unknown as Prisma.TransactionClient,
+      'reservation',
+      'user',
+    );
+    const calls = db.notificationEvent.create.mock.calls as [
+      {
+        data: {
+          delivery: {
+            create: {
+              status: string;
+              createdAt: Date;
+              leaseId: string | null;
+              leaseUntil: Date | null;
+            };
+          };
+        };
+      },
+    ][];
+    expect(calls.map(([input]) => input.data.delivery.create.status)).toEqual([
+      'PENDING',
+      'SENDING',
+      'ACCEPTED',
+      'FAILED',
+    ]);
+    for (const [input] of calls)
+      expect(
+        Date.now() - input.data.delivery.create.createdAt.getTime(),
+      ).toBeGreaterThan(23 * 60 * 60 * 1000);
+    process.env.NODE_ENV = 'production';
+    await expect(
+      seedNotificationFixtures(
+        db as unknown as Prisma.TransactionClient,
+        'reservation',
+        'user',
+      ),
+    ).rejects.toThrow('development or test mode');
   });
 });
