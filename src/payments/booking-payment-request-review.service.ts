@@ -1,5 +1,7 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   ConflictException,
+  Optional,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -60,6 +62,7 @@ export class BookingPaymentRequestReviewService {
     private readonly audit: AuditService,
     private readonly reservations: ReservationsService,
     private readonly requests: BookingPaymentRequestsService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   async findAll(
@@ -177,6 +180,18 @@ export class BookingPaymentRequestReviewService {
           },
           transaction,
         );
+        await this.notifications?.publish(transaction, {
+          actorUserId: actor.sub,
+          action: 'payment.recorded',
+          targetType: 'PAYMENT',
+          targetId: payment.id,
+          details: {
+            reservationId: reservation.id,
+            paymentRequestId: id,
+            amount: request.totalAmount.toFixed(2),
+            method: request.method,
+          },
+        });
         await this.audit.record(
           {
             actorUserId: actor.sub,
@@ -188,6 +203,13 @@ export class BookingPaymentRequestReviewService {
           },
           transaction,
         );
+        await this.notifications?.publish(transaction, {
+          actorUserId: actor.sub,
+          action: 'booking_payment_request.approved',
+          targetType: 'BOOKING_PAYMENT_REQUEST',
+          targetId: id,
+          details: { reservationId: reservation.id, paymentId: payment.id },
+        });
       },
       { timeout: 10_000 },
     );
@@ -247,6 +269,17 @@ export class BookingPaymentRequestReviewService {
           },
           transaction,
         );
+        await this.notifications?.publish(transaction, {
+          actorUserId: actor.sub,
+          action: 'booking_payment_request.rejected',
+          targetType: 'BOOKING_PAYMENT_REQUEST',
+          targetId: id,
+          details: {
+            conflict: request.conflict,
+            reasonProvided: true,
+            inventoryReleased: request.status === 'PENDING_REVIEW',
+          },
+        });
       },
       { timeout: 10_000 },
     );

@@ -1,7 +1,9 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Optional,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -103,6 +105,7 @@ export class HousekeepingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   async list(
@@ -433,6 +436,13 @@ export class HousekeepingService {
         },
         tx,
       );
+      await this.notifications?.publish(tx, {
+        actorUserId: actor.sub,
+        action: 'HOUSEKEEPING_TASK_CLAIMED',
+        targetType: 'HOUSEKEEPING_TASK',
+        targetId: id,
+        details: { before: null, after: employee.id },
+      });
       return this.toResponse(after);
     });
   }
@@ -490,6 +500,16 @@ export class HousekeepingService {
         },
         tx,
       );
+      await this.notifications?.publish(tx, {
+        actorUserId: actor.sub,
+        action: 'HOUSEKEEPING_TASK_ASSIGNED',
+        targetType: 'HOUSEKEEPING_TASK',
+        targetId: id,
+        details: {
+          before: before.assignedToStaffId,
+          after: dto.assignedToStaffId,
+        },
+      });
       return this.toResponse(after);
     });
   }

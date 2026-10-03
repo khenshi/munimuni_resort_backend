@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
+import { Optional, Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { ReservationStatus } from '../generated/prisma/enums';
@@ -30,6 +31,7 @@ export class ReservationExpirationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   async expireDue(): Promise<void> {
@@ -93,6 +95,15 @@ export class ReservationExpirationService {
         },
         transaction,
       );
+      await this.notifications?.publish(transaction, {
+        action: 'reservation.expired',
+        targetType: 'RESERVATION',
+        targetId: id,
+        details: {
+          paymentDeadline: reservation.paymentDeadline.toISOString(),
+          requiredDepositAmount: reservation.requiredDepositAmount.toFixed(2),
+        },
+      });
       return true;
     });
   }

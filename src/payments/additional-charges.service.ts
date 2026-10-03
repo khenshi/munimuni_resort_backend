@@ -1,6 +1,8 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   BadRequestException,
   ConflictException,
+  Optional,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -46,6 +48,7 @@ export class AdditionalChargesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   async list(reservationId: string): Promise<AdditionalChargeListResponseDto> {
@@ -139,6 +142,19 @@ export class AdditionalChargesService {
         },
         transaction,
       );
+      await this.notifications?.publish(transaction, {
+        actorUserId: actor.sub,
+        action: 'reservation.additional_charge_added',
+        targetType: 'RESERVATION_ADDITIONAL_CHARGE',
+        targetId: charge.id,
+        details: {
+          reservationId,
+          chargeId: charge.id,
+          idempotencyKey: dto.idempotencyKey ?? null,
+          fingerprint,
+          subtotal: charge.subtotal.toFixed(2),
+        },
+      });
       return this.toResponse(charge);
     });
   }

@@ -1,3 +1,4 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   BadRequestException,
   ConflictException,
@@ -120,9 +121,11 @@ describe('HRIS workflows', () => {
   let db: ReturnType<typeof mocks>;
   let service: HrisService;
   let audit: { record: jest.Mock };
+  let notifications: { schedule: jest.Mock };
   beforeEach(() => {
     db = mocks();
     audit = { record: jest.fn().mockResolvedValue(undefined) };
+    notifications = { schedule: jest.fn().mockResolvedValue(undefined) };
     db.$transaction.mockImplementation(
       (op: ((tx: typeof db) => unknown) | Promise<unknown>[]) =>
         typeof op === 'function' ? op(db) : Promise.all(op),
@@ -130,6 +133,7 @@ describe('HRIS workflows', () => {
     service = new HrisService(
       db as unknown as PrismaService,
       audit as unknown as AuditService,
+      notifications as unknown as NotificationPublisherService,
     );
     db.staffProfile.findUnique.mockResolvedValue(staff);
     db.staffDepartment.findUniqueOrThrow.mockResolvedValue({
@@ -469,6 +473,13 @@ describe('HRIS workflows', () => {
       where: { id: { in: [id.duty] } },
       data: { released: true },
     });
+    expect(notifications.schedule).toHaveBeenCalledWith(
+      db,
+      id.request,
+      1,
+      [leave.staffId],
+      true,
+    );
     expect(db.hrisRequestEvent.create).toHaveBeenCalled();
   });
   it('rejects overlapping pending leave and inactive leave types', async () => {
@@ -581,6 +592,9 @@ describe('HRIS workflows', () => {
       service.publish(manager, id.roster, { version: 1 }),
     ).resolves.toEqual(expect.objectContaining({ publishedVersion: 1 }));
     expect(db.rosterRevision.create).toHaveBeenCalledTimes(1);
+    expect(notifications.schedule).toHaveBeenCalledWith(db, id.roster, 1, [
+      staff.id,
+    ]);
   });
   it('allows released attendance-backed duties to be omitted from the next draft', async () => {
     db.dutyRoster.findUnique.mockResolvedValue({ ...roster, draft: [] });
@@ -622,5 +636,49 @@ describe('HRIS workflows', () => {
     await service.reviewLeave(manager, id.request, review);
     expect(db.staffLeave.update).not.toHaveBeenCalled();
     expect(db.hrisRequestEvent.create).not.toHaveBeenCalled();
+  });
+  it('keeps draft edits and repeated publication silent', async () => {
+    db.dutyRoster.findUnique.mockResolvedValue({
+      ...roster,
+      publishedVersion: 1,
+    });
+    await service.publish(manager, id.roster, { version: 1 });
+    expect(notifications.schedule).not.toHaveBeenCalled();
+  });
+  it('notifies employees when a previously published duty is removed', async () => {
+    db.dutyRoster.findUnique.mockResolvedValue({ ...roster, draft: [] });
+    db.staffDuty.findMany.mockResolvedValue([
+      { ...duty, attendance: null, released: false },
+    ]);
+    db.dutyRoster.update.mockResolvedValue({
+      ...roster,
+      draft: [],
+      publishedVersion: 1,
+    });
+    await service.publish(manager, id.roster, { version: 1 });
+    expect(notifications.schedule).toHaveBeenCalledWith(db, id.roster, 1, [
+      duty.staffId,
+    ]);
+  });
+  it('does not notify unchanged employees when another roster revision is published', async () => {
+    db.dutyRoster.findUnique.mockResolvedValue(roster);
+    db.staffDuty.findMany.mockResolvedValue([
+      { ...duty, attendance: null, released: false },
+    ]);
+    db.staffDuty.upsert.mockResolvedValue(duty);
+    db.dutyRoster.update.mockResolvedValue({ ...roster, publishedVersion: 1 });
+    await service.publish(manager, id.roster, { version: 1 });
+    expect(notifications.schedule).toHaveBeenCalledWith(db, id.roster, 1, []);
+  });
+  it('propagates notification persistence failure through roster publication', async () => {
+    db.dutyRoster.findUnique.mockResolvedValue(roster);
+    db.staffDuty.upsert.mockResolvedValue(duty);
+    db.dutyRoster.update.mockResolvedValue({ ...roster, publishedVersion: 1 });
+    notifications.schedule.mockRejectedValueOnce(
+      new Error('notification persistence failed'),
+    );
+    await expect(
+      service.publish(manager, id.roster, { version: 1 }),
+    ).rejects.toThrow('notification persistence failed');
   });
 });

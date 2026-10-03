@@ -1,7 +1,9 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
+  Optional,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -39,6 +41,7 @@ export class WalkInsService {
     private readonly validator: ImageFileValidator,
     private readonly audit: AuditService,
     @InjectPinoLogger(WalkInsService.name) private readonly logger: PinoLogger,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   async create(
@@ -171,6 +174,18 @@ export class WalkInsService {
             },
             tx,
           );
+          await this.notifications?.publish(tx, {
+            actorUserId: actor.sub,
+            action: 'RESERVATION_CREATED',
+            targetType: 'RESERVATION',
+            targetId: reservation.id,
+            details: {
+              bookingType: 'WALK_IN',
+              paymentId,
+              totalAmount: total.toFixed(2),
+              status: 'CONFIRMED',
+            },
+          });
           await this.audit.record(
             {
               actorUserId: actor.sub,
@@ -187,6 +202,18 @@ export class WalkInsService {
             },
             tx,
           );
+          await this.notifications?.publish(tx, {
+            actorUserId: actor.sub,
+            action: 'payment.recorded',
+            targetType: 'PAYMENT',
+            targetId: paymentId,
+            details: {
+              reservationId: reservation.id,
+              amount: total.toFixed(2),
+              method: dto.method,
+              evidenceAttached: Boolean(uploaded),
+            },
+          });
           return { id: reservation.id, reused: false };
         },
         { timeout: 10_000 },

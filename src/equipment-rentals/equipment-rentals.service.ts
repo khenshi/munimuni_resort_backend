@@ -1,7 +1,9 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Optional,
   NotFoundException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
@@ -45,6 +47,7 @@ export class EquipmentRentalsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
   async availability(id: string): Promise<EquipmentRentalAvailabilityDto> {
     return this.prisma.$transaction(async (tx) => {
@@ -376,6 +379,11 @@ export class EquipmentRentalsService {
             },
             tx,
           );
+          await this.notifications?.publish(tx, {
+            action: 'equipment_rental.issued',
+            targetType: 'EQUIPMENT_RENTAL',
+            targetId: rental.id,
+          });
           return rental;
         },
         { timeout: 10000 },

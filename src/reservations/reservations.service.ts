@@ -1,8 +1,10 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import { findOverdueOccupiedUnits } from './unit-occupancy';
 import { toStaySchedule } from './stay-schedule';
 import {
   BadRequestException,
   ConflictException,
+  Optional,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -165,6 +167,7 @@ export class ReservationsService {
     private readonly guestProfiles: GuestProfilesService,
     private readonly settings: SettingsService,
     private readonly expiration: ReservationExpirationService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   // Called inside the submission transaction. Reuse the authoritative booking
@@ -468,6 +471,22 @@ export class ReservationsService {
       },
       transaction,
     );
+    await this.notifications?.publish(transaction, {
+      actorUserId: actor.sub,
+      action: 'RESERVATION_CREATED',
+      targetType: 'RESERVATION',
+      targetId: record.id,
+      details: {
+        paymentRequestId: requestId,
+        packageId: snapshot.package.id,
+        packageType: snapshot.package.type,
+        startDate: snapshot.stay.startDate,
+        endDate: snapshot.stay.endDate,
+        guestCount: snapshot.stay.guestCount,
+        totalAmount: snapshot.pricing.totalAmount,
+        status: ReservationStatus.CONFIRMED,
+      },
+    });
     return { id: record.id, bookingReference: record.bookingReference };
   }
 

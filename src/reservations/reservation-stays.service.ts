@@ -1,5 +1,7 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   ConflictException,
+  Optional,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -61,6 +63,7 @@ export class ReservationStaysService {
     private readonly audit: AuditService,
     private readonly management: ReservationManagementService,
     private readonly housekeeping: HousekeepingService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   async readiness(id: string): Promise<StayReadinessResponseDto> {
@@ -117,6 +120,17 @@ export class ReservationStaysService {
             },
             tx,
           );
+          await this.notifications?.publish(tx, {
+            actorUserId: actor.sub,
+            action: 'reservation.checked_in',
+            targetType: 'RESERVATION',
+            targetId: id,
+            details: {
+              before: record.status,
+              after: 'CHECKED_IN',
+              checkedInAt: now.toISOString(),
+            },
+          });
         },
         { timeout: 10_000 },
       );
@@ -193,6 +207,17 @@ export class ReservationStaysService {
           },
           tx,
         );
+        await this.notifications?.publish(tx, {
+          actorUserId: actor.sub,
+          action: 'reservation.checked_out',
+          targetType: 'RESERVATION',
+          targetId: id,
+          details: {
+            before: record.status,
+            after: 'CHECKED_OUT',
+            checkedOutAt: now.toISOString(),
+          },
+        });
       },
       { timeout: 10_000 },
     );

@@ -1,8 +1,9 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   blockingUnitAssignmentsWhere,
   findOverdueOccupiedUnits,
 } from './unit-occupancy';
-import { Injectable } from '@nestjs/common';
+import { Optional, Injectable } from '@nestjs/common';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
@@ -54,7 +55,10 @@ export type ReservationConfirmationOutcome =
 
 @Injectable()
 export class ReservationConfirmationService {
-  constructor(private readonly audit: AuditService) {}
+  constructor(
+    private readonly audit: AuditService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
+  ) {}
 
   async evaluate(
     transaction: Prisma.TransactionClient,
@@ -96,6 +100,16 @@ export class ReservationConfirmationService {
           },
           transaction,
         );
+        await this.notifications?.publish(transaction, {
+          actorUserId: actor.sub,
+          action: 'reservation.auto_confirmation_blocked',
+          targetType: 'RESERVATION',
+          targetId: reservationId,
+          details: {
+            reason: 'INSUFFICIENT_AVAILABLE_UNITS',
+            accommodationTypeNames,
+          },
+        });
         return { state: 'AWAITING_UNIT_ASSIGNMENT', accommodationTypeNames };
       }
     }
@@ -119,6 +133,16 @@ export class ReservationConfirmationService {
       },
       transaction,
     );
+    await this.notifications?.publish(transaction, {
+      actorUserId: actor.sub,
+      action: 'reservation.auto_confirmed',
+      targetType: 'RESERVATION',
+      targetId: reservationId,
+      details: {
+        requiredDepositAmount: reservation.requiredDepositAmount.toFixed(2),
+        netPaidAmount: netPaidAmount.toFixed(2),
+      },
+    });
     return { state: 'CONFIRMED' };
   }
 

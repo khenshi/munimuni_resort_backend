@@ -1,4 +1,6 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
+  Optional,
   Injectable,
   HttpException,
   InternalServerErrorException,
@@ -75,6 +77,7 @@ export class UnitDeactivationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   async preview(id: string): Promise<UnitDeactivationPreviewDto> {
@@ -262,6 +265,25 @@ export class UnitDeactivationService {
               },
               tx,
             );
+            await this.notifications?.publish(tx, {
+              actorUserId: actor.sub,
+              action: row.reservationRequirement
+                ? 'RESERVATION_UNITS_ASSIGNED'
+                : 'booking_payment_request.units_reassigned',
+              targetType: row.reservationRequirement
+                ? 'RESERVATION'
+                : 'BOOKING_PAYMENT_REQUEST',
+              targetId:
+                impact.reservationId ?? impact.paymentRequestId ?? undefined,
+              details: {
+                originalUnitId: id,
+                replacementUnitId: unitId,
+                assignmentId: row.id,
+                bookingReference: impact.bookingReference,
+                paymentRequestReference: impact.paymentRequestReference,
+                reason: 'UNIT_DEACTIVATION',
+              },
+            });
           }
           await tx.accommodationUnit.update({
             where: { id },

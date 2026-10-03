@@ -1,7 +1,9 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Optional,
   NotFoundException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
@@ -41,6 +43,7 @@ export class EquipmentRentalOperationsService {
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
     private readonly rentals: EquipmentRentalsService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   async returnRental(
@@ -724,5 +727,10 @@ export class EquipmentRentalOperationsService {
       },
       tx,
     );
+    await this.notifications?.publish(tx, {
+      action,
+      targetType: 'EQUIPMENT_RENTAL',
+      targetId: row.id,
+    });
   }
 }

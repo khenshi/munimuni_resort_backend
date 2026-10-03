@@ -1,6 +1,8 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   BadRequestException,
   ConflictException,
+  Optional,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -92,6 +94,7 @@ export class PaymentSubmissionReviewService {
     private readonly media: MediaService,
     private readonly audit: AuditService,
     private readonly confirmation: ReservationConfirmationService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   async findAll(
@@ -222,6 +225,18 @@ export class PaymentSubmissionReviewService {
           },
           transaction,
         );
+        await this.notifications?.publish(transaction, {
+          actorUserId: actor.sub,
+          action: 'payment_submission.approved',
+          targetType: 'PAYMENT_SUBMISSION',
+          targetId: id,
+          details: {
+            reservationId: submission.reservationId,
+            paymentId: payment.id,
+            paymentReference: payment.reference,
+            amount: submission.amount.toFixed(2),
+          },
+        });
         await this.confirmation.evaluate(
           transaction,
           submission.reservationId,
@@ -279,6 +294,16 @@ export class PaymentSubmissionReviewService {
           },
           transaction,
         );
+        await this.notifications?.publish(transaction, {
+          actorUserId: actor.sub,
+          action: 'payment_submission.rejected',
+          targetType: 'PAYMENT_SUBMISSION',
+          targetId: id,
+          details: {
+            reservationId: submission.reservationId,
+            reasonProvided: true,
+          },
+        });
       },
       { timeout: 10_000 },
     );

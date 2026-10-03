@@ -1,3 +1,4 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   blockingUnitAssignmentsWhere,
   findOverdueOccupiedUnits,
@@ -6,6 +7,7 @@ import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
+  Optional,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -64,6 +66,7 @@ export class BookingPaymentRequestsService {
     private readonly expiration: ReservationExpirationService,
     @InjectPinoLogger(BookingPaymentRequestsService.name)
     private readonly logger: PinoLogger,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   async submit(
@@ -206,6 +209,17 @@ export class BookingPaymentRequestsService {
             },
             transaction,
           );
+          await this.notifications?.publish(transaction, {
+            action: 'booking_payment_request.submitted',
+            targetType: 'BOOKING_PAYMENT_REQUEST',
+            targetId: id,
+            details: {
+              packageId: snapshot.package.id,
+              status: record.status,
+              conflict,
+              inventoryHeld: !conflict,
+            },
+          });
           return { record, reused: false };
         },
         { timeout: 10_000 },

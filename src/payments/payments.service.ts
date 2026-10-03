@@ -1,6 +1,8 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   BadRequestException,
   ConflictException,
+  Optional,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -115,6 +117,7 @@ export class PaymentsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly confirmation: ReservationConfirmationService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   async findHistory(reservationId: string): Promise<PaymentHistoryResponseDto> {
@@ -247,6 +250,18 @@ export class PaymentsService {
             },
             transaction,
           );
+          await this.notifications?.publish(transaction, {
+            actorUserId: actor.sub,
+            action: 'payment.recorded',
+            targetType: 'PAYMENT',
+            targetId: payment.id,
+            details: {
+              reservationId,
+              reference: payment.reference,
+              amount: payment.amount.toFixed(2),
+              method: payment.method,
+            },
+          });
           await this.confirmation.evaluate(
             transaction,
             reservationId,
@@ -332,6 +347,18 @@ export class PaymentsService {
           },
           transaction,
         );
+        await this.notifications?.publish(transaction, {
+          actorUserId: actor.sub,
+          action: 'payment.voided',
+          targetType: 'PAYMENT',
+          targetId: paymentId,
+          details: {
+            reservationId,
+            reference: payment.reference,
+            amount: payment.amount.toFixed(2),
+            reasonProvided: true,
+          },
+        });
         await this.confirmation.evaluate(
           transaction,
           reservationId,
@@ -443,6 +470,19 @@ export class PaymentsService {
             },
             transaction,
           );
+          await this.notifications?.publish(transaction, {
+            actorUserId: actor.sub,
+            action: 'payment.refund_recorded',
+            targetType: 'PAYMENT_REFUND',
+            targetId: refund.id,
+            details: {
+              paymentId,
+              reference: refund.reference,
+              amount: refund.amount.toFixed(2),
+              method: refund.method,
+              reasonProvided: true,
+            },
+          });
           await this.confirmation.evaluate(
             transaction,
             reservationId,
@@ -533,6 +573,18 @@ export class PaymentsService {
           },
           transaction,
         );
+        await this.notifications?.publish(transaction, {
+          actorUserId: actor.sub,
+          action: 'payment.refund_voided',
+          targetType: 'PAYMENT_REFUND',
+          targetId: refundId,
+          details: {
+            paymentId: payment.id,
+            reference: refund.reference,
+            amount: refund.amount.toFixed(2),
+            reasonProvided: true,
+          },
+        });
         await this.confirmation.evaluate(
           transaction,
           reservationId,

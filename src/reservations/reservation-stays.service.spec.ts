@@ -1,3 +1,4 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -62,11 +63,13 @@ describe('Reservation stay actions (mocked persistence)', () => {
   const audit = { record: jest.fn() },
     management = { findOne: jest.fn() },
     housekeeping = { createCheckoutTasks: jest.fn() };
+  const notifications = { publish: jest.fn().mockResolvedValue(undefined) };
   const service = new ReservationStaysService(
     tx as unknown as PrismaService,
     audit as unknown as AuditService,
     management as unknown as ReservationManagementService,
     housekeeping as unknown as HousekeepingService,
+    notifications as unknown as NotificationPublisherService,
   );
   it.each([
     {
@@ -195,6 +198,13 @@ describe('Reservation stay actions (mocked persistence)', () => {
       },
     });
     expect(tx.reservationUnitOccupancy.createMany).not.toHaveBeenCalled();
+    expect(notifications.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        action: 'reservation.checked_in',
+        targetId: id,
+      }),
+    );
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'reservation.checked_in',
@@ -412,5 +422,19 @@ describe('Reservation stay actions (mocked persistence)', () => {
     await expect(service.readiness(id)).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+  it('does not publish another notification for an already recorded check-in', async () => {
+    record.status = 'CHECKED_IN';
+    await service.checkIn(actor, id, {});
+    expect(notifications.publish).not.toHaveBeenCalled();
+  });
+  it('propagates notification persistence failure through the check-in transaction', async () => {
+    notifications.publish.mockRejectedValueOnce(
+      new Error('notification persistence failed'),
+    );
+    await expect(service.checkIn(actor, id, {})).rejects.toThrow(
+      'notification persistence failed',
+    );
+    expect(management.findOne).not.toHaveBeenCalled();
   });
 });

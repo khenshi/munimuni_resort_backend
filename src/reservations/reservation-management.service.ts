@@ -1,3 +1,4 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   blockingUnitAssignmentsWhere,
   findOverdueOccupiedUnits,
@@ -6,6 +7,7 @@ import { toStaySchedule } from './stay-schedule';
 import {
   BadRequestException,
   ConflictException,
+  Optional,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -141,6 +143,7 @@ export class ReservationManagementService {
     private readonly audit: AuditService,
     private readonly expiration: ReservationExpirationService,
     private readonly confirmation: ReservationConfirmationService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   async findAll(
@@ -323,6 +326,13 @@ export class ReservationManagementService {
         },
         transaction,
       );
+      await this.notifications?.publish(transaction, {
+        actorUserId: actor.sub,
+        action: 'RESERVATION_STATUS_UPDATED',
+        targetType: 'RESERVATION',
+        targetId: id,
+        details: { before: before.status, after: after.status },
+      });
       return this.toResponse(after);
     });
   }
@@ -423,6 +433,17 @@ export class ReservationManagementService {
         },
         transaction,
       );
+      await this.notifications?.publish(transaction, {
+        actorUserId: actor.sub,
+        action: 'reservation.payment_deadline_extended',
+        targetType: 'RESERVATION',
+        targetId: id,
+        details: {
+          before: before.paymentDeadline.toISOString(),
+          after: paymentDeadline.toISOString(),
+          reasonProvided: dto.reason.length > 0,
+        },
+      });
       return this.toResponse(after);
     });
   }
@@ -583,6 +604,16 @@ export class ReservationManagementService {
           },
           transaction,
         );
+        await this.notifications?.publish(transaction, {
+          actorUserId: actor.sub,
+          action: 'RESERVATION_UNITS_ASSIGNED',
+          targetType: 'RESERVATION',
+          targetId: id,
+          details: {
+            beforeUnitIds: previousUnitIds,
+            afterUnitIds: unitIds,
+          },
+        });
         return this.toResponse(after);
       });
     } catch (error: unknown) {

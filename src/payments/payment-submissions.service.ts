@@ -1,6 +1,8 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   BadRequestException,
   ConflictException,
+  Optional,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -66,6 +68,7 @@ export class PaymentSubmissionsService {
     private readonly audit: AuditService,
     @InjectPinoLogger(PaymentSubmissionsService.name)
     private readonly logger: PinoLogger,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   async submit(
@@ -169,6 +172,16 @@ export class PaymentSubmissionsService {
           },
           transaction,
         );
+        await this.notifications?.publish(transaction, {
+          action: 'payment_submission.created',
+          targetType: 'PAYMENT_SUBMISSION',
+          targetId: submission.id,
+          details: {
+            reservationId: reservation.id,
+            amount: submission.amount.toFixed(2),
+            method: submission.method,
+          },
+        });
         return submission;
       });
       return this.toResponse(created);

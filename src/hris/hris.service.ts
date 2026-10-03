@@ -1,9 +1,11 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import { invalidatePasswordRecovery } from '../auth/services/account-security';
 import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
+  Optional,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -33,6 +35,7 @@ export class HrisService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
   private broad(actor: AccessTokenPayload) {
     return broadRoles.includes(actor.role);
@@ -881,6 +884,30 @@ export class HrisService {
         data: { publishedVersion: dto.version },
       });
       await this.log(tx, actor, id, 'ROSTER_PUBLISHED', dto.version);
+      const affected = new Set<string>();
+      for (const duty of old) {
+        const entry = entries.find(
+          (e) => e.staffId === duty.staffId && e.date === dateOnly(duty.date),
+        );
+        if (!duty.released && !entry) affected.add(duty.staffId);
+      }
+      for (const entry of entries) {
+        const previous = old.find(
+          (duty) =>
+            duty.staffId === entry.staffId &&
+            dateOnly(duty.date) === entry.date,
+        );
+        if (
+          !previous ||
+          previous.released ||
+          previous.kind !== entry.kind ||
+          (entry.kind === 'SHIFT' &&
+            (previous.startsAt?.getTime() !== Date.parse(entry.startsAt) ||
+              previous.endsAt?.getTime() !== Date.parse(entry.endsAt)))
+        )
+          affected.add(entry.staffId);
+      }
+      await this.notifications?.schedule(tx, id, dto.version, [...affected]);
       return this.rosterResponse(updated);
     });
   }
@@ -1288,6 +1315,8 @@ export class HrisService {
           where: { id: { in: duties.map((d) => d.id) } },
           data: { released: true },
         });
+        if (duties.length)
+          await this.notifications?.schedule(tx, id, 1, [l.staffId], true);
       }
       const updated = await tx.staffLeave.update({
         where: { id },

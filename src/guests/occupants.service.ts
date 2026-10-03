@@ -1,5 +1,7 @@
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   BadRequestException,
+  Optional,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -50,6 +52,7 @@ export class OccupantsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
   async findByReservationId(
@@ -116,6 +119,24 @@ export class OccupantsService {
       });
       if (!before) throw new NotFoundException('Reservation not found');
       this.assertReplaceAllowed(before, dto, actorUserId);
+      const existing = before.occupants.map((occupant) => ({
+        firstName: occupant.firstName,
+        lastName: occupant.lastName,
+        category: occupant.category,
+        dateOfBirth: occupant.dateOfBirth?.toISOString().slice(0, 10) ?? null,
+        email: occupant.email,
+        phone: occupant.phone,
+      }));
+      const desired = dto.occupants.map((occupant) => ({
+        firstName: occupant.firstName,
+        lastName: occupant.lastName,
+        category: occupant.category,
+        dateOfBirth: occupant.dateOfBirth ?? null,
+        email: occupant.email ?? null,
+        phone: occupant.phone ?? null,
+      }));
+      const occupantsChanged =
+        JSON.stringify(existing) !== JSON.stringify(desired);
 
       await transaction.reservationOccupant.deleteMany({
         where: { reservationId },
@@ -157,6 +178,18 @@ export class OccupantsService {
         },
         transaction,
       );
+      if (occupantsChanged)
+        await this.notifications?.publish(transaction, {
+          actorUserId,
+          action: 'reservation.occupants_replaced',
+          targetType: 'RESERVATION',
+          targetId: reservationId,
+          details: {
+            beforeCount: before.occupants.length,
+            afterCount: after.occupants.length,
+            complete: after.occupants.length === after.guestCount,
+          },
+        });
       return this.toResponse(after);
     });
   }
