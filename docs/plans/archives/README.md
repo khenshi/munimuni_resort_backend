@@ -30,6 +30,8 @@ The numbered files are the final implementation records for Milestones 1–22:
 20. [Housekeeping materials inventory](./20-housekeeping-materials-inventory.md)
 21. [Staff and HRIS without payroll](./21-staff-and-hris.md)
 22. [Housekeeping staff assignments](./22-housekeeping-staff-assignments.md)
+23. [Walk-in bookings](./23-walk-in-bookings.md)
+24. [Shared payment evidence](./24-shared-payment-evidence.md)
 
 ## Historical plan records
 
@@ -51,3 +53,5 @@ current contracts documented in the frontend integration guide:
 Use current Swagger and the canonical
 [frontend integration guide](../../frontend-integration-guide.md) for present
 API behavior; archived plans are historical context, not active instructions.
+
+- [Milestone 25: Seed consolidation](./25-seed-consolidation.md) — one operational reset file and separate foundation/account seeds.

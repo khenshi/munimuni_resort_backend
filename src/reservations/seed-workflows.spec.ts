@@ -1,0 +1,222 @@
+import { Prisma } from '../generated/prisma/client';
+import { seedFoundation } from '../../prisma/foundation-seed';
+import {
+  seedBootstrapAccount,
+  seedDemoAccounts,
+} from '../../prisma/accounts-seed';
+import {
+  main as reset,
+  preparePreservedGalleryRow,
+} from '../../prisma/reset-testing';
+
+jest.mock('argon2', () => ({
+  argon2id: 2,
+  hash: jest.fn().mockResolvedValue('hashed'),
+}));
+
+describe('Seed responsibilities and reset guards', () => {
+  const original = { ...process.env };
+  const argv = process.argv;
+  afterEach(() => {
+    process.env = { ...original };
+    process.argv = argv;
+    jest.restoreAllMocks();
+  });
+  const environment = {
+    DIRECT_URL: 'postgresql://user:password@example.invalid/testing',
+    BOOTSTRAP_ADMIN_EMAIL: 'bootstrap@example.invalid',
+    BOOTSTRAP_ADMIN_PASSWORD: 'configured-password',
+    BOOTSTRAP_ADMIN_FIRST_NAME: 'Initial',
+    BOOTSTRAP_ADMIN_LAST_NAME: 'Admin',
+  };
+
+  it('seeds only foundational records and preserves settings and extra grants', async () => {
+    const db = {
+      permission: {
+        upsert: jest
+          .fn()
+          .mockImplementation(({ where }: { where: { key: string } }) => ({
+            id: where.key,
+            key: where.key,
+          })),
+      },
+      role: { upsert: jest.fn().mockResolvedValue({ id: 'role' }) },
+      rolePermission: { createMany: jest.fn() },
+      resortSetting: { upsert: jest.fn() },
+      user: { create: jest.fn() },
+      reservation: { create: jest.fn() },
+    };
+    await seedFoundation(db as unknown as Prisma.TransactionClient);
+    expect(db.rolePermission.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skipDuplicates: true }),
+    );
+    expect(db.resortSetting.upsert).toHaveBeenCalledWith({
+      where: { id: 1 },
+      update: {},
+      create: { id: 1 },
+    });
+    expect(db.user.create).not.toHaveBeenCalled();
+    expect(db.reservation.create).not.toHaveBeenCalled();
+  });
+
+  it('does not replace an existing superadmin or reset its password', async () => {
+    const db = {
+      user: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'existing' }),
+        create: jest.fn(),
+      },
+    };
+    await seedBootstrapAccount(
+      db as unknown as Prisma.TransactionClient,
+      environment,
+    );
+    expect(db.user.create).not.toHaveBeenCalled();
+  });
+
+  it('creates the bootstrap account using configured credentials', async () => {
+    const db = {
+      user: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+      },
+      role: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'superadmin' }),
+      },
+    };
+    await seedBootstrapAccount(
+      db as unknown as Prisma.TransactionClient,
+      environment,
+    );
+    expect(db.user.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        email: environment.BOOTSTRAP_ADMIN_EMAIL,
+        passwordHash: 'hashed',
+        mustChangePassword: true,
+      }) as unknown,
+    });
+  });
+
+  it('rejects a bootstrap email owned by a different account', async () => {
+    const db = {
+      user: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue({ id: 'other' }),
+      },
+    };
+    await expect(
+      seedBootstrapAccount(
+        db as unknown as Prisma.TransactionClient,
+        environment,
+      ),
+    ).rejects.toThrow('non-superadmin');
+  });
+
+  it('creates the six existing demo accounts without updating existing accounts', async () => {
+    process.env.NODE_ENV = 'test';
+    const db = {
+      role: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue(
+            [
+              'SUPERADMIN',
+              'ADMIN',
+              'MANAGER',
+              'FRONT_DESK',
+              'HOUSEKEEPING',
+            ].map((key) => ({ id: key, key })),
+          ),
+      },
+      user: { upsert: jest.fn().mockResolvedValue({ id: 'account' }) },
+    };
+    await seedDemoAccounts(db as unknown as Prisma.TransactionClient);
+    expect(db.user.upsert).toHaveBeenCalledTimes(6);
+    for (const [args] of db.user.upsert.mock.calls as [{ update: unknown }][])
+      expect(args.update).toEqual({});
+  });
+
+  it('rejects demo accounts in production before database access', async () => {
+    process.env.NODE_ENV = 'production';
+    await expect(
+      seedDemoAccounts({} as Prisma.TransactionClient),
+    ).rejects.toThrow('development or test');
+  });
+
+  it('rejects reset without acknowledgement and in production', async () => {
+    process.argv = ['node', 'reset-testing.ts'];
+    process.env.NODE_ENV = 'production';
+    process.env.TEST_DATABASE_RESET = 'YES';
+    await expect(reset()).rejects.toThrow('Never use a production database');
+    process.env.NODE_ENV = 'test';
+    delete process.env.TEST_DATABASE_RESET;
+    await expect(reset()).rejects.toThrow('TEST_DATABASE_RESET=YES');
+  });
+
+  it('requires exact target acknowledgement before connecting', async () => {
+    process.argv = ['node', 'reset-testing.ts'];
+    process.env.NODE_ENV = 'test';
+    process.env.TEST_DATABASE_RESET = 'YES';
+    process.env.DIRECT_URL = environment.DIRECT_URL;
+    process.env.TEST_DATABASE_RESET_TARGET = 'other.invalid/testing';
+    await expect(reset()).rejects.toThrow(
+      'Set TEST_DATABASE_RESET_TARGET=example.invalid/testing',
+    );
+  });
+
+  it('previews without connecting or exposing credentials', async () => {
+    process.argv = ['node', 'reset-testing.ts', '--preview'];
+    process.env.DIRECT_URL = environment.DIRECT_URL;
+    const write = jest.spyOn(process.stdout, 'write').mockReturnValue(true);
+    await reset();
+    expect(write).toHaveBeenCalledWith(
+      'Reset target: example.invalid/testing\nNo database connection or changes made.\n',
+    );
+  });
+  it('preserves image content while replacing provider ownership', () => {
+    const row = {
+      id: 'image',
+      url: 'https://example.invalid/photo.jpg',
+      width: 800,
+      parent_name: 'Original',
+      provider_asset_id: 'original',
+      public_id: 'original',
+    };
+    preparePreservedGalleryRow(row);
+    expect(row).toMatchObject({
+      url: 'https://example.invalid/photo.jpg',
+      width: 800,
+      provider_asset_id: expect.stringMatching(/^test-reused-/) as unknown,
+      public_id: expect.stringMatching(/^munimuni\/test-reused\//) as unknown,
+    });
+    expect(row).not.toHaveProperty('parent_name');
+  });
+
+  it('propagates transaction failure and disconnects without reporting success', async () => {
+    process.argv = ['node', 'reset-testing.ts'];
+    process.env.NODE_ENV = 'test';
+    process.env.TEST_DATABASE_RESET = 'YES';
+    process.env.DIRECT_URL = environment.DIRECT_URL;
+    process.env.TEST_DATABASE_RESET_TARGET = 'example.invalid/testing';
+    const db = {
+      $transaction: jest.fn().mockRejectedValue(new Error('fixture failure')),
+      $disconnect: jest.fn(),
+    };
+    const write = jest.spyOn(process.stdout, 'write').mockReturnValue(true);
+    await expect(
+      reset(
+        () =>
+          db as unknown as Pick<
+            import('../generated/prisma/client').PrismaClient,
+            '$transaction' | '$disconnect'
+          >,
+      ),
+    ).rejects.toThrow('fixture failure');
+    expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      timeout: 300000,
+      maxWait: 10000,
+    });
+    expect(db.$disconnect).toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+});

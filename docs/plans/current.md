@@ -1,8 +1,52 @@
 # Current Plan: MuniMuni Resort Management API
 
+<<<<<<< HEAD
 **Status:** Booking-safe unit deactivation backend completed and locally verified. Housekeeping and deactivation frontend rollout remain pending.
+=======
+**Status:** Walk-in/shared-evidence backend implemented; deployed database migrations applied; walk-in and housekeeping frontend rollout remain pending.
+>>>>>>> 01da9b9 (chore(seeds): consolidate reset and split foundation data)
 
-**Last updated:** 2026-10-02
+**Last updated:** 2026-10-03
+
+## Walk-in bookings and shared payment evidence
+
+Walk-in creation and shared client/walk-in evidence storage are implemented.
+Client proof requirements/review and separate walk-in check-in remain intact.
+Existing client evidence is retained on rejection and linked to its payment on
+approval without creating another screenshot record.
+
+- Lint, build, Prisma schema validation, source/seed type checks, 518 unit tests
+  across 58 suites, and 168 HTTP E2E tests across 28 suites passed.
+- Both migrations `20261003000000_walk_in_bookings` and
+  `20261003010000_shared_payment_evidence` were applied to the user-confirmed
+  deployed development database on 2026-10-03. It was treated as resort data:
+  no reset, full demo seed, financial correction, or provider upload occurred.
+- A private before/after data snapshot was retained outside the repository.
+  Existing records in all 58 previous application tables were preserved;
+  reservations gained their advance-reservation classification. Eight client
+  request evidence records were backfilled, including one approved payment
+  link. The compatibility trigger is installed and Prisma reports no drift.
+- Updated development seed definitions cover cash/online walk-ins, optional
+  email/screenshots, extras, occupants, and overnight assignments. Fixture
+  reruns skip existing walk-in records; production-mode fixtures are rejected.
+- Backend application deployment, frontend integration, and complete live
+  workflow/concurrency/provider verification remain pending.
+- Records: [Milestone 23](./archives/23-walk-in-bookings.md) and
+  [shared evidence rollout](./archives/24-shared-payment-evidence.md).
+
+## Seed consolidation
+
+Completed locally: one operational reset file, separate foundation/account
+helpers, and independent seed commands. `npm run prisma:seed` now creates only
+foundation data and the configured bootstrap account. Demo account credentials
+remain unchanged and development-only. Gallery preservation and transactional
+reset guards remain intact.
+
+Lint, build, source/seed type checks, 529 unit tests across 59 suites, and
+168 HTTP E2E tests across 28 suites passed. No database seed/reset was run;
+complete reset validation awaits an explicitly approved disposable database.
+See [Milestone 25](./archives/25-seed-consolidation.md) and the
+[seed/reset instructions](../testing-database-reset.md).
 
 ## Booking-safe physical unit deactivation
 
@@ -39,6 +83,10 @@ and [repeatable run instructions](../testing-database-reset.md).
 
 ## Current state
 
+Milestone 23 completed the walk-in backend API and frontend handoff. Its
+database migration is applied; complete live workflow/concurrency verification,
+staff frontend, and backend application deployment remain pending.
+
 Milestone 22 completed the staff-profile housekeeping assignment contract and
 its rollout handoff. The implementation record is
 [Milestone 22](./archives/22-housekeeping-staff-assignments.md). Previous
@@ -60,7 +108,7 @@ completed milestones remain in the [archive index](./archives/README.md).
   leave, and attendance information is warning-only.
 - Frontend implementation and deployment remain separate work.
 
-## Verification
+## Housekeeping verification (previous milestone)
 
 - Lint and build passed.
 - 491 unit tests passed across 56 suites; 161 HTTP E2E tests passed across 27
@@ -76,6 +124,10 @@ completed milestones remain in the [archive index](./archives/README.md).
   application service over Prisma.
 
 ## Deferred work
+
+Walk-in staff frontend implementation, complete live database workflow and
+concurrency checks, provider verification, and application deployment remain
+pending. Retire compatibility proof columns only after backend rollout.
 
 Housekeeping frontend implementation, deployment, automatic assignment,
 workload balancing, future task scheduling, notifications, payroll, and

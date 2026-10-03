@@ -10,6 +10,26 @@ payments, and staff records will be replaced. Demo login accounts are listed in
 [test accounts](./test-accounts.md); no bootstrap administrator secrets are
 required by this command.
 
+## Seed responsibilities
+
+- `prisma/reset-testing.ts` contains the complete operational testing dataset,
+  including catalog, client booking requests, shared evidence, walk-ins,
+  equipment rentals, HRIS, and housekeeping scenarios.
+- `prisma/foundation-seed.ts` contains permissions, roles, default grants, and
+  default resort settings. `npm run seed:foundation` runs it independently.
+- `prisma/accounts-seed.ts` contains bootstrap and demo account helpers.
+  `npm run seed:accounts:bootstrap` uses existing environment credentials;
+  `npm run seed:accounts:demo` uses the documented development credentials.
+- `npm run prisma:seed` runs foundation and bootstrap account seeding together;
+  it does not create demo operational data. Account-only commands require
+  foundation roles to exist first.
+
+The reset reuses foundation and demo account helpers inside its single
+transaction. Any fixture, gallery restoration, or coverage failure rolls back
+all application data changes. The reset does not create the configured
+bootstrap account. The deployed resort database must not receive this reset or
+known-password demo accounts.
+
 ## Run
 
 Point `DIRECT_URL` at the intended test database through your local environment

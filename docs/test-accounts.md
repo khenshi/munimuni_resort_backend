@@ -1,7 +1,9 @@
 # Test Accounts
 
-These accounts are created by `npm run prisma:seed` or `npm run db:reset:testing` for development and
-frontend testing only. Never use this shared password in a production database.
+These accounts are created by `npm run db:reset:testing` or
+`npm run seed:accounts:demo` for development and frontend testing only.
+The account-only command requires existing foundation roles and creates no
+operational fixtures. Never use this shared password in a production database.
 
 All demo accounts use:
 
@@ -18,17 +20,21 @@ Password: MuniMuni-Test-2026!
 | Housekeeping | `housekeeping@test.munimuni.local` | View, start/complete tasks, and issue/return materials |
 | Suspended  | `suspended@test.munimuni.local`    | Suspended-account authentication handling    |
 
-With the ordinary seed, the bootstrap Superadmin configured through `BOOTSTRAP_ADMIN_EMAIL` is also
-created. Its password is the value of `BOOTSTRAP_ADMIN_PASSWORD`; it is required
-to change that password on first login. The active demo accounts above do not
-require an initial password change.
+`npm run prisma:seed` creates foundation records and the bootstrap Superadmin
+configured through `BOOTSTRAP_ADMIN_*`. It creates no demo accounts or bookings.
+`npm run seed:foundation` creates permissions, roles, default grants, and default
+resort settings only. `npm run seed:accounts:bootstrap` creates the configured
+bootstrap account after foundation seeding. Its password remains environment
+configured and must be changed on first login.
 
-The testing reset links the housekeeping login to active staff profile
-`TEST-2` in the housekeeping-enabled department and assigns housekeeping
-fixtures to that profile. `TEST-1` remains linked to the front desk login.
-Running the ordinary seed on an already seeded database adds a missing
-housekeeping login without replacing existing demo data or passwords; only
-the testing reset creates these staff links and task assignments.
+Account-only seeds preserve existing account passwords and profiles. Foundation
+seeding preserves existing resort settings and additional role grants. Demo
+account seeding requires `NODE_ENV=development` or `NODE_ENV=test` and rejects
+production. Never use it on a deployed database treated as production.
+
+The complete reset links the housekeeping login to active staff profile
+`TEST-2` and assigns housekeeping tasks to it; `TEST-1` links to front desk.
+Account-only seeding does not create staff profiles, links, or task assignments.
 
 ## Public booking test records
 
@@ -66,3 +72,18 @@ deliberately seed-only values, so removing a seeded gallery record cannot
 delete the original Cloudinary asset. Payment-proof metadata remains a test
 placeholder; test real proof-file retrieval by uploading through the API
 against the configured media provider.
+
+## Walk-in fixture scenarios
+
+Updated development seeds add `MUNI-F100000000000001` through
+`MUNI-F100000000000004`: cash day tour without email, online day tour with
+screenshot metadata and corkage, reference-only online day tour with registered
+occupants, and an assigned overnight cash booking without email. Each starts
+on the Manila date of its initial seed and is fully paid/confirmed. Reruns
+preserve existing fixture records rather than moving dates or rewriting money.
+Private evidence metadata is synthetic; no proof images are uploaded. Client
+payment-request fixtures use the same evidence table.
+
+These updated fixture definitions were not run against the deployed resort-data
+database during the shared-evidence migration. Only existing evidence was
+backfilled there. Production-mode bootstrap skips demo fixtures.

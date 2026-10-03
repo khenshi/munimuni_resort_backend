@@ -42,7 +42,10 @@
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
     "verify:rental-concurrency": "npm run build && node scripts/verify-rental-concurrency.mjs --development",
-    "db:reset:testing": "tsx prisma/reset-testing.ts"
+    "db:reset:testing": "tsx prisma/reset-testing.ts",
+    "seed:foundation": "tsx prisma/seed.ts foundation",
+    "seed:accounts:bootstrap": "tsx prisma/seed.ts bootstrap",
+    "seed:accounts:demo": "tsx prisma/seed.ts demo"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",

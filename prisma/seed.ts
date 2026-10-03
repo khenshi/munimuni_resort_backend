@@ -1,116 +1,49 @@
 import 'dotenv/config';
 import { PrismaNeon } from '@prisma/adapter-neon';
-import { argon2id, hash } from 'argon2';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { validateBootstrapEnvironment } from '../src/config/bootstrap-environment.schema';
-import { permissions, roles } from './identity-definitions';
-import { seedDemoData } from './demo-fixtures';
+import { seedFoundation } from './foundation-seed';
+import { seedBootstrapAccount, seedDemoAccounts } from './accounts-seed';
 
-const environment = validateBootstrapEnvironment(process.env);
-const adapter = new PrismaNeon({ connectionString: environment.DIRECT_URL });
-const prisma = new PrismaClient({ adapter });
-
-async function seedIdentityData(): Promise<void> {
-  await prisma.$transaction(async (transaction) => {
-    const permissionIds = new Map<string, string>();
-
-    for (const permission of permissions) {
-      const record = await transaction.permission.upsert({
-        where: { key: permission.key },
-        update: { description: permission.description },
-        create: permission,
-      });
-      permissionIds.set(record.key, record.id);
-    }
-
-    const roleIds = new Map<string, string>();
-
-    for (const role of roles) {
-      const record = await transaction.role.upsert({
-        where: { key: role.key },
-        update: {
-          name: role.name,
-          description: role.description,
-          isSystem: true,
-        },
-        create: {
-          key: role.key,
-          name: role.name,
-          description: role.description,
-          isSystem: true,
-        },
-      });
-      roleIds.set(record.key, record.id);
-
-      await transaction.rolePermission.createMany({
-        data: role.permissions.map((permissionKey) => ({
-          roleId: record.id,
-          permissionId: getRequiredMapValue(permissionIds, permissionKey),
-        })),
-        skipDuplicates: true,
-      });
-    }
-
-    const existingSuperadmin = await transaction.user.findFirst({
-      where: { role: { key: 'SUPERADMIN' } },
-      select: { id: true },
-    });
-
-    if (existingSuperadmin) {
-      return;
-    }
-
-    const conflictingUser = await transaction.user.findUnique({
-      where: { email: environment.BOOTSTRAP_ADMIN_EMAIL },
-      select: { id: true },
-    });
-
-    if (conflictingUser) {
-      throw new Error(
-        'The bootstrap email already belongs to a non-superadmin account',
-      );
-    }
-
-    const passwordHash = await hash(environment.BOOTSTRAP_ADMIN_PASSWORD, {
-      type: argon2id,
-    });
-
-    await transaction.user.create({
-      data: {
-        email: environment.BOOTSTRAP_ADMIN_EMAIL,
-        passwordHash,
-        firstName: environment.BOOTSTRAP_ADMIN_FIRST_NAME,
-        lastName: environment.BOOTSTRAP_ADMIN_LAST_NAME,
-        mustChangePassword: true,
-        roleId: getRequiredMapValue(roleIds, 'SUPERADMIN'),
-      },
-    });
+export async function main(): Promise<void> {
+  const mode = process.argv[2] ?? 'all';
+  if (!['all', 'foundation', 'bootstrap', 'demo'].includes(mode))
+    throw new Error('Unknown seed mode');
+  if (
+    mode === 'demo' &&
+    process.env.NODE_ENV !== 'development' &&
+    process.env.NODE_ENV !== 'test'
+  )
+    throw new Error('Demo accounts require development or test mode');
+  const environment =
+    mode === 'all' || mode === 'bootstrap'
+      ? validateBootstrapEnvironment(process.env)
+      : null;
+  const connectionString = environment?.DIRECT_URL ?? process.env.DIRECT_URL;
+  if (!connectionString) throw new Error('DIRECT_URL is required');
+  const prisma = new PrismaClient({
+    adapter: new PrismaNeon({ connectionString }),
   });
-}
-
-function getRequiredMapValue(
-  values: ReadonlyMap<string, string>,
-  key: string,
-): string {
-  const value = values.get(key);
-
-  if (!value) {
-    throw new Error(`Required seed value was not created: ${key}`);
+  try {
+    await prisma.$transaction(
+      async (tx) => {
+        if (mode === 'all' || mode === 'foundation') await seedFoundation(tx);
+        if (mode === 'all' || mode === 'bootstrap')
+          await seedBootstrapAccount(tx, environment!);
+        if (mode === 'demo') await seedDemoAccounts(tx);
+      },
+      { timeout: 120000 },
+    );
+    process.stdout.write(`Seed completed: ${mode}.\n`);
+  } finally {
+    await prisma.$disconnect();
   }
-
-  return value;
 }
 
-seedIdentityData()
-  .then(() => seedDemoData(prisma))
-  .then(async () => {
-    await prisma.$disconnect();
-    process.stdout.write('Identity and demo seed completed successfully.\n');
-  })
-  .catch(async (error: unknown) => {
-    await prisma.$disconnect();
+if (require.main === module)
+  main().catch(() => {
     process.stderr.write(
-      error instanceof Error ? `${error.message}\n` : 'Identity seed failed.\n',
+      'Seed failed. Check configuration and foundation prerequisites. Database details are suppressed.\n',
     );
     process.exitCode = 1;
   });

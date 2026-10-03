@@ -64,6 +64,9 @@ Important module boundaries:
 - New customer bookings submit checkout details and full-payment proof together.
   An accepted proof can hold inventory during review; approval creates the
   fully paid confirmed reservation. Unpaid creation routes return `410`.
+- Staff walk-ins start today in Manila and require full payment. Staff validates
+  cash or online payment on the spot; online references are mandatory and private
+  screenshots are optional. Creation confirms the booking without checking in.
 - Review-held and booked units share the database exclusion protection. Holds
   transfer to the approved reservation atomically; reconciliation conflicts
   retain evidence without promising inventory.
@@ -141,8 +144,8 @@ Important module boundaries:
 
 - Never commit `.env` files, credentials, tokens, database URLs, customer data,
   provider secrets, private keys, or production exports.
-- Never run `prisma/demo-fixtures.ts` against production. It contains a known demo
-  password and development fixtures.
+- Never run `prisma/reset-testing.ts` or demo account seeding against production.
+  Demo accounts use a known development password.
 - Do not expose password hashes, tokens, cookies, authorization headers,
   provider identifiers, idempotency fingerprints, or permanent private-media
   URLs in responses or audit records.
