@@ -111,3 +111,26 @@ Prisma reported all 38 migrations already applied before the reset. This was
 one successful committed reset after rolled-back fixture failures. A second
 successful reset has not been run; concurrent application use and full browser
 workflows have not been verified.
+
+## Normalized proof fixtures
+
+Booking requests and balance-payment submissions create screenshots only in
+`PaymentEvidence`; no request contains duplicated image metadata. Approved
+proofs link their evidence to the corresponding payment. Rejected, superseded,
+and reconciliation proofs retain request ownership. Walk-in cash and online
+reference-only scenarios have no evidence, while one online scenario has a
+screenshot. Clones receive new evidence ownership and provider identifiers.
+
+Apply `20261003020000_normalize_payment_evidence` before using these fixtures.
+The migration and recovery verification script accepts only a container labelled
+`codex.payment-evidence-test=true` with a populated normalized `evidence_test`
+database. It creates/replaces fixed disposable database copies inside that
+container, leaving the seeded source database intact:
+
+```sh
+PAYMENT_EVIDENCE_TEST_CONTAINER='approved-container-name' npm run verify:payment-evidence-normalization
+```
+
+The isolated verification run uses a local WebSocket-to-PostgreSQL proxy for the
+existing Neon adapter. A plain local PostgreSQL URL alone is insufficient for
+that adapter; no adapter or dependency was added to the application.

@@ -82,7 +82,10 @@ occupants, and an assigned overnight cash booking without email. Each starts
 on the Manila date of its initial seed and is fully paid/confirmed. Reruns
 preserve existing fixture records rather than moving dates or rewriting money.
 Private evidence metadata is synthetic; no proof images are uploaded. Client
-payment-request fixtures use the same evidence table.
+payment-request and balance-submission fixtures use the same evidence table.
+Pending, rejected, superseded, and reconciliation records retain their proofs;
+approved records link the same evidence to their payment. Fixture clones create
+distinct evidence instead of copying evidence IDs or ownership links.
 
 These updated fixture definitions were not run against the deployed resort-data
 database during the shared-evidence migration. Only existing evidence was

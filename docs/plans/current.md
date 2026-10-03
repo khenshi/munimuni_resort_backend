@@ -1,12 +1,47 @@
 # Current Plan: MuniMuni Resort Management API
 
-<<<<<<< HEAD
-**Status:** Booking-safe unit deactivation backend completed and locally verified. Housekeeping and deactivation frontend rollout remain pending.
-=======
-**Status:** Walk-in/shared-evidence backend implemented; deployed database migrations applied; walk-in and housekeeping frontend rollout remain pending.
->>>>>>> 01da9b9 (chore(seeds): consolidate reset and split foundation data)
+**Status:** Payment-proof normalization implemented and migrated on the deployed database; normalized backend deployment confirmation pending. Walk-in, housekeeping, and unit-deactivation frontend rollout remain pending.
 
 **Last updated:** 2026-10-03
+
+## Payment-proof normalization
+
+`PaymentEvidence` is now the only proof-metadata model. Booking requests and
+balance-payment submissions create evidence transactionally; approval links the
+same evidence to the payment. Rejected/superseded submissions retain evidence.
+Cash and reference-only walk-ins still have no evidence requirement. API proof
+responses and access permissions are unchanged.
+
+Migration `20261003020000_normalize_payment_evidence` validates existing booking
+proofs, backfills balance-submission proofs, and removes duplicated columns and
+the booking compatibility trigger. It must run during a coordinated write pause
+with the normalized backend release. Recovery SQL restores legacy columns and
+compatibility triggers for an older backend without deleting shared evidence.
+
+The consolidated reset now creates only related evidence metadata, including
+approved links and distinct cloned proofs. Foundation and account seeds remain
+focused on their existing responsibilities. Current-plan conflict markers were
+resolved while retaining unit-deactivation, walk-in, and seed records.
+
+Verification: lint, build, source/seed type checks, Prisma validation, 560 unit
+tests across 60 suites, and 185 HTTP E2E tests across 29 suites passed. The
+explicitly approved isolated PostgreSQL container applied all 41 migrations;
+the full reset populated all 59 application tables and passed status coverage.
+A second reset preserved ten gallery rows without provider operations.
+Ownership constraints, backfill preservation, invalid-data rejection,
+transaction rollback, and legacy recovery passed on isolated database copies.
+The normalization migration was applied to the user-confirmed deployed resort
+database during the confirmed write pause. Private before/after snapshots verify
+preserved application records and financial history, all eight existing evidence
+rows unchanged, and four balance-submission proofs backfilled (12 evidence rows
+in total). All fourteen legacy proof columns and the compatibility trigger were
+removed. All 41 migrations are applied and Prisma reports no drift. No demo seed
+or reset was run on the deployed database.
+
+See [normalization rollout and recovery](../payment-evidence-normalization.md).
+The user controls publishing and Render pause/deployment; the database migration
+is complete and live application verification awaits the normalized Render
+deployment and release identification. Keep writers paused until verification.
 
 ## Walk-in bookings and shared payment evidence
 
@@ -127,7 +162,7 @@ completed milestones remain in the [archive index](./archives/README.md).
 
 Walk-in staff frontend implementation, complete live database workflow and
 concurrency checks, provider verification, and application deployment remain
-pending. Retire compatibility proof columns only after backend rollout.
+pending. Payment-proof normalization requires its coordinated migration/release.
 
 Housekeeping frontend implementation, deployment, automatic assignment,
 workload balancing, future task scheduling, notifications, payroll, and

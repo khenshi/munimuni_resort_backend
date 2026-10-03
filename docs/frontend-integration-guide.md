@@ -95,37 +95,33 @@ submission with the staff frontend. Frontend implementation is separate work.
 
 ## Shared payment evidence
 
-Client booking-payment requests and walk-in payments now store screenshots in
-one `PaymentEvidence` model. Client requests own their evidence before approval;
-approval links the same record to the newly recorded payment. Rejected and
-reconciliation requests retain their evidence without creating a payment.
-Walk-in evidence links directly to its immediately recorded payment.
+Client booking-payment requests, remaining-balance payment submissions, and
+optional walk-in screenshots use one `PaymentEvidence` model. Booking requests
+and submissions own evidence before approval. Approval links the same evidence
+to the recorded payment; rejected, superseded, and reconciliation records retain
+their evidence. Walk-in evidence belongs directly to its recorded payment.
 
 Client submission still requires a screenshot and review. Walk-in online
 submission requires a reference and optionally accepts a screenshot. Existing
-request/review response `proof: {url, expiresAt}` and walk-in evidence access
-responses are unchanged; storage identifiers remain private.
+`proof: {url, expiresAt}` and walk-in evidence responses are unchanged. Storage
+identifiers and image metadata remain private.
 
-The shared-evidence migration backfills existing request proof metadata and
-approved payment links without uploading, deleting, or copying image bytes.
-Legacy request proof columns remain as a compatibility projection during
-backend rollout. New code writes both representations; a deferred database
-trigger fills shared evidence for the previous deployed backend and links it
-when that backend approves a request. Shared evidence is the read source in
-the updated backend. Retiring compatibility columns requires a later migration
-after all deployed application instances use the shared model.
+Migration `20261003020000_normalize_payment_evidence` backfills existing balance
+submission proofs and removes the duplicated proof fields from both request
+tables. Updated backend code reads and writes only the evidence relation. This
+migration and backend release require a coordinated write pause; previous
+backend versions require the retired columns. The recovery procedure is in
+[normalization rollout](./payment-evidence-normalization.md).
 
-Both `20261003000000_walk_in_bookings` and
-`20261003010000_shared_payment_evidence` were applied to the user-confirmed
-deployed database on 2026-10-03. Eight existing request proofs were preserved
-and backfilled, including one approved payment link. Application deployment
-and staff frontend implementation remain separate work.
+The previous walk-in/shared-evidence migrations were applied to the confirmed
+deployed database on 2026-10-03. The normalization migration was also applied during the confirmed write pause;
+normalized backend deployment confirmation remains pending; those prior migrations retained legacy
+proof columns and a compatibility trigger.
 
-Development seed fixtures cover both booking types, cash and online walk-ins,
-optional email, optional screenshot, extras, occupant registration, and
-physical assignments. Fake private-proof metadata intentionally does not
-upload screenshots to Cloudinary; those fixture URLs may not display an image.
-The fixtures are not suitable for a resort database treated as production.
+Development fixtures cover required client/balance screenshots and optional
+walk-in screenshots through the same evidence table. Fake private-proof metadata
+intentionally does not upload images to Cloudinary; fixture URLs may not display
+an image. These fixtures are development-only.
 
 ## Housekeeping and unit readiness
 
