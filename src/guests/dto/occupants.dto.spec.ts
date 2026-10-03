@@ -45,11 +45,9 @@ describe('Occupant DTOs', () => {
     expect(
       LookupPublicOccupantsDto.schema.parse({
         bookingReference: ' muni-a1b2c3d4e5f60708 ',
-        email: 'MARIA@EXAMPLE.COM',
       }),
     ).toEqual({
       bookingReference: 'MUNI-A1B2C3D4E5F60708',
-      email: 'maria@example.com',
     });
   });
 });

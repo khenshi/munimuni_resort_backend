@@ -189,7 +189,6 @@ export class PaymentSubmissionsService {
     const reservation = await this.prisma.reservation.findFirst({
       where: {
         bookingReference: dto.bookingReference,
-        contactEmail: dto.email,
       },
       select: { id: true },
     });
@@ -202,7 +201,7 @@ export class PaymentSubmissionsService {
     return { submissions: submissions.map((item) => this.toResponse(item)) };
   }
 
-  private findReservation(dto: LookupPaymentSubmissionsDto) {
+  private findReservation(dto: SubmitPaymentProofDto) {
     return this.prisma.reservation.findFirst({
       where: {
         bookingReference: dto.bookingReference,

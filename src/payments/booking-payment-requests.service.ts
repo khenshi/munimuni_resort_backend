@@ -245,7 +245,7 @@ export class BookingPaymentRequestsService {
     dto: LookupBookingPaymentRequestDto,
   ): Promise<BookingPaymentRequestResponseDto> {
     const record = await this.prisma.bookingPaymentRequest.findFirst({
-      where: { reference: dto.reference, contactEmail: dto.email },
+      where: { reference: dto.reference },
       select: bookingPaymentRequestSelect,
     });
     if (!record) throw new NotFoundException('Payment request not found');

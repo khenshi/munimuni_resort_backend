@@ -647,7 +647,6 @@ export class ReservationsService {
     let record = await this.prisma.reservation.findFirst({
       where: {
         bookingReference: dto.bookingReference,
-        contactEmail: dto.email,
       },
       select: reservationSelect,
     });
@@ -656,7 +655,6 @@ export class ReservationsService {
     record = await this.prisma.reservation.findFirst({
       where: {
         bookingReference: dto.bookingReference,
-        contactEmail: dto.email,
       },
       select: reservationSelect,
     });

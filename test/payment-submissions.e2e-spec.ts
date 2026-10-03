@@ -72,7 +72,6 @@ describe('Public payment submission routes (e2e)', () => {
       .post('/api/v1/public/reservations/payment-submissions/lookup')
       .send({
         bookingReference: ' muni-a1b2c3d4e5f60708 ',
-        email: 'MARIA@EXAMPLE.COM',
       })
       .expect(200)
       .expect(PAYMENT_SUBMISSION_LIST_EXAMPLE);

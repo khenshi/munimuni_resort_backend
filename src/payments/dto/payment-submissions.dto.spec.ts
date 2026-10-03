@@ -4,6 +4,13 @@ import {
 } from './payment-submissions.dto';
 
 describe('payment submission DTOs', () => {
+  it('accepts a reference-only lookup', () => {
+    expect(
+      LookupPaymentSubmissionsDto.schema.parse({
+        bookingReference: ' muni-a1b2c3d4e5f60708 ',
+      }),
+    ).toEqual({ bookingReference: 'MUNI-A1B2C3D4E5F60708' });
+  });
   it('normalizes public proof credentials and online reference', () => {
     expect(
       SubmitPaymentProofDto.schema.parse({

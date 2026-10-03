@@ -154,7 +154,7 @@ const quoteInput = z
 export class QuotePublicReservationDto extends createZodDto(quoteInput) {}
 
 export class LookupPublicReservationDto extends createZodDto(
-  z.object({ bookingReference: bookingReferenceInput, email: emailInput }),
+  z.object({ bookingReference: bookingReferenceInput }),
 ) {}
 
 export class PublicReservationResponseDto extends createZodDto(

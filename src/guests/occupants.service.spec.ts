@@ -144,13 +144,12 @@ describe('OccupantsService', () => {
     ).resolves.toEqual(expect.objectContaining({ complete: false }));
   });
 
-  it('retrieves occupants only when public reservation proof matches', async () => {
+  it('retrieves occupants using only the booking reference', async () => {
     database.reservation.findFirst.mockResolvedValue(baseReservation);
 
     await expect(
       service.findPublic({
         bookingReference: baseReservation.bookingReference,
-        email: 'maria@example.com',
       }),
     ).resolves.toEqual(
       expect.objectContaining({
@@ -161,7 +160,6 @@ describe('OccupantsService', () => {
       expect.objectContaining({
         where: {
           bookingReference: baseReservation.bookingReference,
-          contactEmail: 'maria@example.com',
         },
       }),
     );
@@ -170,7 +168,6 @@ describe('OccupantsService', () => {
     await expect(
       service.findPublic({
         bookingReference: baseReservation.bookingReference,
-        email: 'wrong@example.com',
       }),
     ).rejects.toBeInstanceOf(NotFoundException);
   });

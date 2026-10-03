@@ -153,7 +153,7 @@ export class PublicBookingPaymentRequestsController {
   @Post('lookup')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Look up a payment request using its reference and contact email',
+    summary: 'Look up a payment request using its reference',
   })
   @ApiValidationError()
   @ApiNotFoundError('Payment request not found')
