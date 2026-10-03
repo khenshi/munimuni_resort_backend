@@ -99,6 +99,7 @@ function mocks() {
     departmentManager: delegate(),
     user: delegate(),
     authSession: delegate(),
+    passwordRecovery: delegate(),
     staffHistory: delegate(),
     shiftTemplate: delegate(),
     dutyRoster: delegate(),
@@ -228,6 +229,9 @@ describe('HRIS workflows', () => {
       data: { status: 'SUSPENDED' },
     });
     expect(db.authSession.updateMany).toHaveBeenCalled();
+    expect(db.passwordRecovery.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: id.otherUser } }),
+    );
   });
   it('protects the last active superadmin without partial writes', async () => {
     db.user.findUniqueOrThrow.mockResolvedValue({

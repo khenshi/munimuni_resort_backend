@@ -1,3 +1,4 @@
+import { AuthSessionService } from '../src/auth/services/auth-session.service';
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -25,6 +26,8 @@ describe('Staff reservation occupant routes (e2e)', () => {
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
     })
+      .overrideProvider(AuthSessionService)
+      .useValue({ validate: jest.fn().mockResolvedValue(undefined) })
       .overrideProvider(OccupantsService)
       .useValue(occupants)
       .compile();

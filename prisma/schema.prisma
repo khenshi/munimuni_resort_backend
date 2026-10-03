@@ -218,6 +218,7 @@ model User {
   mustChangePassword             Boolean                  @default(true) @map("must_change_password")
   roleId                         String                   @map("role_id") @db.Uuid
   role                           Role                     @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  passwordRecovery               PasswordRecovery?
   sessions                       AuthSession[]
   auditLogs                      AuditLog[]               @relation("AuditActor")
   paymentsRecorded               Payment[]                @relation("PaymentRecorder")
@@ -301,6 +302,23 @@ model RolePermission {
   @@id([roleId, permissionId])
   @@index([permissionId])
   @@map("role_permissions")
+}
+
+model PasswordRecovery {
+  userId              String    @id @map("user_id") @db.Uuid
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  challengeId         String    @map("challenge_id") @db.Uuid
+  otpHash             String?   @map("otp_hash") @db.VarChar(64)
+  otpExpiresAt        DateTime? @map("otp_expires_at") @db.Timestamptz(3)
+  deliveredAt         DateTime? @map("delivered_at") @db.Timestamptz(3)
+  resetTokenHash      String?   @unique @map("reset_token_hash") @db.VarChar(64)
+  resetExpiresAt      DateTime? @map("reset_expires_at") @db.Timestamptz(3)
+  lastSentAt          DateTime  @map("last_sent_at") @db.Timestamptz(3)
+  windowStartedAt     DateTime  @map("window_started_at") @db.Timestamptz(3)
+  sendCount           Int       @map("send_count")
+  failedAttempts      Int       @default(0) @map("failed_attempts")
+
+  @@map("password_recoveries")
 }
 
 model AuthSession {

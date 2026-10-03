@@ -8,6 +8,7 @@ import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
 import { PUBLIC_ROUTE_KEY } from '../auth.constants';
 import { AuthenticatedRequest } from '../auth.types';
+import { AuthSessionService } from '../services/auth-session.service';
 import { TokenService } from '../services/token.service';
 
 @Injectable()
@@ -15,6 +16,7 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly tokens: TokenService,
+    private readonly sessions: AuthSessionService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -35,6 +37,7 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     const payload = await this.tokens.verifyAccessToken(token);
+    await this.sessions.validate(payload);
     (request as AuthenticatedRequest).user = payload;
     return true;
   }

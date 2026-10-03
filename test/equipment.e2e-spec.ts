@@ -1,3 +1,4 @@
+import { AuthSessionService } from '../src/auth/services/auth-session.service';
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -45,6 +46,8 @@ describe('Equipment inventory routes (e2e)', () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
+      .overrideProvider(AuthSessionService)
+      .useValue({ validate: jest.fn().mockResolvedValue(undefined) })
       .overrideProvider(EquipmentService)
       .useValue(equipment)
       .compile();

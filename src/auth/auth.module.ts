@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { AuditModule } from '../audit/audit.module';
+import { PasswordRecoveryService } from './services/password-recovery.service';
+import { ResendEmailService } from './services/resend-email.service';
+import { AuthSessionService } from './services/auth-session.service';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
@@ -15,6 +18,9 @@ import { TokenService } from './services/token.service';
   controllers: [AuthController],
   providers: [
     AuthService,
+    PasswordRecoveryService,
+    ResendEmailService,
+    AuthSessionService,
     AuthCookieService,
     PasswordService,
     TokenService,

@@ -39,6 +39,7 @@ describe('UsersService', () => {
       }
     | undefined;
   const database = {
+    passwordRecovery: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     role: { findUnique: jest.fn() },
     staffProfile: { findUnique: jest.fn() },
     user: {
@@ -111,6 +112,9 @@ describe('UsersService', () => {
     );
 
     expect(result.status).toBe(UserStatus.SUSPENDED);
+    expect(database.passwordRecovery.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: target.id } }),
+    );
     expect(advisoryLockQuery).toContain(
       'pg_advisory_xact_lock(20260814)::text',
     );
@@ -177,5 +181,35 @@ describe('UsersService', () => {
         context,
       ),
     ).resolves.toEqual(expect.objectContaining({ status: UserStatus.ACTIVE }));
+  });
+  it('invalidates recovery when an administrator changes the account email', async () => {
+    database.user.findFirst.mockResolvedValue(target);
+    database.user.update.mockResolvedValue({
+      ...target,
+      email: 'replacement@example.com',
+    });
+    await service.update(
+      superadmin,
+      target.id,
+      { email: 'replacement@example.com' },
+      context,
+    );
+    expect(database.passwordRecovery.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: target.id } }),
+    );
+  });
+
+  it('invalidates recovery during an administrator temporary-password reset', async () => {
+    database.user.findFirst.mockResolvedValue(target);
+    passwords.hash.mockResolvedValue('temporary-hash');
+    await service.resetPassword(
+      superadmin,
+      target.id,
+      { temporaryPassword: 'a-temporary-password' },
+      context,
+    );
+    expect(database.passwordRecovery.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: target.id } }),
+    );
   });
 });

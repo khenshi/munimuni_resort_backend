@@ -43,6 +43,10 @@ export const environmentSchema = z
     CLOUDINARY_API_KEY: z.string().trim().min(1),
     CLOUDINARY_API_SECRET: z.string().trim().min(1),
     DATABASE_URL: postgresUrl,
+    PASSWORD_RECOVERY_ENABLED: booleanFromEnvironment.default(false),
+    RESEND_API_KEY: z.string().trim().min(1).optional(),
+    RESEND_FROM_EMAIL: z.email().optional(),
+    PASSWORD_RECOVERY_SECRET: secret.optional(),
     JWT_ACCESS_SECRET: secret,
     JWT_REFRESH_SECRET: secret,
     JWT_ACCESS_TTL_SECONDS: positiveInteger.default(900),
@@ -57,6 +61,32 @@ export const environmentSchema = z
     AUTH_COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('lax'),
   })
   .superRefine((environment, context) => {
+    if (environment.PASSWORD_RECOVERY_ENABLED) {
+      for (const key of [
+        'RESEND_API_KEY',
+        'RESEND_FROM_EMAIL',
+        'PASSWORD_RECOVERY_SECRET',
+      ] as const) {
+        if (!environment[key])
+          context.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'Required when password recovery is enabled',
+          });
+      }
+    }
+    if (
+      environment.PASSWORD_RECOVERY_SECRET &&
+      [environment.JWT_ACCESS_SECRET, environment.JWT_REFRESH_SECRET].includes(
+        environment.PASSWORD_RECOVERY_SECRET,
+      )
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['PASSWORD_RECOVERY_SECRET'],
+        message: 'Must be different from JWT secrets',
+      });
+    }
     if (environment.JWT_ACCESS_SECRET === environment.JWT_REFRESH_SECRET) {
       context.addIssue({
         code: 'custom',

@@ -66,4 +66,55 @@ describe('validateEnvironment', () => {
       validateEnvironment({ ...validEnvironment, [key]: '   ' }),
     ).toThrow(key);
   });
+  it('keeps recovery disabled unless explicitly enabled', () => {
+    expect(
+      validateEnvironment(validEnvironment).PASSWORD_RECOVERY_ENABLED,
+    ).toBe(false);
+  });
+
+  it('requires recovery credentials only when enabled', () => {
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        PASSWORD_RECOVERY_ENABLED: 'true',
+      }),
+    ).toThrow('Required when password recovery is enabled');
+    expect(
+      validateEnvironment({
+        ...validEnvironment,
+        PASSWORD_RECOVERY_ENABLED: 'true',
+        RESEND_API_KEY: 'test-key',
+        RESEND_FROM_EMAIL: 'security@example.com',
+        PASSWORD_RECOVERY_SECRET:
+          'a-distinct-recovery-secret-with-32-characters',
+      }).PASSWORD_RECOVERY_ENABLED,
+    ).toBe(true);
+  });
+
+  it.each([accessSecret, refreshSecret])(
+    'rejects reuse of a JWT secret for OTP hashing',
+    (secret) => {
+      expect(() =>
+        validateEnvironment({
+          ...validEnvironment,
+          PASSWORD_RECOVERY_SECRET: secret,
+        }),
+      ).toThrow('Must be different from JWT secrets');
+    },
+  );
+
+  it('rejects an invalid sender and a short recovery secret', () => {
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        RESEND_FROM_EMAIL: 'not-an-email',
+      }),
+    ).toThrow('RESEND_FROM_EMAIL');
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        PASSWORD_RECOVERY_SECRET: 'short',
+      }),
+    ).toThrow('PASSWORD_RECOVERY_SECRET');
+  });
 });

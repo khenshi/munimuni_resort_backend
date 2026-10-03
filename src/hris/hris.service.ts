@@ -1,3 +1,4 @@
+import { invalidatePasswordRecovery } from '../auth/services/account-security';
 import {
   BadRequestException,
   ConflictException,
@@ -440,6 +441,7 @@ export class HrisService {
           where: { id: u.id },
           data: { status: 'SUSPENDED' },
         });
+        await invalidatePasswordRecovery(tx, u.id);
         await tx.authSession.updateMany({
           where: { userId: u.id, revokedAt: null },
           data: { revokedAt: new Date() },

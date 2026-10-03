@@ -16,6 +16,10 @@ import {
   UpdateOwnProfileDto,
 } from './dto/auth.dto';
 import { SessionContext } from './auth.types';
+import {
+  replaceAccountPassword,
+  lockAccount,
+} from './services/account-security';
 import { PasswordService } from './services/password.service';
 import { TokenService } from './services/token.service';
 
@@ -78,35 +82,51 @@ export class AuthService {
     });
     const now = new Date();
 
-    await this.prisma.$transaction(async (transaction) => {
-      await transaction.authSession.create({
-        data: {
-          id: sessionId,
-          userId: user.id,
-          refreshTokenHash: this.tokens.hashRefreshToken(refreshToken),
-          expiresAt: this.refreshExpiresAt(now),
-          ipAddress: context.ipAddress,
-          userAgent: context.userAgent,
-        },
-      });
-      await transaction.user.update({
-        where: { id: user.id },
-        data: { lastLoginAt: now },
-      });
-      await this.audit.record(
-        {
-          actorUserId: user.id,
-          action: 'AUTH_LOGIN_SUCCEEDED',
-          targetType: 'AUTH_SESSION',
-          targetId: sessionId,
-          context,
-        },
-        transaction,
-      );
-    });
+    const authorizedUser = await this.prisma.$transaction(
+      async (transaction) => {
+        await lockAccount(transaction, user.id);
+        const current = await transaction.user.findUnique({
+          where: { id: user.id },
+          select: userWithAuthorization,
+        });
+        if (
+          !current ||
+          current.status !== UserStatus.ACTIVE ||
+          current.passwordHash !== user.passwordHash ||
+          current.email !== user.email
+        ) {
+          throw new UnauthorizedException('Invalid email or password');
+        }
+        await transaction.authSession.create({
+          data: {
+            id: sessionId,
+            userId: user.id,
+            refreshTokenHash: this.tokens.hashRefreshToken(refreshToken),
+            expiresAt: this.refreshExpiresAt(now),
+            ipAddress: context.ipAddress,
+            userAgent: context.userAgent,
+          },
+        });
+        await transaction.user.update({
+          where: { id: user.id },
+          data: { lastLoginAt: now },
+        });
+        await this.audit.record(
+          {
+            actorUserId: user.id,
+            action: 'AUTH_LOGIN_SUCCEEDED',
+            targetType: 'AUTH_SESSION',
+            targetId: sessionId,
+            context,
+          },
+          transaction,
+        );
+        return current;
+      },
+    );
 
     return {
-      response: await this.createAuthResponse(user, sessionId),
+      response: await this.createAuthResponse(authorizedUser, sessionId),
       refreshToken,
     };
   }
@@ -125,6 +145,7 @@ export class AuthService {
     const replacementHash = this.tokens.hashRefreshToken(replacement);
 
     const user = await this.prisma.$transaction(async (transaction) => {
+      await lockAccount(transaction, payload.sub);
       const account = await transaction.user.findUnique({
         where: { id: payload.sub },
         select: userWithAuthorization,
@@ -183,6 +204,7 @@ export class AuthService {
     try {
       const payload = await this.tokens.verifyRefreshToken(refreshToken);
       await this.prisma.$transaction(async (transaction) => {
+        await lockAccount(transaction, payload.sub);
         const revoked = await transaction.authSession.updateMany({
           where: {
             id: payload.sid,
@@ -212,6 +234,7 @@ export class AuthService {
 
   async logoutAll(userId: string, context: SessionContext): Promise<void> {
     await this.prisma.$transaction(async (transaction) => {
+      await lockAccount(transaction, userId);
       const revoked = await transaction.authSession.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: new Date() },
@@ -258,14 +281,24 @@ export class AuthService {
     const now = new Date();
 
     await this.prisma.$transaction(async (transaction) => {
-      await transaction.user.update({
+      await lockAccount(transaction, userId);
+      const current = await transaction.user.findUnique({
         where: { id: userId },
-        data: { passwordHash, mustChangePassword: false },
+        select: { status: true, passwordHash: true },
       });
-      await transaction.authSession.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: now },
-      });
+      if (
+        !current ||
+        current.status !== UserStatus.ACTIVE ||
+        current.passwordHash !== user.passwordHash
+      )
+        throw new UnauthorizedException('Current password is incorrect');
+      await replaceAccountPassword(
+        transaction,
+        userId,
+        passwordHash,
+        false,
+        now,
+      );
       await this.audit.record(
         {
           actorUserId: userId,

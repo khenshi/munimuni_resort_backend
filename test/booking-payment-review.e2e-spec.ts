@@ -1,3 +1,4 @@
+import { AuthSessionService } from '../src/auth/services/auth-session.service';
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -33,6 +34,8 @@ describe('Booking payment review routes (e2e)', () => {
 
   beforeAll(async () => {
     const fixture = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(AuthSessionService)
+      .useValue({ validate: jest.fn().mockResolvedValue(undefined) })
       .overrideProvider(BookingPaymentRequestReviewService)
       .useValue(reviews)
       .overrideProvider(ReservationsService)

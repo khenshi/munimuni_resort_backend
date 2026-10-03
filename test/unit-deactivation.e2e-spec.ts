@@ -1,4 +1,5 @@
-﻿import { ConflictException, INestApplication } from '@nestjs/common';
+import { AuthSessionService } from '../src/auth/services/auth-session.service';
+import { ConflictException, INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -41,6 +42,8 @@ describe('Unit deactivation HTTP contract', () => {
   const service = { preview: jest.fn(), confirm: jest.fn() };
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(AuthSessionService)
+      .useValue({ validate: jest.fn().mockResolvedValue(undefined) })
       .overrideProvider(UnitDeactivationService)
       .useValue(service)
       .compile();

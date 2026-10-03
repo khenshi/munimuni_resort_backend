@@ -40,7 +40,17 @@ import { HousekeepingInventoryModule } from './housekeeping-inventory/housekeepi
         pinoHttp: {
           level: config.getOrThrow('LOG_LEVEL', { infer: true }),
           redact: {
-            paths: ['req.headers.authorization', 'req.headers.cookie'],
+            paths: [
+              'req.headers.authorization',
+              'req.headers.cookie',
+              'req.body.email',
+              'req.body.otp',
+              'req.body.resetToken',
+              'req.body.password',
+              'req.body.currentPassword',
+              'req.body.newPassword',
+              'req.body.temporaryPassword',
+            ],
             censor: '[Redacted]',
           },
           customSuccessMessage: (req, res, responseTime) =>

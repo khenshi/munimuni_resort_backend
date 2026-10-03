@@ -22,6 +22,8 @@ const user = {
 describe('AuthService', () => {
   let createdSessionInput: unknown;
   const database = {
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    passwordRecovery: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     user: {
       findUnique: jest.fn(),
       update: jest.fn(),
@@ -205,5 +207,75 @@ describe('AuthService', () => {
       database,
     );
     expect(result.firstName).toBe('Updated');
+  });
+  it('rejects a login if the password changes before its account lock is acquired', async () => {
+    database.user.findUnique
+      .mockResolvedValueOnce(user)
+      .mockResolvedValueOnce({ ...user, passwordHash: 'replacement-hash' });
+    passwords.verify.mockResolvedValue(true);
+    tokens.signRefreshToken.mockResolvedValue('refresh-token');
+    await expect(
+      service.login({ email: user.email, password: 'old-password' }, {}),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(database.authSession.create).not.toHaveBeenCalled();
+  });
+
+  it('rechecks status and credentials before changing an authenticated password', async () => {
+    database.user.findUnique
+      .mockResolvedValueOnce(user)
+      .mockResolvedValueOnce({ ...user, status: UserStatus.SUSPENDED });
+    passwords.verify.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    passwords.hash.mockResolvedValue('new-hash');
+    await expect(
+      service.changePassword(
+        user.id,
+        {
+          currentPassword: 'old-password',
+          newPassword: 'a-new-secure-password',
+        },
+        {},
+      ),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(database.user.update).not.toHaveBeenCalled();
+  });
+
+  it('invalidates recovery credentials when changing an authenticated password', async () => {
+    database.user.findUnique.mockResolvedValue(user);
+    passwords.verify.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    passwords.hash.mockResolvedValue('new-hash');
+    await service.changePassword(
+      user.id,
+      { currentPassword: 'old-password', newPassword: 'a-new-secure-password' },
+      {},
+    );
+    expect(database.passwordRecovery.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: user.id },
+        data: expect.objectContaining({
+          otpHash: null,
+          resetTokenHash: null,
+        }) as unknown,
+      }),
+    );
+  });
+  it('locks the account before logout updates its session rows', async () => {
+    tokens.verifyRefreshToken.mockResolvedValue({
+      sub: user.id,
+      sid: 'session-id',
+      type: 'refresh',
+    });
+    database.authSession.updateMany.mockResolvedValue({ count: 1 });
+    await service.logout('refresh-token', {});
+    expect(database.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      database.authSession.updateMany.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('locks the account before logout-all updates session rows', async () => {
+    database.authSession.updateMany.mockResolvedValue({ count: 1 });
+    await service.logoutAll(user.id, {});
+    expect(database.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      database.authSession.updateMany.mock.invocationCallOrder[0],
+    );
   });
 });

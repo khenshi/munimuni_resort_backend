@@ -23,6 +23,7 @@ import {
   ApiForbiddenError,
   ApiProtectedErrors,
   ApiRateLimitError,
+  ApiServiceUnavailableError,
   ApiUnauthorizedError,
   ApiValidationError,
 } from '../common/http/swagger-error.decorators';
@@ -37,12 +38,21 @@ import {
   Public,
 } from './decorators/auth.decorators';
 import {
+  ForgotPasswordDto,
+  ForgotPasswordResponseDto,
+  VerifyPasswordResetOtpDto,
+  PasswordResetTokenResponseDto,
+  ResetPasswordDto,
   AuthResponseDto,
   ChangePasswordDto,
   CurrentUserDto,
   LoginDto,
   UpdateOwnProfileDto,
 } from './dto/auth.dto';
+import {
+  PasswordRecoveryService,
+  RECOVERY_MESSAGE,
+} from './services/password-recovery.service';
 import { AuthService } from './auth.service';
 import type { AccessTokenPayload, SessionContext } from './auth.types';
 import { TrustedOriginGuard } from './guards/trusted-origin.guard';
@@ -54,7 +64,83 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly cookies: AuthCookieService,
+    private readonly recovery: PasswordRecoveryService,
   ) {}
+
+  @Public()
+  @UseGuards(TrustedOriginGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: 'Request a staff password recovery email OTP',
+    description:
+      'Returns the same confirmation for unknown, suspended, limited accounts and failed email delivery. Codes expire in 10 minutes; resend cooldown is 60 seconds.',
+  })
+  @ApiValidationError()
+  @ApiForbiddenError('Request origin is not trusted')
+  @ApiRateLimitError()
+  @ApiServiceUnavailableError('Password recovery is unavailable')
+  @ApiSuccessExample(
+    ForgotPasswordResponseDto,
+    { message: RECOVERY_MESSAGE },
+    HttpStatus.ACCEPTED,
+  )
+  @ZodResponse({ status: HttpStatus.ACCEPTED, type: ForgotPasswordResponseDto })
+  forgotPassword(
+    @Body() dto: ForgotPasswordDto,
+  ): Promise<ForgotPasswordResponseDto> {
+    return this.recovery.request(dto);
+  }
+
+  @Public()
+  @UseGuards(TrustedOriginGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('verify-password-reset-otp')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Exchange an email OTP for a single-use password reset token',
+    description:
+      'OTP verification consumes the code. Reset tokens expire in five minutes. At most five incorrect code attempts per account per hour.',
+  })
+  @ApiValidationError()
+  @ApiForbiddenError('Request origin is not trusted')
+  @ApiRateLimitError()
+  @ApiServiceUnavailableError('Password recovery is unavailable')
+  @ApiSuccessExample(PasswordResetTokenResponseDto, {
+    resetToken: 'a'.repeat(64),
+    expiresAt: '2026-10-03T12:05:00.000Z',
+  })
+  @ZodResponse({ status: HttpStatus.OK, type: PasswordResetTokenResponseDto })
+  verifyPasswordResetOtp(
+    @Body() dto: VerifyPasswordResetOtpDto,
+  ): Promise<PasswordResetTokenResponseDto> {
+    return this.recovery.verify(dto);
+  }
+
+  @Public()
+  @UseGuards(TrustedOriginGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('reset-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Set a new password using an OTP-verified reset token',
+    description:
+      'Consumes the token, clears forced password change, and revokes all sessions. Sign in again afterward.',
+  })
+  @ApiValidationError()
+  @ApiForbiddenError('Request origin is not trusted')
+  @ApiRateLimitError()
+  @ApiServiceUnavailableError('Password recovery is unavailable')
+  @ApiNoContentResponse()
+  async resetPassword(
+    @Body() dto: ResetPasswordDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<void> {
+    await this.recovery.reset(dto, this.sessionContext(request));
+    this.cookies.clear(response);
+  }
 
   @Public()
   @UseGuards(TrustedOriginGuard)

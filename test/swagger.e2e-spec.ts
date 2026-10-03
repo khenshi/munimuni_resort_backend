@@ -297,5 +297,25 @@ describe('Swagger response examples (e2e)', () => {
     });
   });
 
+  it('documents separate recovery routes with matching status codes and schemas', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Test API').build(),
+    );
+    const forgot = document.paths['/api/v1/auth/forgot-password'].post!;
+    const verify =
+      document.paths['/api/v1/auth/verify-password-reset-otp'].post!;
+    const reset = document.paths['/api/v1/auth/reset-password'].post!;
+    expect(forgot.responses['202']).toBeDefined();
+    expect(forgot.responses['200']).toBeUndefined();
+    expect(verify.responses['200']).toBeDefined();
+    expect(reset.responses['204']).toBeDefined();
+    for (const operation of [forgot, verify, reset]) {
+      expect(operation.requestBody).toBeDefined();
+      for (const status of ['400', '403', '429', '503'])
+        expect(operation.responses[status]).toBeDefined();
+    }
+  });
+
   afterAll(async () => app.close());
 });

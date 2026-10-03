@@ -1,6 +1,32 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
+const recoveryEmail = z
+  .email()
+  .max(320)
+  .transform((email) => email.toLowerCase());
+
+export class ForgotPasswordDto extends createZodDto(
+  z.object({ email: recoveryEmail }).strict(),
+) {}
+export class ForgotPasswordResponseDto extends createZodDto(
+  z.object({ message: z.string() }),
+) {}
+export class VerifyPasswordResetOtpDto extends createZodDto(
+  z.object({ email: recoveryEmail, otp: z.string().regex(/^\d{6}$/) }).strict(),
+) {}
+export class PasswordResetTokenResponseDto extends createZodDto(
+  z.object({ resetToken: z.string(), expiresAt: z.iso.datetime() }),
+) {}
+export class ResetPasswordDto extends createZodDto(
+  z
+    .object({
+      resetToken: z.string().regex(/^[a-f0-9]{64}$/),
+      newPassword: z.string().min(12).max(128),
+    })
+    .strict(),
+) {}
+
 const userSchema = z.object({
   id: z.uuid(),
   email: z.email(),

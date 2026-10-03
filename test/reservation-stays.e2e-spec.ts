@@ -1,3 +1,4 @@
+import { AuthSessionService } from '../src/auth/services/auth-session.service';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ConflictException, INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -24,6 +25,8 @@ describe('Reservation stay routes (e2e)', () => {
   };
   beforeAll(async () => {
     const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(AuthSessionService)
+      .useValue({ validate: jest.fn().mockResolvedValue(undefined) })
       .overrideProvider(ReservationStaysService)
       .useValue(stays)
       .compile();

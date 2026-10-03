@@ -9,6 +9,11 @@ import { Prisma } from '../generated/prisma/client';
 import { UserStatus } from '../generated/prisma/enums';
 import type { AccessTokenPayload } from '../auth/auth.types';
 import type { SessionContext } from '../auth/auth.types';
+import {
+  invalidatePasswordRecovery,
+  lockAccount,
+  replaceAccountPassword,
+} from '../auth/services/account-security';
 import { PasswordService } from '../auth/services/password.service';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -208,6 +213,8 @@ export class UsersService {
           select: userSelect,
         });
 
+        if (dto.email !== undefined && dto.email !== target.email)
+          await invalidatePasswordRecovery(transaction, target.id);
         if (roleChanged) {
           await transaction.authSession.updateMany({
             where: { userId: target.id, revokedAt: null },
@@ -278,6 +285,7 @@ export class UsersService {
       });
 
       if (dto.status === UserStatus.SUSPENDED) {
+        await invalidatePasswordRecovery(transaction, target.id);
         await transaction.authSession.updateMany({
           where: { userId: target.id, revokedAt: null },
           data: { revokedAt: new Date() },
@@ -312,6 +320,7 @@ export class UsersService {
     const passwordHash = await this.passwords.hash(dto.temporaryPassword);
 
     await this.prisma.$transaction(async (transaction) => {
+      await lockAccount(transaction, userId);
       const target = await this.findVisibleUser(actor, userId, transaction);
 
       if (actor.sub === target.id) {
@@ -320,14 +329,7 @@ export class UsersService {
         );
       }
 
-      await transaction.user.update({
-        where: { id: target.id },
-        data: { passwordHash, mustChangePassword: true },
-      });
-      await transaction.authSession.updateMany({
-        where: { userId: target.id, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
+      await replaceAccountPassword(transaction, target.id, passwordHash, true);
       await this.audit.record(
         {
           actorUserId: actor.sub,
