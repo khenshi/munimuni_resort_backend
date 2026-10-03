@@ -110,6 +110,8 @@ export class BookingPaymentRequestReviewService {
             'Only a pending request with a valid inventory hold can be approved',
           );
         }
+        if (!request.evidence)
+          throw new ConflictException('Booking payment evidence is missing');
         const snapshot = this.validateSnapshot(request);
         const requiredInitialAmount =
           request.requiredInitialAmount ??
@@ -144,6 +146,10 @@ export class BookingPaymentRequestReviewService {
             recordedByUserId: actor.sub,
           },
           select: { id: true },
+        });
+        await transaction.paymentEvidence.update({
+          where: { bookingPaymentRequestId: id },
+          data: { paymentId: payment.id },
         });
         await transaction.bookingPaymentRequest.update({
           where: { id },

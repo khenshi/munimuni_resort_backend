@@ -38,6 +38,7 @@ import { ReservationConfirmationService } from './reservation-confirmation.servi
 const staffReservationSelect = {
   id: true,
   bookingReference: true,
+  bookingType: true,
   status: true,
   packageId: true,
   packageName: true,
@@ -153,6 +154,7 @@ export class ReservationManagementService {
           ? undefined
           : this.overdueFilter(query.overdue, new Date()),
       packageType: query.type,
+      bookingType: query.bookingType,
       startDate:
         query.from || query.to
           ? {
@@ -623,6 +625,7 @@ export class ReservationManagementService {
     return {
       id: record.id,
       bookingReference: record.bookingReference,
+      bookingType: record.bookingType ?? 'ADVANCE_RESERVATION',
       status: record.status,
       package: {
         id: record.packageId,

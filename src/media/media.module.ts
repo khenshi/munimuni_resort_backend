@@ -15,6 +15,6 @@ import { MEDIA_PROVIDER } from './media.types';
     ImageFileValidator,
     MediaService,
   ],
-  exports: [MediaService],
+  exports: [MediaService, ImageFileValidator],
 })
 export class MediaModule {}

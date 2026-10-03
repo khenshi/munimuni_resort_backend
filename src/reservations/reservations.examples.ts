@@ -68,6 +68,7 @@ export const PUBLIC_RESERVATION_QUOTE_EXAMPLE = {
 };
 
 export const PUBLIC_RESERVATION_EXAMPLE = {
+  bookingType: 'ADVANCE_RESERVATION',
   bookingReference: 'MUNI-A1B2C3D4E5F60708',
   status: 'PENDING',
   package: {
@@ -139,6 +140,43 @@ export const STAFF_RESERVATION_EXAMPLE = {
   internalNotes: 'Guest will arrive around 9 AM.',
   unitAssignments: [],
   updatedAt: '2026-08-25T08:15:00.000Z',
+};
+
+export const WALK_IN_RESERVATION_EXAMPLE = {
+  ...STAFF_RESERVATION_EXAMPLE,
+  bookingType: 'WALK_IN',
+  status: 'CONFIRMED',
+  stay: {
+    ...STAFF_RESERVATION_EXAMPLE.stay,
+    startDate: '2026-10-03',
+    endDate: '2026-10-04',
+  },
+  schedule: toStaySchedule('DAY_TOUR', '2026-10-03', '2026-10-04', {
+    checkInTime: '08:00',
+    checkOutTime: '17:00',
+  }),
+  contact: { ...STAFF_RESERVATION_EXAMPLE.contact, email: null },
+  occupantRegistration: {
+    expectedCount: 4,
+    registeredCount: 0,
+    complete: false,
+  },
+  paymentSummary: {
+    paidAmount: '1200.00',
+    refundedAmount: '0.00',
+    netPaidAmount: '1200.00',
+    balanceDue: '0.00',
+    state: 'PAID',
+  },
+  deposit: {
+    percentage: 100,
+    requiredAmount: '1200.00',
+    paymentDeadline: null,
+    satisfied: true,
+  },
+  internalNotes: null,
+  createdAt: '2026-10-03T00:05:00.000Z',
+  updatedAt: '2026-10-03T00:05:00.000Z',
 };
 
 export const STAFF_RESERVATION_LIST_EXAMPLE = {

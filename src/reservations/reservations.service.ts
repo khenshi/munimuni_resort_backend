@@ -87,6 +87,7 @@ const reservationPackageSelect = {
 const reservationSelect = {
   id: true,
   bookingReference: true,
+  bookingType: true,
   status: true,
   packageId: true,
   packageName: true,
@@ -170,7 +171,8 @@ export class ReservationsService {
   // rules without creating a reservation, guest profile, or verified payment.
   async preparePaymentRequest(
     transaction: Prisma.TransactionClient,
-    dto: CreatePublicReservationDto & {
+    dto: Omit<CreatePublicReservationDto, 'email'> & {
+      email?: string | null;
       paymentOption?: 'FULL' | 'DOWNPAYMENT';
     },
   ): Promise<{ snapshot: BookingPaymentSnapshot; available: boolean }> {
@@ -247,7 +249,7 @@ export class ReservationsService {
       contact: {
         firstName: dto.firstName,
         lastName: dto.lastName,
-        email: dto.email,
+        email: dto.email ?? null,
         phone: dto.phone,
       },
       specialRequests: dto.specialRequests ?? null,
@@ -270,6 +272,95 @@ export class ReservationsService {
       available:
         packageRecord.status === PackageStatus.ACTIVE && availability.available,
     };
+  }
+
+  async createSnapshotReservation(
+    transaction: Prisma.TransactionClient,
+    snapshot: BookingPaymentSnapshot,
+    bookingType: 'ADVANCE_RESERVATION' | 'WALK_IN',
+    context: SessionContext,
+  ) {
+    if (bookingType === 'ADVANCE_RESERVATION' && !snapshot.contact.email)
+      throw new ConflictException(
+        'Advance reservations require a contact email',
+      );
+    if (bookingType === 'WALK_IN' && !snapshot.policy.fullPaymentRequired)
+      throw new ConflictException('Walk-ins require full payment');
+    const profile = await this.guestProfiles.findOrCreateForBooking(
+      transaction,
+      snapshot.contact,
+      context,
+    );
+    return transaction.reservation.create({
+      data: {
+        bookingReference: this.generateBookingReference(),
+        guestProfileId: profile.id,
+        bookingType,
+        status:
+          bookingType === 'WALK_IN'
+            ? ReservationStatus.PENDING
+            : ReservationStatus.CONFIRMED,
+        confirmedAt: bookingType === 'WALK_IN' ? null : new Date(),
+        packageId: snapshot.package.id,
+        packageName: snapshot.package.name,
+        packageType: snapshot.package.type,
+        pricingMode: snapshot.package.pricingMode,
+        startDate: this.toDatabaseDate(snapshot.stay.startDate),
+        endDate: this.toDatabaseDate(snapshot.stay.endDate),
+        guestCount: snapshot.stay.guestCount,
+        contactFirstName: snapshot.contact.firstName,
+        contactLastName: snapshot.contact.lastName,
+        contactEmail: snapshot.contact.email,
+        contactPhone: snapshot.contact.phone,
+        specialRequests: snapshot.specialRequests,
+        packageBasePrice: snapshot.package.basePrice,
+        entrancePricePerGuest: snapshot.package.entrancePricePerGuest,
+        includedGuests: snapshot.package.includedGuests,
+        chargedEntranceGuestCount: snapshot.pricing.chargedEntranceGuestCount,
+        packageSubtotal: snapshot.pricing.packageSubtotal,
+        entranceSubtotal: snapshot.pricing.entranceSubtotal,
+        extrasSubtotal: snapshot.pricing.extrasSubtotal,
+        totalAmount: snapshot.pricing.totalAmount,
+        paymentOption: snapshot.policy.fullPaymentRequired
+          ? 'FULL'
+          : 'DOWNPAYMENT',
+        depositPercentage: snapshot.policy.fullPaymentRequired
+          ? 100
+          : (snapshot.policy.downpaymentPercentage ?? 50),
+        requiredDepositAmount: snapshot.policy.fullPaymentRequired
+          ? snapshot.pricing.totalAmount
+          : new Prisma.Decimal(snapshot.pricing.totalAmount)
+              .mul(snapshot.policy.downpaymentPercentage ?? 50)
+              .div(100)
+              .toDecimalPlaces(2),
+        paymentDeadline: null,
+        ...snapshotStayTimes(snapshot),
+        inclusions: { create: snapshot.package.inclusions },
+        extras: {
+          create: snapshot.extras.map((extra, position) => ({
+            bookingExtraId: extra.id,
+            name: extra.name,
+            pricingMode: extra.pricingMode,
+            unitPrice: extra.unitPrice,
+            quantity: extra.quantity,
+            subtotal: extra.subtotal,
+            effect: extra.effect,
+            earlyCheckInTime: extra.earlyCheckInTime,
+            position,
+          })),
+        },
+        accommodationRequirements: {
+          create: snapshot.package.accommodationRequirements,
+        },
+      },
+      select: {
+        id: true,
+        bookingReference: true,
+        accommodationRequirements: {
+          select: { id: true, accommodationTypeId: true },
+        },
+      },
+    });
   }
 
   async createFromReviewedPayment(
@@ -331,75 +422,12 @@ export class ReservationsService {
         'A held unit is still occupied by an overdue stay',
       );
     }
-    const profile = await this.guestProfiles.findOrCreateForBooking(
+    const record = await this.createSnapshotReservation(
       transaction,
-      snapshot.contact,
+      snapshot,
+      'ADVANCE_RESERVATION',
       context,
     );
-    const record = await transaction.reservation.create({
-      data: {
-        bookingReference: this.generateBookingReference(),
-        guestProfileId: profile.id,
-        status: ReservationStatus.CONFIRMED,
-        confirmedAt: new Date(),
-        packageId: snapshot.package.id,
-        packageName: snapshot.package.name,
-        packageType: snapshot.package.type,
-        pricingMode: snapshot.package.pricingMode,
-        startDate: this.toDatabaseDate(snapshot.stay.startDate),
-        endDate: this.toDatabaseDate(snapshot.stay.endDate),
-        guestCount: snapshot.stay.guestCount,
-        contactFirstName: snapshot.contact.firstName,
-        contactLastName: snapshot.contact.lastName,
-        contactEmail: snapshot.contact.email,
-        contactPhone: snapshot.contact.phone,
-        specialRequests: snapshot.specialRequests,
-        packageBasePrice: snapshot.package.basePrice,
-        entrancePricePerGuest: snapshot.package.entrancePricePerGuest,
-        includedGuests: snapshot.package.includedGuests,
-        chargedEntranceGuestCount: snapshot.pricing.chargedEntranceGuestCount,
-        packageSubtotal: snapshot.pricing.packageSubtotal,
-        entranceSubtotal: snapshot.pricing.entranceSubtotal,
-        extrasSubtotal: snapshot.pricing.extrasSubtotal,
-        totalAmount: snapshot.pricing.totalAmount,
-        paymentOption: snapshot.policy.fullPaymentRequired
-          ? 'FULL'
-          : 'DOWNPAYMENT',
-        depositPercentage: snapshot.policy.fullPaymentRequired
-          ? 100
-          : (snapshot.policy.downpaymentPercentage ?? 50),
-        requiredDepositAmount: snapshot.policy.fullPaymentRequired
-          ? snapshot.pricing.totalAmount
-          : new Prisma.Decimal(snapshot.pricing.totalAmount)
-              .mul(snapshot.policy.downpaymentPercentage ?? 50)
-              .div(100)
-              .toDecimalPlaces(2),
-        paymentDeadline: null,
-        ...snapshotStayTimes(snapshot),
-        inclusions: { create: snapshot.package.inclusions },
-        extras: {
-          create: snapshot.extras.map((extra, position) => ({
-            bookingExtraId: extra.id,
-            name: extra.name,
-            pricingMode: extra.pricingMode,
-            unitPrice: extra.unitPrice,
-            quantity: extra.quantity,
-            subtotal: extra.subtotal,
-            effect: extra.effect,
-            earlyCheckInTime: extra.earlyCheckInTime,
-            position,
-          })),
-        },
-        accommodationRequirements: { create: requirements },
-      },
-      select: {
-        id: true,
-        bookingReference: true,
-        accommodationRequirements: {
-          select: { id: true, accommodationTypeId: true },
-        },
-      },
-    });
     for (const hold of holds) {
       const requirement = record.accommodationRequirements.find(
         (item) =>
@@ -1083,6 +1111,7 @@ export class ReservationsService {
     const paymentSummary = calculatePaymentSummary(record);
     return {
       bookingReference: record.bookingReference,
+      bookingType: record.bookingType ?? 'ADVANCE_RESERVATION',
       status: record.status,
       package: {
         id: record.packageId,

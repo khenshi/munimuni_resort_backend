@@ -90,8 +90,10 @@ describe('BookingPaymentRequestsService', () => {
           data.bookingSnapshot,
         ),
         method: data.method,
-        proofPublicId: data.proofPublicId,
-        proofFormat: data.proofFormat,
+        evidence: {
+          publicId: data.evidence!.create!.publicId,
+          format: data.evidence!.create!.format,
+        },
         idempotencyFingerprint: data.idempotencyFingerprint,
         amount: new Prisma.Decimal(data.amount),
         totalAmount: new Prisma.Decimal(data.totalAmount),

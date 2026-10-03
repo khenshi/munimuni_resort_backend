@@ -49,8 +49,7 @@ function pendingRequest(): ReviewRecord {
     amount: new Prisma.Decimal('1200.00'),
     method: 'E_WALLET',
     externalReference: 'PRIVATE-TRANSFER-REFERENCE',
-    proofPublicId: 'private-proof',
-    proofFormat: 'png',
+    evidence: { publicId: 'private-proof', format: 'png' },
     idempotencyFingerprint: 'a'.repeat(64),
     submittedAt: new Date('2026-09-12T02:00:00.000Z'),
     reviewedAt: null,
@@ -84,6 +83,7 @@ describe('BookingPaymentRequestReviewService', () => {
       count: jest.fn<Promise<number>, [unknown]>(),
       update: jest.fn<Promise<void>, [UpdateArgs]>(),
     },
+    paymentEvidence: { update: jest.fn() },
     payment: {
       create: jest.fn<Promise<{ id: string }>, [Prisma.PaymentCreateArgs]>(),
     },
@@ -177,6 +177,14 @@ describe('BookingPaymentRequestReviewService', () => {
     );
   });
 
+  it('rejects approval when the required client evidence is missing', async () => {
+    record.evidence = null;
+    await expect(service.approve(actor, id, {})).rejects.toThrow(
+      'evidence is missing',
+    );
+    expect(database.payment.create).not.toHaveBeenCalled();
+  });
+
   it('verifies the saved full amount and links one confirmed booking/payment in the same transaction', async () => {
     const result = await service.approve(actor, id, {});
     expect(result).toMatchObject({
@@ -203,6 +211,10 @@ describe('BookingPaymentRequestReviewService', () => {
         }) as unknown,
       }),
     );
+    expect(database.paymentEvidence.update).toHaveBeenCalledWith({
+      where: { bookingPaymentRequestId: id },
+      data: { paymentId: BOOKING_PAYMENT_APPROVED_EXAMPLE.paymentId },
+    });
     expect(database.$queryRaw).toHaveBeenCalled();
     const audits = JSON.stringify(audit.record.mock.calls as unknown[][]);
     expect(audits).toContain('booking_payment_request.approved');

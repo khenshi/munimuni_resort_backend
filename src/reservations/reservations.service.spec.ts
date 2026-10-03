@@ -120,6 +120,34 @@ describe('ReservationsService availability', () => {
     accommodationUnit: { accommodationTypeId: typeId, status: 'ACTIVE' },
   };
 
+  it('saves a no-email walk-in with full-payment policy and no automatic check-in', async () => {
+    database.reservation.create.mockResolvedValue({ id: 'reservation-id' });
+    await service.createSnapshotReservation(
+      database as unknown as Prisma.TransactionClient,
+      { ...paidSnapshot, contact: { ...paidSnapshot.contact, email: null } },
+      'WALK_IN',
+      {},
+    );
+    const input = database.reservation.create.mock.calls[0] as [
+      {
+        data: {
+          bookingType: string;
+          contactEmail: string | null;
+          status: string;
+          depositPercentage: number;
+          checkedInAt?: unknown;
+        };
+      },
+    ];
+    expect(input[0].data).toMatchObject({
+      bookingType: 'WALK_IN',
+      contactEmail: null,
+      status: 'PENDING',
+      depositPercentage: 100,
+    });
+    expect(input[0].data.checkedInAt).toBeUndefined();
+  });
+
   it('creates a fully paid day-tour booking with no fabricated payment deadline', async () => {
     database.reservation.create.mockResolvedValue({
       id: 'reservation-id',

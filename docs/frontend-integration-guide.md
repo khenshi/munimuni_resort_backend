@@ -1,6 +1,6 @@
-# Frontend Integration Guide — Housekeeping and HRIS
+# Frontend Integration Guide — Walk-ins, Housekeeping and HRIS
 
-This guide covers the staff frontend contracts for housekeeping operations and
+This guide covers staff walk-in bookings, housekeeping operations, and
 human resources information system (HRIS) workflows. Swagger at
 `<backend-base-url>/api/v1/docs` defines the generated request and response
 schemas; this guide describes the workflow rules the frontend must preserve.
@@ -16,6 +16,116 @@ The backend now exposes read-only deactivation preview and atomic approved
 reassignment/deactivation routes. See [the API contract and modal integration
 steps](./unit-deactivation.md). The Admin Dashboard must implement this workflow;
 direct status PATCH cannot deactivate a unit with live assignments or occupancy.
+## Walk-in bookings
+
+Create fully paid walk-ins with `POST /api/v1/reservations/walk-ins`.
+Require both `reservations:create` and `payments:create` for the staff control.
+This route returns a staff reservation with `bookingType: WALK_IN` and
+`status: CONFIRMED`; it does not check guests in or register occupants.
+
+Use multipart form data with the following fields:
+
+| Field | Requirement |
+| --- | --- |
+| `packageId` | Active package UUID; day tours and overnight are supported |
+| `startDate` | Today's `YYYY-MM-DD` in Asia/Manila |
+| `endDate` | Required for overnight and later than startDate; omit for day tours |
+| `guestCount` | Integer from 1 through 1000, subject to package capacity |
+| `firstName`, `lastName`, `phone` | Main guest's name and normalized phone |
+| `email` | Optional; omission or an empty value means no email |
+| `specialRequests` | Optional, at most 2000 characters |
+| `selectedExtras` | Optional JSON array of `{extraId, quantity?}`; defaults to `[]` |
+| `quotedTotalAmount` | Total from the existing reservation quote, as a decimal string |
+| `amount` | Exact full booking total, as a decimal string such as `1200.00` |
+| `method` | `CASH`, `BANK_TRANSFER`, `E_WALLET`, `CARD`, or `OTHER` |
+| `externalReference` | Required for every non-cash method; optional for cash |
+| `idempotencyKey` | UUID retained for retries of the same submission |
+| `file` | One optional non-cash screenshot: JPEG, PNG, or WebP, at most 5 MB |
+
+Use the existing public quote route to show package and extras pricing before
+collecting payment. Walk-ins always require full payment regardless of online
+downpayment settings. Do not send `paymentOption`. Staff verifies online money
+received on the spot; neither a screenshot nor a second approval is required.
+Cash screenshots are rejected. Screenshots must be included in the original
+submission; there is no subsequent evidence replacement or upload action.
+
+The server rechecks current prices and capacity, including payment-request
+holds, under inventory locks. Reservation, assigned units, payment, and optional
+evidence metadata are persisted together. Handle `409` conflicts by refreshing
+the quote/availability and resolving payment with the guest before resubmitting.
+Failed creation does not automatically refund externally received money.
+A failed upload returns `502`; invalid image content returns `400`.
+
+Keep the same key and identical fields/file when retrying an uncertain request.
+A committed retry returns the existing booking, including after midnight.
+Changing a submitted field or screenshot requires a new key; do not use a new
+key solely because the response was lost. This avoids duplicate bookings and
+ledger payments. Validation happens again for a screenshot sent on a retry.
+
+Read optional evidence with
+`GET /api/v1/reservations/walk-ins/:id/payment-evidence`, requiring both
+`reservations:read` and `payments:read`. The response is
+`{evidence: {url, expiresAt}}` or `{evidence: null}`. URLs expire after five
+minutes; fetch another URL when necessary. Permanent storage identifiers are
+not returned. The evidence remains attached to the historical payment if that
+payment is later voided or refunded.
+
+Reservation detail/list responses include `bookingType` with
+`ADVANCE_RESERVATION` or `WALK_IN`; staff lists accept the same `bookingType`
+filter independently of lifecycle `status`. Existing bookings are classified
+as advance reservations. Public submission cannot create walk-ins.
+
+Reservation contact and guest-profile response email fields can now be `null`.
+Guest-profile history also includes each reservation's booking type. Walk-ins
+without email create distinct profiles rather than merging customers solely by
+phone number. Online booking and public reference/email lookup inputs continue
+to require email; a walk-in without email cannot use those public lookup or
+occupant-registration routes. Staff must manage its guest list.
+
+After creating the walk-in, use the existing staff occupant registration,
+assignment/readiness, and check-in routes. Complete occupants, zero balance,
+clean and free units, and the saved arrival window still apply. Creation does
+not occupy units or bypass early-arrival restrictions. Additional charges and
+rentals continue through their existing workflows.
+
+The walk-in migration was applied to the confirmed deployed database on
+2026-10-03. Other environments must apply it before releasing the backend.
+Coordinate nullable email, booking-type display/filtering, and multipart
+submission with the staff frontend. Frontend implementation is separate work.
+
+## Shared payment evidence
+
+Client booking-payment requests and walk-in payments now store screenshots in
+one `PaymentEvidence` model. Client requests own their evidence before approval;
+approval links the same record to the newly recorded payment. Rejected and
+reconciliation requests retain their evidence without creating a payment.
+Walk-in evidence links directly to its immediately recorded payment.
+
+Client submission still requires a screenshot and review. Walk-in online
+submission requires a reference and optionally accepts a screenshot. Existing
+request/review response `proof: {url, expiresAt}` and walk-in evidence access
+responses are unchanged; storage identifiers remain private.
+
+The shared-evidence migration backfills existing request proof metadata and
+approved payment links without uploading, deleting, or copying image bytes.
+Legacy request proof columns remain as a compatibility projection during
+backend rollout. New code writes both representations; a deferred database
+trigger fills shared evidence for the previous deployed backend and links it
+when that backend approves a request. Shared evidence is the read source in
+the updated backend. Retiring compatibility columns requires a later migration
+after all deployed application instances use the shared model.
+
+Both `20261003000000_walk_in_bookings` and
+`20261003010000_shared_payment_evidence` were applied to the user-confirmed
+deployed database on 2026-10-03. Eight existing request proofs were preserved
+and backfilled, including one approved payment link. Application deployment
+and staff frontend implementation remain separate work.
+
+Development seed fixtures cover both booking types, cash and online walk-ins,
+optional email, optional screenshot, extras, occupant registration, and
+physical assignments. Fake private-proof metadata intentionally does not
+upload screenshots to Cloudinary; those fixture URLs may not display an image.
+The fixtures are not suitable for a resort database treated as production.
 
 ## Housekeeping and unit readiness
 

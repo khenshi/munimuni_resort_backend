@@ -48,7 +48,7 @@ const snapshotFields = z.object({
   contact: z.object({
     firstName: z.string(),
     lastName: z.string(),
-    email: z.email(),
+    email: z.email().nullable(),
     phone: z.string(),
   }),
   specialRequests: z.string().nullable(),

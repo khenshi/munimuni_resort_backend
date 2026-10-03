@@ -38,6 +38,7 @@ const guestDetailSelect = {
     select: {
       id: true,
       bookingReference: true,
+      bookingType: true,
       packageName: true,
       startDate: true,
       endDate: true,
@@ -106,6 +107,7 @@ export class GuestsService {
       ...this.toSummary(record),
       reservations: record.reservations.map((reservation) => ({
         ...reservation,
+        bookingType: reservation.bookingType ?? 'ADVANCE_RESERVATION',
         startDate: this.toDateString(reservation.startDate),
         endDate: this.toDateString(reservation.endDate),
         totalAmount: reservation.totalAmount.toFixed(2),

@@ -31,7 +31,7 @@ const guestProfileSummarySchema = z.object({
   id,
   firstName: z.string(),
   lastName: z.string(),
-  email: z.email(),
+  email: z.email().nullable(),
   phone: z.string(),
   address: z.string().nullable(),
   reservationCount: z.number().int().nonnegative(),
@@ -55,7 +55,7 @@ export class UpdateGuestProfileDto extends createZodDto(
     .object({
       firstName: z.string().trim().min(1).max(100).optional(),
       lastName: z.string().trim().min(1).max(100).optional(),
-      email: emailInput.optional(),
+      email: emailInput.nullable().optional(),
       phone: guestPhoneInputSchema.optional(),
       address: nullableAddress,
     })
@@ -84,6 +84,7 @@ export class GuestProfileDetailResponseDto extends createZodDto(
         endDate: z.iso.date(),
         guestCount: z.number().int().positive(),
         status: reservationStatus,
+        bookingType: z.enum(['ADVANCE_RESERVATION', 'WALK_IN']),
         totalAmount: z.string().regex(/^\d{1,10}\.\d{2}$/),
         createdAt: z.iso.datetime(),
       }),

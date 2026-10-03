@@ -66,6 +66,7 @@ const depositSummary = z.object({
 
 const publicReservationResponse = z.object({
   bookingReference: bookingReferenceValue,
+  bookingType: z.enum(['ADVANCE_RESERVATION', 'WALK_IN']),
   status: reservationStatus,
   package: z.object({
     id,
@@ -99,7 +100,7 @@ const publicReservationResponse = z.object({
   contact: z.object({
     firstName: z.string(),
     lastName: z.string(),
-    email: emailValue,
+    email: emailValue.nullable(),
     phone: z.string(),
   }),
   specialRequests: z.string().nullable(),
@@ -280,6 +281,7 @@ export class ListReservationsQueryDto extends createZodDto(
     .object({
       search: z.string().trim().min(1).max(150).optional(),
       status: reservationStatus.optional(),
+      bookingType: z.enum(['ADVANCE_RESERVATION', 'WALK_IN']).optional(),
       overdue: z
         .enum(['true', 'false'])
         .transform((value) => value === 'true')

@@ -46,8 +46,7 @@ export const bookingPaymentRequestSelect = {
   submittedAt: true,
   reviewedAt: true,
   rejectionReason: true,
-  proofPublicId: true,
-  proofFormat: true,
+  evidence: { select: { publicId: true, format: true } },
   idempotencyFingerprint: true,
   reservation: { select: { bookingReference: true } },
 } satisfies Prisma.BookingPaymentRequestSelect;
@@ -168,6 +167,17 @@ export class BookingPaymentRequestsService {
               proofWidth: uploaded.width,
               proofHeight: uploaded.height,
               proofSizeBytes: uploaded.sizeBytes,
+              evidence: {
+                create: {
+                  providerAssetId: uploaded.providerAssetId,
+                  publicId: uploaded.publicId,
+                  format: uploaded.format,
+                  mimeType: uploaded.mimeType,
+                  width: uploaded.width,
+                  height: uploaded.height,
+                  sizeBytes: uploaded.sizeBytes,
+                },
+              },
               idempotencyKey: dto.idempotencyKey,
               idempotencyFingerprint: fingerprint,
               unitHolds:
@@ -366,6 +376,8 @@ export class BookingPaymentRequestsService {
         snapshotStayTimes(snapshot),
       ),
     };
+    if (!record.evidence)
+      throw new ConflictException('Booking payment evidence is missing');
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
     return {
       reference: record.reference,
@@ -386,8 +398,8 @@ export class BookingPaymentRequestsService {
       bookingReference: record.reservation?.bookingReference ?? null,
       proof: {
         url: this.proofUrl(
-          record.proofPublicId,
-          record.proofFormat,
+          record.evidence.publicId,
+          record.evidence.format,
           Math.floor(expiresAt.getTime() / 1000),
         ),
         expiresAt: expiresAt.toISOString(),

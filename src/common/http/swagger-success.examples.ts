@@ -71,6 +71,7 @@ export const GUEST_PROFILE_DETAIL_EXAMPLE = {
   reservations: [
     {
       id: 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80',
+      bookingType: 'ADVANCE_RESERVATION',
       bookingReference: 'MUNI-ABCD1234EF567890',
       packageName: 'Family Overnight Package',
       startDate: '2026-09-05',

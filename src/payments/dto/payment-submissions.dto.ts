@@ -49,7 +49,7 @@ const reviewSubmission = submission.extend({
     id: z.uuid(),
     bookingReference: z.string(),
     contactName: z.string(),
-    contactEmail: z.email(),
+    contactEmail: z.email().nullable(),
     totalAmount: money,
     requiredDepositAmount: money,
     paymentDeadline: z.iso.datetime().nullable(),

@@ -4,6 +4,7 @@ import { GuestProfilesService } from './guest-profiles.service';
 describe('GuestProfilesService', () => {
   const database = {
     guestProfile: {
+      create: jest.fn(),
       createMany: jest.fn(),
       findUnique: jest.fn(),
     },
@@ -52,5 +53,18 @@ describe('GuestProfilesService', () => {
       service.findOrCreateForBooking(database, input, {}),
     ).resolves.toEqual({ id: 'profile-id' });
     expect(audit.record).not.toHaveBeenCalled();
+  });
+  it('creates distinct no-email profiles without matching solely by phone', async () => {
+    database.guestProfile.create
+      .mockResolvedValueOnce({ id: 'first' })
+      .mockResolvedValueOnce({ id: 'second' });
+    await expect(
+      service.findOrCreateForBooking(database, { ...input, email: null }, {}),
+    ).resolves.toEqual({ id: 'first' });
+    await expect(
+      service.findOrCreateForBooking(database, { ...input, email: null }, {}),
+    ).resolves.toEqual({ id: 'second' });
+    expect(database.guestProfile.findUnique).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,3 +1,6 @@
+import { MediaModule } from '../media/media.module';
+import { WalkInsController } from './walk-ins.controller';
+import { WalkInsService } from './walk-ins.service';
 import { ReservationStaysController } from './reservation-stays.controller';
 import { ReservationStaysService } from './reservation-stays.service';
 import { Module } from '@nestjs/common';
@@ -16,14 +19,22 @@ import { SettingsModule } from '../settings/settings.module';
 import { HousekeepingModule } from '../housekeeping/housekeeping.module';
 
 @Module({
-  imports: [AuditModule, GuestsModule, SettingsModule, HousekeepingModule],
+  imports: [
+    AuditModule,
+    GuestsModule,
+    SettingsModule,
+    HousekeepingModule,
+    MediaModule,
+  ],
   controllers: [
+    WalkInsController,
     PublicReservationAvailabilityController,
     PublicReservationsController,
     ReservationManagementController,
     ReservationStaysController,
   ],
   providers: [
+    WalkInsService,
     ReservationsService,
     ReservationManagementService,
     ReservationStaysService,

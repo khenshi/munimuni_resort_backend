@@ -11,7 +11,7 @@ type GuestProfileDatabase = Pick<
 interface BookingContactProfileInput {
   firstName: string;
   lastName: string;
-  email: string;
+  email: string | null;
   phone: string;
 }
 
@@ -24,6 +24,22 @@ export class GuestProfilesService {
     input: BookingContactProfileInput,
     context: SessionContext,
   ): Promise<{ id: string }> {
+    if (input.email === null) {
+      const profile = await database.guestProfile.create({
+        data: input,
+        select: { id: true },
+      });
+      await this.audit.record(
+        {
+          action: 'guest.profile_created',
+          targetType: 'GUEST_PROFILE',
+          targetId: profile.id,
+          context,
+        },
+        database,
+      );
+      return profile;
+    }
     const created = await database.guestProfile.createMany({
       data: {
         firstName: input.firstName,
