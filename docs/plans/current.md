@@ -1,47 +1,41 @@
 # Current Plan: MuniMuni Resort Management API
 
-**Status:** Payment-proof normalization implemented and migrated on the deployed database; normalized backend deployment confirmation pending. Walk-in, housekeeping, and unit-deactivation frontend rollout remain pending.
+**Status:** Email OTP password recovery is implemented locally; booking-safe unit deactivation and walk-in/shared-evidence backends are implemented. Recovery rollout and the remaining frontend work are pending.
 
 **Last updated:** 2026-10-03
 
-## Payment-proof normalization
+## Email OTP password recovery
 
-`PaymentEvidence` is now the only proof-metadata model. Booking requests and
-balance-payment submissions create evidence transactionally; approval links the
-same evidence to the payment. Rejected/superseded submissions retain evidence.
-Cash and reference-only walk-ins still have no evidence requirement. API proof
-responses and access permissions are unchanged.
+Implementation is complete locally; rollout verification is pending.
+Three separate recovery routes request a Resend OTP, exchange the OTP for a
+single-use reset token, and set the new password. Active accounts of all roles
+are eligible; suspended accounts remain blocked. Codes expire in 10 minutes,
+reset tokens in five minutes; account send/failure limits persist across
+resends. Successful resets clear forced password change and revoke sessions.
 
-Migration `20261003020000_normalize_payment_evidence` validates existing booking
-proofs, backfills balance-submission proofs, and removes duplicated columns and
-the booking compatibility trigger. It must run during a coordinated write pause
-with the normalized backend release. Recovery SQL restores legacy columns and
-compatibility triggers for an older backend without deleting shared evidence.
+Protected routes now check live account/session status, so revoked sessions
+cannot use previously issued access JWTs. Login and refresh use account locks;
+password/email changes and suspension/offboarding invalidate recovery state.
+The frontend workflow and environment configuration are in the
+[frontend integration guide](../frontend-integration-guide.md).
 
-The consolidated reset now creates only related evidence metadata, including
-approved links and distinct cloned proofs. Foundation and account seeds remain
-focused on their existing responsibilities. Current-plan conflict markers were
-resolved while retaining unit-deactivation, walk-in, and seed records.
+Recovery defaults to disabled. Migration
+`20261003030000_password_recovery` is prepared but has not been applied. Apply
+it before deploying this backend version, including deployments with recovery
+disabled, because existing credential/status changes invalidate recovery rows.
+Resend configuration, verified sender setup, staff frontend integration,
+application deployment, live email delivery, and real PostgreSQL concurrency
+checks remain pending. No configured database was migrated and no live email
+was sent during local implementation.
 
-Verification: lint, build, source/seed type checks, Prisma validation, 560 unit
-tests across 60 suites, and 185 HTTP E2E tests across 29 suites passed. The
-explicitly approved isolated PostgreSQL container applied all 41 migrations;
-the full reset populated all 59 application tables and passed status coverage.
-A second reset preserved ten gallery rows without provider operations.
-Ownership constraints, backfill preservation, invalid-data rejection,
-transaction rollback, and legacy recovery passed on isolated database copies.
-The normalization migration was applied to the user-confirmed deployed resort
-database during the confirmed write pause. Private before/after snapshots verify
-preserved application records and financial history, all eight existing evidence
-rows unchanged, and four balance-submission proofs backfilled (12 evidence rows
-in total). All fourteen legacy proof columns and the compatibility trigger were
-removed. All 41 migrations are applied and Prisma reports no drift. No demo seed
-or reset was run on the deployed database.
-
-See [normalization rollout and recovery](../payment-evidence-normalization.md).
-The user controls publishing and Render pause/deployment; the database migration
-is complete and live application verification awaits the normalized Render
-deployment and release identification. Keep writers paused until verification.
+Local verification: lint, Prisma schema validation, production build, 603 unit
+tests across 63 suites, and 196 HTTP E2E tests across 30 suites passed. Recovery
+and session-validation behavior are covered with mocked persistence/provider
+responses; HTTP contract suites mock live-session validation except the new
+recovery/session rejection tests. Generated OpenAPI request/response schemas,
+success codes, examples, and error contracts were inspected. PostgreSQL
+lock/concurrency and migration execution remain
+unverified because no disposable database target was approved for this work.
 
 ## Walk-in bookings and shared payment evidence
 
@@ -81,7 +75,7 @@ Lint, build, source/seed type checks, 529 unit tests across 59 suites, and
 168 HTTP E2E tests across 28 suites passed. No database seed/reset was run;
 complete reset validation awaits an explicitly approved disposable database.
 See [Milestone 25](./archives/25-seed-consolidation.md) and the
-[seed/reset instructions](../testing-database-reset.md).
+[seed/reset instructions](../guides/testing-database-reset.md).
 
 ## Booking-safe physical unit deactivation
 
@@ -114,7 +108,7 @@ All 58 application tables contain fixtures, enum/HRIS status checks passed, and
 16 existing gallery rows were preserved without calling Cloudinary. The
 housekeeping login was verified with active staff profile `TEST-2` and four
 assigned tasks. See the [implementation record](./archives/testing-database-reset.md)
-and [repeatable run instructions](../testing-database-reset.md).
+and [repeatable run instructions](../guides/testing-database-reset.md).
 
 ## Current state
 
@@ -162,13 +156,8 @@ completed milestones remain in the [archive index](./archives/README.md).
 
 Walk-in staff frontend implementation, complete live database workflow and
 concurrency checks, provider verification, and application deployment remain
-pending. Payment-proof normalization requires its coordinated migration/release.
+pending. Retire compatibility proof columns only after backend rollout.
 
 Housekeeping frontend implementation, deployment, automatic assignment,
 workload balancing, future task scheduling, notifications, payroll, and
 attendance automation remain outside the completed backend milestone.
-
-
-## Reference-only lookup (2026-10-03)
-
-Public reservation, occupant, and payment-submission lookup endpoints require only `bookingReference`; booking-payment-request lookup requires only `reference`. Email is no longer required for reads. This supersedes the email requirements in older lookup examples. Reference format validation, throttling, generic not-found responses, and short-lived proof links remain enforced. Keep references private: they grant access to the existing public details and proof history. Occupant replacement and payment-proof upload retain their email fields; the SPA supplies the contact email from the reservation lookup response. Checkout still collects contact email. No migration is required. Deploy frontend and backend together; live deployment has not been verified.

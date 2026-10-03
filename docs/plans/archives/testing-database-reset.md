@@ -46,4 +46,4 @@ database round trips.
 
 A second successful reset and full browser workflows remain unverified.
 Scenario coverage does not imply exhaustive validation of every edge case.
-Use the [run guide](../../testing-database-reset.md) for future resets.
+Use the [run guide](../../guides/testing-database-reset.md) for future resets.

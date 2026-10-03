@@ -1,7 +1,7 @@
-# Frontend Integration Guide — Walk-ins, Housekeeping and HRIS
+# Frontend Integration Guide — Authentication, Walk-ins and Payments
 
-This guide covers staff walk-in bookings, housekeeping operations, and
-human resources information system (HRIS) workflows. Swagger at
+This guide covers staff password recovery, walk-in bookings, shared payment
+evidence, and public reference-only lookup. Swagger at
 `<backend-base-url>/api/v1/docs` defines the generated request and response
 schemas; this guide describes the workflow rules the frontend must preserve.
 
@@ -10,12 +10,76 @@ use `YYYY-MM-DD`, and clock values use `HH:mm` in `Asia/Manila`. Send only
 fields documented by Swagger, and handle validation, authentication,
 permission, conflict, and throttling responses explicitly.
 
-## Booking-safe physical unit deactivation
+## Staff password recovery with email OTP
 
-The backend now exposes read-only deactivation preview and atomic approved
-reassignment/deactivation routes. See [the API contract and modal integration
-steps](./unit-deactivation.md). The Admin Dashboard must implement this workflow;
-direct status PATCH cannot deactivate a unit with live assignments or occupancy.
+Email recovery supports all active staff login accounts, including superadmins
+and accounts with temporary passwords. Customers do not have login accounts;
+suspended accounts cannot regain access through recovery.
+
+All three routes require an `Origin` header matching the configured staff
+frontend origin and JSON bodies. They are public and do not require a JWT.
+
+| Route under `/api/v1/auth` | Body | Success |
+| --- | --- | --- |
+| `POST /forgot-password` | `{email}` | `202` with `{message}` |
+| `POST /verify-password-reset-otp` | `{email, otp}` | `200` with `{resetToken, expiresAt}` |
+| `POST /reset-password` | `{resetToken, newPassword}` | `204`; refresh cookie cleared |
+
+1. Collect the staff account email, then call `/forgot-password`. Always show
+   the returned generic confirmation: it does not confirm that an account
+   exists or that an email was delivered. The response takes at least three
+   seconds; keep submission disabled while it is pending.
+2. Show a six-digit code field and a 60-second resend countdown. Send `otp` as
+   a string so leading zeros survive. Codes expire after 10 minutes. Accepted
+   resend requests replace earlier codes and reset tokens. Account limits are
+   five sends and five incorrect OTP attempts per hour; resending does not
+   clear the incorrect-attempt count. Limited sends return the same generic
+   confirmation, so a `202` response is not proof of a new code.
+3. On successful verification, keep the reset token in memory only. Do not
+   put it in local storage, URLs, analytics, or logs. Verification consumes
+   the OTP; the reset token expires after five minutes. Refreshing or closing
+   the page requires starting recovery again.
+4. Collect and confirm the new password locally, then send only `resetToken`
+   and `newPassword`. The password must contain 12–128 characters and differ
+   from the current password. After `204`, clear the frontend authentication
+   state and return to login; recovery does not issue login tokens.
+
+Handle `400` for invalid input or invalid/expired/consumed credentials and for
+reuse of the current password. The current-password rejection preserves the
+reset token so the user can choose another password before it expires. Handle
+`403` for an untrusted origin, `429` for IP throttling, and `503` when recovery
+is disabled. Request/reset routes allow five requests per minute per IP;
+verification allows ten. Show a retry path rather than revealing account
+existence or status.
+
+A successful reset clears the temporary-password requirement and revokes all
+sessions. Every protected request now validates its live session; old access
+JWTs are rejected after revocation even if their JWT expiry has not passed.
+Requests already underway may finish. This also makes logout, administrator
+resets, role-change session revocation, suspension, and HRIS offboarding take
+effect on subsequent authenticated requests. Email/password changes,
+suspension, and offboarding invalidate pending recovery credentials.
+
+Authenticated `/auth/change-password` and administrator temporary-password
+reset routes retain their separate authorization and workflows.
+
+### Backend rollout
+
+Apply `20261003030000_password_recovery` with `prisma migrate deploy` only to an
+approved target before deploying the updated backend, even while recovery is
+disabled: existing password changes and offboarding now invalidate records in
+this table. Then set `PASSWORD_RECOVERY_ENABLED=true`,
+`RESEND_API_KEY`, `RESEND_FROM_EMAIL` (a verified sender email address), and
+`PASSWORD_RECOVERY_SECRET` (at least 32 characters, distinct from JWT secrets).
+Keep all credentials server-side. Recovery defaults to disabled and does not
+prevent startup when these optional credentials are absent.
+
+Resend delivery uses its HTTP API with challenge-specific idempotency keys and
+a two-second timeout. A code becomes usable only after Resend accepts the
+email; provider acceptance does not guarantee inbox delivery. Failed or timed
+out delivery invalidates that code and preserves the generic `202` response.
+No real email or database migration was performed during local implementation.
+
 ## Walk-in bookings
 
 Create fully paid walk-ins with `POST /api/v1/reservations/walk-ins`.
@@ -111,7 +175,7 @@ submission proofs and removes the duplicated proof fields from both request
 tables. Updated backend code reads and writes only the evidence relation. This
 migration and backend release require a coordinated write pause; previous
 backend versions require the retired columns. The recovery procedure is in
-[normalization rollout](./payment-evidence-normalization.md).
+[normalization rollout](./guides/payment-evidence-normalization.md).
 
 The previous walk-in/shared-evidence migrations were applied to the confirmed
 deployed database on 2026-10-03. The normalization migration was also applied during the confirmed write pause;
@@ -122,355 +186,6 @@ Development fixtures cover required client/balance screenshots and optional
 walk-in screenshots through the same evidence table. Fake private-proof metadata
 intentionally does not upload images to Cloudinary; fixture URLs may not display
 an image. These fixtures are development-only.
-
-## Housekeeping and unit readiness
-
-Staff accommodation-unit responses now include `housekeepingStatus` and an
-optional `housekeepingTask` summary. The values are:
-
-- `CLEAN`: no open housekeeping task exists.
-- `DIRTY`: a pending housekeeping task exists.
-- `CLEANING`: a task is in progress.
-
-Housekeeping is separate from the unit catalog `status`. A unit marked
-`MAINTENANCE` remains unavailable independently; maintenance does not create a
-housekeeping task automatically.
-
-Checkout creates one unassigned turnover task for each released occupied unit.
-Authorized staff can also create manual tasks for spills, refreshes, or
-re-cleaning. Tasks are not assigned automatically: a linked eligible employee
-can claim work, or a manager can assign it to a staff profile.
-
-Housekeeping assignments point to HRIS staff profiles. A staff profile is
-eligible when employment is active and has started, and its department is
-active with `housekeepingEnabled: true`. A login account is optional. Configure
-departments through the HRIS department routes before using assignments; new
-departments default to `housekeepingEnabled: false`. HR permissions and staff
-profiles do not grant housekeeping permissions.
-
-The staff housekeeping API is:
-
-```http
-GET   /api/v1/housekeeping/tasks
-GET   /api/v1/housekeeping/tasks/:id
-GET   /api/v1/housekeeping/assignees
-POST  /api/v1/housekeeping/tasks
-POST  /api/v1/housekeeping/tasks/:id/claim
-PATCH /api/v1/housekeeping/tasks/:id/assignee
-POST  /api/v1/housekeeping/tasks/:id/start
-POST  /api/v1/housekeeping/tasks/:id/complete
-POST  /api/v1/housekeeping/tasks/:id/cancel
-```
-
-Use `housekeeping:read`, `housekeeping:create`, `housekeeping:update`,
-`housekeeping:assign`, and `housekeeping:cancel` to gate controls. Task
-transitions are `PENDING → IN_PROGRESS → COMPLETED`; open tasks may be
-cancelled with a reason. A unit with an open task remains visible in quotes,
-holds, and future assignments, but check-in returns the `UNIT_NOT_CLEAN`
-blocker until the task is completed or cancelled.
-
-Set or clear an assignment with `PATCH /api/v1/housekeeping/tasks/:id/assignee`:
-
-```json
-{ "assignedToStaffId": "bf2af353-2a7a-44d2-8714-926f991c20d1" }
-```
-
-Send `{"assignedToStaffId": null}` to clear it. Task responses keep the field
-name `assignedTo`, now a minimal staff summary with the staff ID, employee
-number, name, department, and job title. `needsReassignment` is true only for
-open tasks whose retained assignee is no longer eligible. The field becomes
-true after employment ends or the profile's department becomes inactive or
-loses housekeeping capability. Reassign or cancel the task before starting or
-completing it. Reassignment is permitted for in-progress work and does not
-rewrite the recorded action history.
-
-Tasks remain visible across the resort to users with `housekeeping:read`.
-Managers can assign or supervise tasks only in departments assigned to them;
-reassignment must be within their scope for both the current and proposed
-assignee. Managers can cancel unassigned tasks. Admins and superadmins operate
-resort-wide. The assigned employee can start and complete their own task; an
-authorized manager or administrator can record those actions on their behalf.
-User accounts remain the actors in the created, started, completed, cancelled,
-and audit history fields. Starting or completing an unassigned task is rejected.
-
-`GET /api/v1/housekeeping/assignees` requires `housekeeping:assign` and accepts
-`page`, `limit`, `search`, and `departmentId`. It returns only eligible staff
-within the manager's departments (or all departments for admins and
-superadmins), with open-task counts, current shift times, and
-`availabilityWarnings`. Warnings may include `APPROVED_LEAVE`, `DAY_OFF`,
-`NO_CURRENT_SHIFT`, `ABSENT_ATTENDANCE`, or `EXCUSED_ATTENDANCE`. They use the
-current server time and Manila date, including overnight shifts. Warnings never
-block assignment or claiming. Missing or `PRESENT` attendance is not required;
-housekeeping actions do not create or edit attendance. The response omits
-contact details and leave reasons.
-
-Task list filters are `assignedToStaffId`, `mine=true`, `unassigned=true`, and
-`needsReassignment=true`; use at most one of these assignment filters at a
-time. `mine` resolves the authenticated account's linked staff profile. The
-former `assignedToUserId` assignment body and query field return `400` and must
-be removed from clients.
-
-## Housekeeping materials inventory
-
-The staff application may track two material kinds: `CONSUMABLE` and `LINEN`.
-Material quantities and movement quantities are decimal strings with up to
-three fractional digits. Each material has a SKU, name, unit of measure,
-low-stock threshold, current on-hand quantity, and derived `stockState`:
-`IN_STOCK`, `LOW_STOCK`, or `OUT_OF_STOCK`.
-
-Material catalog routes are:
-
-```http
-GET   /api/v1/housekeeping/materials
-GET   /api/v1/housekeeping/materials/:id
-POST  /api/v1/housekeeping/materials
-PATCH /api/v1/housekeeping/materials/:id
-```
-
-Stock is changed only through immutable batch movements:
-
-```http
-GET  /api/v1/housekeeping/material-movements
-GET  /api/v1/housekeeping/material-movements/:id
-POST /api/v1/housekeeping/material-movements/stock-in
-POST /api/v1/housekeeping/material-movements/issue
-POST /api/v1/housekeeping/material-movements/return
-POST /api/v1/housekeeping/material-movements/adjustment
-```
-
-`ISSUE` removes stock for housekeeping use and may include an optional
-`housekeepingTaskId`. `RETURN_TO_STOCK` adds unused consumables or clean linens
-back to inventory and must reference the original issue movement; its quantity
-cannot exceed the remaining unreturned issue quantity. Adjustments require a
-reason and are manager-controlled. Completing a housekeeping task never
-automatically issues supplies and does not require a material movement.
-
-Use `housekeeping-inventory:read`, `housekeeping-inventory:manage`,
-`housekeeping-inventory:stock-in`, `housekeeping-inventory:issue`,
-`housekeeping-inventory:return`, and `housekeeping-inventory:adjust` to gate
-controls. `SUPERADMIN`, `ADMIN`, and `MANAGER` have full access. The
-`HOUSEKEEPING` role can read, issue, and return stock. Front desk has no
-housekeeping inventory permission.
-
-Movement creation requires an `idempotencyKey`. Exact retries return the
-original movement; reusing a key with different details returns `409 Conflict`.
-Insufficient stock, inactive materials, duplicate lines, invalid return
-quantities, and negative balances also return conflicts or validation errors.
-
-## Staff and HRIS — October 2026
-
-The backend adds personnel management and employee self-service without payroll.
-No salaries, deductions, leave balances/accrual, clock-in devices, document
-uploads, or notifications are included. Attendance is entered by managers;
-employees request corrections rather than clocking themselves in/out.
-
-### Access and personnel
-
-- New roles: `HR` (personnel/HRIS administration) and `STAFF` (self-service only).
-  Existing linked users can use self-service regardless of their system role.
-- Default grants: `SUPERADMIN`, `ADMIN`, and `HR` have all seven new permissions.
-  `MANAGER` has all except `staff:manage`, scoped to explicitly assigned
-  departments. Existing operational grants are preserved.
-- Permissions: `staff:read`, `staff:manage`, `hris:read`, `hris:schedule`,
-  `hris:attendance`, `hris:leave`, and `hris:approve`.
-- HRIS checks the live account, session, role, and permissions on every request.
-  Suspension/revocation immediately blocks HRIS access despite an unexpired JWT.
-- Personnel writes require `staff:manage` plus an HR/admin/superadmin role.
-  Managers receive operational fields; `email`, `phone`, and emergency contact
-  fields are omitted from their staff responses. The employee and HR/admins
-  receive those fields. Personnel history is HR/admin-only.
-- Staff profiles and login accounts are separate. `userId` is optional and
-  unique; linking does not create credentials or synchronize names/emails.
-  Only a superadmin can link/unlink a superadmin account.
-
-| Route (under `/api/v1`)                                               | Purpose                                                                                            |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `GET /staff`                                                          | Paginated staff directory; `page`, `limit`, `search`, `departmentId`, `status`                     |
-| `POST /staff`                                                         | Create a profile without a login account                                                           |
-| `GET/PATCH /staff/:id`                                                | Read/update profile; updates require `version` and `reason`                                        |
-| `PATCH /staff/:id/user`                                               | Link/unlink with `{userId, version, reason}`; `null` unlinks                                       |
-| `POST /staff/:id/employment`                                          | `{status, endDate, version, reason}` employment transition                                         |
-| `GET /staff/:id/history`                                              | Immutable personnel revisions                                                                      |
-| `GET/POST /hris/departments`, `/hris/job-titles`, `/hris/leave-types` | Configuration lists and creation; departments include `housekeepingEnabled`                        |
-| `PATCH /hris/departments/:id`                                         | Replace `{name, active, housekeepingEnabled}`; the flag defaults to `false`                        |
-| `PATCH /hris/job-titles/:id`, `/hris/leave-types/:id`                 | Replace `{name, active}`; deactivate rather than delete                                            |
-| `GET/PATCH /hris/departments/:id/managers`                            | List assignments; write `{userId, assigned}` for an active MANAGER account                         |
-| `GET /hris/user-options`                                              | HR-only paginated account selector; includes role, status and current `staffId`, never credentials |
-
-Create profile example:
-
-```json
-{
-  "employeeNumber": "MM-001",
-  "firstName": "Sample",
-  "lastName": "Employee",
-  "departmentId": "71095af5-d69a-4791-8f8d-4f1d740a8f18",
-  "jobTitleId": "8b6b2216-629e-4898-895e-c594b386af00",
-  "employmentType": "REGULAR",
-  "startDate": "2026-01-01"
-}
-```
-
-Employment types are `REGULAR`, `PROBATIONARY`, `CONTRACT`, `SEASONAL`, and
-`PART_TIME`. Status is `ACTIVE` or `ENDED`. Ending employment requires an end
-date between the start date and today in Manila, suspends the linked account,
-and revokes its sessions atomically. The final active superadmin remains
-protected. Future duties after the end date are released; attendance after that
-end date must be reconciled first. Rehiring clears the end date but leaves the
-account suspended until an authorized account administrator reactivates it.
-Account reactivation fails while the linked employee remains ended.
-
-Release current/future duties before moving an employee to another department.
-All profile writes append a personnel revision; stale versions return `409`.
-
-### Weekly duty rosters
-
-- `GET/POST /hris/shift-templates` and `PATCH /hris/shift-templates/:id` manage
-  `{name, startTime, endTime, overnight, active}`. Times use `HH:mm` in Manila.
-  Configuration writes are HR/admin-only.
-- `GET /hris/rosters?from=YYYY-MM-DD&to=YYYY-MM-DD&departmentId=...` discovers
-  departmental weekly rosters, including drafts. `GET /hris/rosters/:id`
-  returns a draft; `GET /hris/rosters/:id/history` returns published revisions.
-- `POST /hris/rosters` saves the entire draft:
-  `{departmentId, weekStart, version, entries}`. Monday is the week start.
-  Use `version: 0` for a new roster, otherwise its current version.
-- Entries are `{staffId, date, kind: "DAY_OFF"}` or
-  `{staffId, date, kind: "SHIFT", startsAt, endsAt, templateId?}`. Supply ISO
-  timestamps with an offset; responses normalize timestamps to UTC. An optional
-  template ID validates the submitted times against that active template.
-- A staff member has at most one entry per Manila date. Shifts last more than
-  zero and at most 24 hours, including overnight shifts. Their `date` is the
-  Manila starting date. Unscheduled dates are neither day offs nor absences.
-- `POST /hris/rosters/:id/publish` accepts `{version, correctionReason?}`.
-  Publishing rechecks employment, department, approved leave, and overlaps
-  across weeks in one transaction. Draft edits do not change published duties.
-  An exact repeat of a successful publication creates no new revision.
-- Published shifts with attendance cannot be removed or converted to day offs.
-  Changing their times requires `correctionReason`, appends a recalculated
-  attendance revision, and cannot be performed for the publisher's own
-  attendance. These changes retain the recorded actual times.
-- `GET /hris/duties` returns published duties with attendance and
-  `attendanceState`: `PENDING`, `INCOMPLETE`, `RECORDED`, or `NOT_REQUIRED`.
-  Released duties remain visible for history; do not display them as active
-  assignments. Employees never receive draft rosters.
-
-### Attendance and corrections
-
-`POST /hris/duties/:id/attendance` records the first attendance entry:
-
-```json
-{
-  "outcome": "PRESENT",
-  "actualStart": "2026-09-28T08:05:00+08:00",
-  "actualEnd": "2026-09-28T17:00:00+08:00",
-  "breakMinutes": 60,
-  "reason": "Daily attendance record"
-}
-```
-
-- Outcomes are `PRESENT`, `ABSENT`, or `EXCUSED`. Missing start/end values use
-  `null` and make PRESENT attendance incomplete; breaks require both times.
-  ABSENT/EXCUSED require null times and zero break minutes.
-- Recording requires an active published shift that has started. Future actual
-  timestamps, reversed times, excessive breaks, and attendance over 48 hours
-  are rejected. No automatic absence is generated from missing attendance.
-- Returned integer minute totals include `workedMinutes` (elapsed less actual
-  breaks), `lateMinutes`, and `undertimeMinutes`. Differences round down to
-  whole minutes, with no configurable grace period or compensation calculation.
-- Existing attendance cannot be overwritten directly. Submit
-  `POST /hris/attendance/:id/corrections` with `{version, proposal, reason}`.
-  `proposal` contains the four attendance fields shown above without `reason`.
-- `GET /hris/corrections` lists requests by duty-date range.
-  `POST /hris/corrections/:id/review` accepts
-  `{decision: "APPROVED" | "REJECTED", reason}`. Approval rechecks the base
-  attendance version and appends a revision. Stale corrections return `409`.
-- `GET /hris/attendance/:id/history` exposes attendance revisions.
-  `GET /hris/corrections/:id/history` exposes immutable request decisions.
-
-### Leave, day offs, and approvals
-
-- `POST /hris/leaves` submits `{staffId, leaveTypeId, from, to, reason}` on behalf
-  of an employee. Leave is whole-day, inclusive Manila dates; maximum 366 days.
-  Leave-type names are snapshotted, with no entitlement/balance calculation.
-- Pending and approved leave requests cannot overlap another such request for
-  the same employee. Pending leave does not block roster publication.
-- `GET /hris/leaves` lists requests overlapping the requested date range.
-  `POST /hris/leaves/:id/review` accepts
-  `{decision: "APPROVED" | "REJECTED", reason, releaseDuties?: boolean}`.
-- A team manager or HR/admin approves once. Request submitters and the employee
-  concerned cannot approve/reject their own request; another approver must act.
-- Approved leave conflicts with every shift that intersects the covered Manila
-  calendar days, including shifts starting on the previous evening. Approval
-  requires `releaseDuties: true` to release conflicting published shifts.
-  Recorded attendance must first be corrected to EXCUSED before release.
-- Leave approval does not alter a draft. Refresh the roster and remove released
-  shifts from its draft before republishing while that leave remains approved.
-- `POST /hris/leaves/:id/cancel` with `{reason}` cancels approved leave or
-  withdraws pending leave. Pending submissions may be withdrawn by their
-  submitter; cancelling approved leave requires another authorized approver.
-  Cancellation never restores duties automatically. Republish the intended
-  schedule explicitly.
-- Leave statuses: `PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`, `WITHDRAWN`.
-  `GET /hris/leaves/:id/history` retains all request decisions/reasons.
-- Day offs are explicit roster entries. Absences are attendance outcomes for
-  scheduled shifts. Approved leave is tracked separately from both.
-
-### Employee self-service and summaries
-
-No operational permission is needed for `/hris/me`; a live session and linked
-profile are required. Self-service always resolves the authenticated employee,
-regardless of `staffId` or `departmentId` filters supplied by the frontend.
-
-| Route under `/api/v1/hris/me`                         | Purpose                                      |
-| ----------------------------------------------------- | -------------------------------------------- |
-| `GET /profile`                                        | Own staff profile                            |
-| `GET /duties`, `/summary`, `/leaves`, `/corrections`  | Own published schedule, totals, and requests |
-| `POST /leaves`                                        | Own leave request; omit `staffId`            |
-| `POST /leaves/:id/withdraw`                           | Withdraw own pending leave with `{reason}`   |
-| `POST /attendance/:id/corrections`                    | Request correction to own attendance         |
-| `GET /attendance/:id/history`                         | Own attendance revisions                     |
-| `GET /leaves/:id/history`, `/corrections/:id/history` | Own request history                          |
-
-Duties, rosters, summaries, leave lists, and correction lists require `from`
-and `to`, ordered and at most 93 calendar days apart inclusive. Administrative
-queries optionally filter by `staffId`/`departmentId`. Rosters are selected by
-week overlap; corrections by duty date; leaves by leave-date overlap.
-
-`GET /hris/summary` and `/hris/me/summary` return scheduled/pending/incomplete,
-present/absent/excused, day-off and approved leave-day counts plus net worked,
-late, and undertime minutes. Leave days are calendar days clipped to the range,
-including day offs; they are not leave-balance deductions. Released duties do
-not contribute attendance totals.
-
-All POST routes return `201`, GET/PATCH routes return `200`. Handle `400` for
-invalid input, `401` for inactive/revoked sessions, `403` for permissions or
-self-approval, `404` for missing/out-of-team resources, and `409` for stale
-versions and operational conflicts. Swagger includes schemas and success
-examples for every HRIS endpoint.
-
-### Rollout and verification
-
-Apply `20261001000000_staff_hris` with `prisma migrate deploy` through an approved
-DIRECT_URL. It creates empty HRIS catalogs and records, adds HR/STAFF roles and
-additive permission grants, and does not link or backfill existing users.
-Existing access tokens may need refresh/login to receive the added grants.
-Create departments/titles/types/templates, assign managers, create/link staff,
-and publish schedules before entering attendance.
-
-HRIS writes use the existing superadmin lifecycle lock followed by a resort-wide
-HRIS advisory lock. PostgreSQL exclusion constraints additionally prevent shift
-and approved-leave overlaps; unique constraints protect employee numbers,
-user links, and per-date assignments. Revision/request histories reject database
-updates/deletes. This favors consistent resort-scale writes over parallel bulk
-imports; imports are not included.
-
-Unit and HTTP contract tests use mocked persistence. The full migration chain,
-schema drift, concurrent overlaps, rollback, immutable history, and seeded role upgrades were verified in an explicitly approved
-disposable PostgreSQL 17 container. Repeat with
-`node scripts/verify-hris-database.mjs --isolated --container munimuni-hris-test-...`
-against a migrated, labelled test container. No production database changes or
-full browser/Prisma-service integration checks are part of this delivery.
-
 
 ## Reference-only lookup (2026-10-03)
 
