@@ -724,13 +724,6 @@ model BookingPaymentRequest {
   amount                 Decimal                        @db.Decimal(12, 2)
   method                 PaymentMethod
   externalReference      String?                        @map("external_reference") @db.VarChar(150)
-  proofProviderAssetId   String                         @unique @map("proof_provider_asset_id") @db.VarChar(255)
-  proofPublicId          String                         @map("proof_public_id") @db.VarChar(500)
-  proofFormat            String                         @map("proof_format") @db.VarChar(32)
-  proofMimeType          String                         @map("proof_mime_type") @db.VarChar(64)
-  proofWidth             Int                            @map("proof_width")
-  proofHeight            Int                            @map("proof_height")
-  proofSizeBytes         Int                            @map("proof_size_bytes")
   conflict               BookingPaymentRequestConflict?
   submittedAt            DateTime                       @default(now()) @map("submitted_at") @db.Timestamptz(3)
   reviewedAt             DateTime?                      @map("reviewed_at") @db.Timestamptz(3)
@@ -820,16 +813,9 @@ model PaymentSubmission {
   reservationId          String                  @map("reservation_id") @db.Uuid
   reservation            Reservation             @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   amount                 Decimal                 @db.Decimal(12, 2)
-  purpose                PaymentPurpose         @default(RESERVATION_BALANCE)
+  purpose                PaymentPurpose          @default(RESERVATION_BALANCE)
   method                 PaymentMethod
   externalReference      String?                 @map("external_reference") @db.VarChar(150)
-  proofProviderAssetId   String                  @unique @map("proof_provider_asset_id") @db.VarChar(255)
-  proofPublicId          String                  @map("proof_public_id") @db.VarChar(500)
-  proofFormat            String                  @map("proof_format") @db.VarChar(32)
-  proofMimeType          String                  @map("proof_mime_type") @db.VarChar(64)
-  proofWidth             Int                     @map("proof_width")
-  proofHeight            Int                     @map("proof_height")
-  proofSizeBytes         Int                     @map("proof_size_bytes")
   status                 PaymentSubmissionStatus @default(PENDING)
   submittedAt            DateTime                @default(now()) @map("submitted_at") @db.Timestamptz(3)
   reviewedAt             DateTime?               @map("reviewed_at") @db.Timestamptz(3)
@@ -838,6 +824,7 @@ model PaymentSubmission {
   rejectionReason        String?                 @map("rejection_reason") @db.VarChar(500)
   paymentId              String?                 @unique @map("payment_id") @db.Uuid
   payment                Payment?                @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  evidence               PaymentEvidence?
   idempotencyKey         String?                 @unique @map("idempotency_key") @db.Uuid
   idempotencyFingerprint String?                 @map("idempotency_fingerprint") @db.VarChar(64)
 
@@ -1402,6 +1389,8 @@ model PaymentEvidence {
   payment                 Payment?               @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   bookingPaymentRequestId String?                @unique @map("booking_payment_request_id") @db.Uuid
   bookingPaymentRequest   BookingPaymentRequest? @relation(fields: [bookingPaymentRequestId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  paymentSubmissionId     String?                @unique @map("payment_submission_id") @db.Uuid
+  paymentSubmission       PaymentSubmission?     @relation(fields: [paymentSubmissionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   providerAssetId         String                 @unique @map("provider_asset_id") @db.VarChar(255)
   publicId                String                 @map("public_id") @db.VarChar(500)
   format                  String                 @db.VarChar(32)

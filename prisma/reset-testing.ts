@@ -1002,37 +1002,36 @@ export async function seedDemoData(
   });
   void activeRefund;
 
-  await prisma.paymentSubmission.createMany({
-    data: [
-      proofSubmission({
-        reservationId: pending.id,
-        key: 'pending',
-        amount: '600.00',
-        status: PaymentSubmissionStatus.PENDING,
-        submittedOffset: -1,
-      }),
-      proofSubmission({
-        reservationId: rejected.id,
-        key: 'rejected',
-        amount: '1750.00',
-        status: PaymentSubmissionStatus.REJECTED,
-        submittedOffset: -3,
-        reviewedOffset: -2,
-        reviewedByUserId: admin.id,
-        rejectionReason: 'Amount does not match the submitted receipt',
-      }),
-      proofSubmission({
-        reservationId: checkedOut.id,
-        key: 'approved',
-        amount: '12500.00',
-        status: PaymentSubmissionStatus.APPROVED,
-        submittedOffset: -10,
-        reviewedOffset: -10,
-        reviewedByUserId: admin.id,
-        paymentId: checkedOutPayment.id,
-      }),
-    ],
-  });
+  for (const data of [
+    proofSubmission({
+      reservationId: pending.id,
+      key: 'pending',
+      amount: '600.00',
+      status: PaymentSubmissionStatus.PENDING,
+      submittedOffset: -1,
+    }),
+    proofSubmission({
+      reservationId: rejected.id,
+      key: 'rejected',
+      amount: '1750.00',
+      status: PaymentSubmissionStatus.REJECTED,
+      submittedOffset: -3,
+      reviewedOffset: -2,
+      reviewedByUserId: admin.id,
+      rejectionReason: 'Amount does not match the submitted receipt',
+    }),
+    proofSubmission({
+      reservationId: checkedOut.id,
+      key: 'approved',
+      amount: '12500.00',
+      status: PaymentSubmissionStatus.APPROVED,
+      submittedOffset: -10,
+      reviewedOffset: -10,
+      reviewedByUserId: admin.id,
+      paymentId: checkedOutPayment.id,
+    }),
+  ])
+    await prisma.paymentSubmission.create({ data });
 
   const approvedSnapshot = bookingSnapshot({
     packageRecord: overnight,
@@ -1611,13 +1610,19 @@ function proofSubmission(input: {
     amount: decimal(input.amount),
     method: PaymentMethod.E_WALLET,
     externalReference: `DEMO-${input.key.toUpperCase()}`,
-    proofProviderAssetId: `demo-proof-${input.key}`,
-    proofPublicId: `munimuni/demo/proof-${input.key}`,
-    proofFormat: 'jpg',
-    proofMimeType: 'image/jpeg',
-    proofWidth: 1080,
-    proofHeight: 1920,
-    proofSizeBytes: 180_000,
+    evidence: {
+      create: {
+        providerAssetId: `demo-proof-${input.key}`,
+        publicId: `munimuni/demo/proof-${input.key}`,
+        format: 'jpg',
+        mimeType: 'image/jpeg',
+        width: 1080,
+        height: 1920,
+        sizeBytes: 180_000,
+        paymentId: input.paymentId ?? null,
+        createdAt: instant(input.submittedOffset, '08:00'),
+      },
+    },
     status: input.status,
     submittedAt: instant(input.submittedOffset, '08:00'),
     reviewedAt:
@@ -1759,13 +1764,6 @@ function bookingRequestData(input: {
     amount: decimal(input.amount),
     method: PaymentMethod.E_WALLET,
     externalReference: `GCASH-PAYREQ-${input.sequence}`,
-    proofProviderAssetId: `demo-booking-proof-${input.sequence}`,
-    proofPublicId: `munimuni/demo/booking-proof-${input.sequence}`,
-    proofFormat: 'jpg',
-    proofMimeType: 'image/jpeg',
-    proofWidth: 1080,
-    proofHeight: 1920,
-    proofSizeBytes: 180_000,
     evidence: {
       create: {
         providerAssetId: `demo-booking-proof-${input.sequence}`,
@@ -2226,15 +2224,31 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
   });
   const submission = await db.paymentSubmission.findFirstOrThrow({
     where: { status: 'REJECTED' },
+    include: { evidence: true },
   });
-  const { id: submissionId, ...proof } = submission;
+  const {
+    id: submissionId,
+    evidence: submissionEvidence,
+    ...proof
+  } = submission;
+  if (!submissionEvidence)
+    throw new Error('Testing submission evidence is missing');
   void submissionId;
   await db.paymentSubmission.create({
     data: {
       ...proof,
       status: 'SUPERSEDED',
-      proofProviderAssetId: 'test-superseded-proof',
-      proofPublicId: 'munimuni/demo/superseded-proof',
+      evidence: {
+        create: {
+          providerAssetId: 'test-superseded-proof',
+          publicId: 'munimuni/demo/superseded-proof',
+          format: submissionEvidence.format,
+          mimeType: submissionEvidence.mimeType,
+          width: submissionEvidence.width,
+          height: submissionEvidence.height,
+          sizeBytes: submissionEvidence.sizeBytes,
+        },
+      },
     },
   });
   const request = await db.bookingPaymentRequest.findFirstOrThrow({
@@ -2254,8 +2268,6 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
         reference: `PAYREQ-000000000000000${index + 5}`,
         conflict,
         idempotencyKey: randomUUID(),
-        proofProviderAssetId: `test-conflict-${index}`,
-        proofPublicId: `munimuni/demo/conflict-${index}`,
         evidence: {
           create: {
             providerAssetId: `test-conflict-${index}`,

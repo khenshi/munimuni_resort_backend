@@ -34,8 +34,7 @@ const reviewSelect = {
   purpose: true,
   method: true,
   externalReference: true,
-  proofPublicId: true,
-  proofFormat: true,
+  evidence: { select: { publicId: true, format: true } },
   status: true,
   submittedAt: true,
   reviewedAt: true,
@@ -63,6 +62,7 @@ const lockedSubmissionSelect = {
   purpose: true,
   method: true,
   externalReference: true,
+  evidence: { select: { id: true } },
   status: true,
   submittedAt: true,
   paymentId: true,
@@ -149,6 +149,8 @@ export class PaymentSubmissionReviewService {
         if (!submission)
           throw new NotFoundException('Payment submission not found');
         this.assertPending(submission.status);
+        if (!submission.evidence)
+          throw new ConflictException('Payment submission evidence is missing');
         if (
           submission.reservation.status !== ReservationStatus.PENDING &&
           submission.reservation.status !== ReservationStatus.CONFIRMED
@@ -189,6 +191,10 @@ export class PaymentSubmissionReviewService {
             recordedByUserId: actor.sub,
           },
           select: { id: true, reference: true },
+        });
+        await transaction.paymentEvidence.update({
+          where: { paymentSubmissionId: id },
+          data: { paymentId: payment.id },
         });
         const reviewedAt = new Date();
         await transaction.paymentSubmission.update({
@@ -286,6 +292,8 @@ export class PaymentSubmissionReviewService {
   }
 
   private toResponse(record: ReviewRecord): StaffPaymentSubmissionResponseDto {
+    if (!record.evidence)
+      throw new ConflictException('Payment submission evidence is missing');
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
     return {
       id: record.id,
@@ -299,8 +307,8 @@ export class PaymentSubmissionReviewService {
       rejectionReason: record.rejectionReason,
       proof: {
         url: this.media.createAuthenticatedImageUrl(
-          record.proofPublicId,
-          record.proofFormat,
+          record.evidence.publicId,
+          record.evidence.format,
           Math.floor(expiresAt.getTime() / 1000),
         ),
         expiresAt: expiresAt.toISOString(),

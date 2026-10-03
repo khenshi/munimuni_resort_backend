@@ -14,8 +14,7 @@ const reviewRecord = {
   amount: new Prisma.Decimal('600.00'),
   method: 'E_WALLET',
   externalReference: 'GCASH-123',
-  proofPublicId: 'private-proof-id',
-  proofFormat: 'jpg',
+  evidence: { publicId: 'private-proof-id', format: 'jpg' },
   status: 'APPROVED',
   submittedAt: new Date('2026-08-28T10:00:00.000Z'),
   reviewedAt: new Date('2026-08-28T10:05:00.000Z'),
@@ -48,6 +47,7 @@ describe('PaymentSubmissionReviewService', () => {
       update: jest.fn(),
     },
     payment: { create: jest.fn() },
+    paymentEvidence: { update: jest.fn() },
     auditLog: { create: jest.fn() },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
@@ -92,6 +92,7 @@ describe('PaymentSubmissionReviewService', () => {
         method: 'E_WALLET',
         externalReference: 'GCASH-123',
         status: 'PENDING',
+        evidence: { id: 'evidence-id' },
         submittedAt: new Date('2026-08-28T10:00:00.000Z'),
         paymentId: null,
         reservation: {
@@ -111,6 +112,10 @@ describe('PaymentSubmissionReviewService', () => {
     });
 
     expect(database.$queryRaw).toHaveBeenCalled();
+    expect(database.paymentEvidence.update).toHaveBeenCalledWith({
+      where: { paymentSubmissionId: submissionId },
+      data: { paymentId: reviewRecord.paymentId },
+    });
     const paymentCreateCalls = database.payment.create.mock
       .calls as unknown as Array<
       [
@@ -194,5 +199,16 @@ describe('PaymentSubmissionReviewService', () => {
     const rejectionUpdate = updateCalls[0]?.[0];
     expect(rejectionUpdate.data.status).toBe('REJECTED');
     expect(result.status).toBe('REJECTED');
+    expect(database.paymentEvidence.update).not.toHaveBeenCalled();
+  });
+  it('rejects approval with missing evidence before creating a payment', async () => {
+    database.paymentSubmission.findUnique
+      .mockResolvedValueOnce({ reservationId })
+      .mockResolvedValueOnce({ status: 'PENDING', evidence: null });
+    await expect(service.approve(actor, submissionId, {})).rejects.toThrow(
+      'evidence is missing',
+    );
+    expect(database.payment.create).not.toHaveBeenCalled();
+    expect(database.paymentEvidence.update).not.toHaveBeenCalled();
   });
 });

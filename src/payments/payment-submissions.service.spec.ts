@@ -12,8 +12,7 @@ const submissionRecord = {
   amount: new Prisma.Decimal('1200.00'),
   method: 'E_WALLET',
   externalReference: 'GCASH-123',
-  proofPublicId: 'private-proof-id',
-  proofFormat: 'jpg',
+  evidence: { publicId: 'private-proof-id', format: 'jpg' },
   status: 'PENDING',
   submittedAt: new Date('2026-08-28T10:00:00.000Z'),
   reviewedAt: null,
@@ -100,7 +99,23 @@ describe('PaymentSubmissionsService', () => {
     );
 
     expect(media.uploadAuthenticatedImage).toHaveBeenCalled();
-    expect(database.paymentSubmission.create).toHaveBeenCalled();
+    expect(database.paymentSubmission.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          evidence: {
+            create: {
+              providerAssetId: 'asset-id',
+              publicId: 'private-proof-id',
+              format: 'jpg',
+              mimeType: 'image/jpeg',
+              width: 800,
+              height: 600,
+              sizeBytes: 1000,
+            },
+          },
+        }) as unknown,
+      }),
+    );
     expect(result.proof.url).toBe('https://signed.example/proof');
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'payment_submission.created' }),
@@ -148,5 +163,25 @@ describe('PaymentSubmissionsService', () => {
       ),
     ).rejects.toThrow('deadline');
     expect(media.uploadAuthenticatedImage).not.toHaveBeenCalled();
+  });
+  it('cleans up uploaded evidence if persistence fails', async () => {
+    database.paymentSubmission.create.mockRejectedValueOnce(
+      new Error('persistence failed'),
+    );
+    await expect(
+      service.submit(
+        file,
+        {
+          bookingReference: 'MUNI-A1B2C3D4E5F60708',
+          email: 'maria@example.com',
+          amount: '1200.00',
+          method: 'E_WALLET',
+        },
+        {},
+      ),
+    ).rejects.toThrow('persistence failed');
+    expect(media.deleteAuthenticatedImage).toHaveBeenCalledWith(
+      'private-proof-id',
+    );
   });
 });

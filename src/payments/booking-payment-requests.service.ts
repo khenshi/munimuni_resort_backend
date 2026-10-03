@@ -160,13 +160,6 @@ export class BookingPaymentRequestsService {
               amount: dto.amount,
               method: dto.method,
               externalReference: dto.externalReference ?? null,
-              proofProviderAssetId: uploaded.providerAssetId,
-              proofPublicId: uploaded.publicId,
-              proofFormat: uploaded.format,
-              proofMimeType: uploaded.mimeType,
-              proofWidth: uploaded.width,
-              proofHeight: uploaded.height,
-              proofSizeBytes: uploaded.sizeBytes,
               evidence: {
                 create: {
                   providerAssetId: uploaded.providerAssetId,

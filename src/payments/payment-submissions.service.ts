@@ -27,8 +27,7 @@ const submissionSelect = {
   purpose: true,
   method: true,
   externalReference: true,
-  proofPublicId: true,
-  proofFormat: true,
+  evidence: { select: { publicId: true, format: true } },
   status: true,
   submittedAt: true,
   reviewedAt: true,
@@ -138,13 +137,17 @@ export class PaymentSubmissionsService {
             purpose: 'RESERVATION_BALANCE',
             method: dto.method,
             externalReference: dto.externalReference ?? null,
-            proofProviderAssetId: uploaded.providerAssetId,
-            proofPublicId: uploaded.publicId,
-            proofFormat: uploaded.format,
-            proofMimeType: uploaded.mimeType,
-            proofWidth: uploaded.width,
-            proofHeight: uploaded.height,
-            proofSizeBytes: uploaded.sizeBytes,
+            evidence: {
+              create: {
+                providerAssetId: uploaded.providerAssetId,
+                publicId: uploaded.publicId,
+                format: uploaded.format,
+                mimeType: uploaded.mimeType,
+                width: uploaded.width,
+                height: uploaded.height,
+                sizeBytes: uploaded.sizeBytes,
+              },
+            },
             idempotencyKey: dto.idempotencyKey,
             idempotencyFingerprint: dto.idempotencyKey
               ? fingerprint
@@ -269,6 +272,8 @@ export class PaymentSubmissionsService {
   }
 
   private toResponse(record: SubmissionRecord): PaymentSubmissionResponseDto {
+    if (!record.evidence)
+      throw new ConflictException('Payment submission evidence is missing');
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
     return {
       id: record.id,
@@ -282,8 +287,8 @@ export class PaymentSubmissionsService {
       rejectionReason: record.rejectionReason,
       proof: {
         url: this.media.createAuthenticatedImageUrl(
-          record.proofPublicId,
-          record.proofFormat,
+          record.evidence.publicId,
+          record.evidence.format,
           Math.floor(expiresAt.getTime() / 1000),
         ),
         expiresAt: expiresAt.toISOString(),

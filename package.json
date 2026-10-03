@@ -45,7 +45,8 @@
     "db:reset:testing": "tsx prisma/reset-testing.ts",
     "seed:foundation": "tsx prisma/seed.ts foundation",
     "seed:accounts:bootstrap": "tsx prisma/seed.ts bootstrap",
-    "seed:accounts:demo": "tsx prisma/seed.ts demo"
+    "seed:accounts:demo": "tsx prisma/seed.ts demo",
+    "verify:payment-evidence-normalization": "node scripts/verify-payment-evidence-normalization.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",
