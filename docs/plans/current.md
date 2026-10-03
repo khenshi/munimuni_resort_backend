@@ -1,8 +1,57 @@
 # Current Plan: MuniMuni Resort Management API
 
-**Status:** Email OTP password recovery is implemented locally; booking-safe unit deactivation and walk-in/shared-evidence backends are implemented. Recovery rollout and the remaining frontend work are pending.
+**Status:** Guest/staff notifications and email OTP password recovery are implemented locally; booking-safe unit deactivation and walk-in/shared-evidence backends are implemented. Notification/recovery rollout and the remaining frontend work are pending.
 
 **Last updated:** 2026-10-03
+
+## Guest and staff notifications
+
+Implemented locally: guests receive booking/payment/stay emails through Resend;
+staff receive an in-app inbox only, including housekeeping assignments,
+published HRIS duties/day-off schedules and duties released for approved leave.
+Guests keep the existing account-free booking workflow. Profiles without an
+active linked login account have no staff inbox delivery. Walk-ins without
+contact email remain valid.
+
+The backend exposes personal notification list, unread count, mark-read and
+mark-all routes. Inbox ownership, current permission grants and linked active
+staff scope are checked from the database. Operational events notify the relevant
+active permission holders; schedule and housekeeping events notify affected
+employees. Draft roster edits, unchanged assignments and repeated publications
+stay silent. Private proofs, internal notes and HRIS approval reasons are excluded.
+
+Business services explicitly publish events inside their existing transactions.
+Event/inbox/outbox persistence failure rolls back the business change. Guest email
+runs after commit with immutable envelopes, stable provider idempotency keys,
+row-lock/lease claims, bounded retries, and a 23-hour delivery deadline. Provider
+failure does not undo bookings, payments or assignments. Notifications also
+cover rental financial events while preserving their separate ledger rules.
+
+Migration `20261003040000_notifications` is prepared but unapplied. All feature
+flags default to false: `NOTIFICATIONS_ENABLED`, `NOTIFICATION_EMAIL_ENABLED`,
+and `NOTIFICATION_WORKER_ENABLED`. Email/worker activation requires valid
+Resend credentials and a verified sender; staff email remains excluded. No
+new dependency was added. Operational reset fixtures cover the new tables and
+safe expired/terminal outbox samples; inactive recovery state also preserves the
+reset's existing all-table coverage check without issuing recovery credentials.
+
+Frontend inbox integration, application rollout, live email delivery, and real
+PostgreSQL migration/concurrency verification remain pending. No configured
+database, reset, live mailbox or remote was changed for this feature. Implementation
+changes are recorded in separate local commits for infrastructure, workflow
+integration, reset fixtures and documentation.
+See the [notification frontend handoff](../frontend-integration-guide.md#guest-and-staff-notifications)
+for event coverage, routes, polling, navigation and rollout requirements.
+
+Local verification passed: lint, production build, Prisma schema validation,
+standalone seed type checks, 645 unit tests across 66 suites, and 208 HTTP E2E
+tests across 31 suites. Generated OpenAPI notification routes, schemas, event
+enums, examples and error responses were inspected. Automated tests cover recipient/permission scope,
+private-field exclusion, replay prevention, transaction error propagation,
+published schedules/removals, safe reset fixtures, retries, payload snapshots,
+lease recovery, delivery expiry and the HTTP/OpenAPI contract. Resend calls and
+persistence are mocked; real database checks require an explicitly approved
+disposable target.
 
 ## Email OTP password recovery
 
@@ -159,5 +208,5 @@ concurrency checks, provider verification, and application deployment remain
 pending. Retire compatibility proof columns only after backend rollout.
 
 Housekeeping frontend implementation, deployment, automatic assignment,
-workload balancing, future task scheduling, notifications, payroll, and
+workload balancing, future task scheduling, payroll and
 attendance automation remain outside the completed backend milestone.
