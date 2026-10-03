@@ -118,3 +118,50 @@ describe('validateEnvironment', () => {
     ).toThrow('PASSWORD_RECOVERY_SECRET');
   });
 });
+
+describe('notification configuration', () => {
+  it('defaults notification features to disabled', () => {
+    const environment = validateEnvironment(validEnvironment);
+    expect(environment.NOTIFICATIONS_ENABLED).toBe(false);
+    expect(environment.NOTIFICATION_EMAIL_ENABLED).toBe(false);
+    expect(environment.NOTIFICATION_WORKER_ENABLED).toBe(false);
+  });
+  it('enables staff inbox without email-provider credentials', () => {
+    expect(
+      validateEnvironment({
+        ...validEnvironment,
+        NOTIFICATIONS_ENABLED: 'true',
+      }).NOTIFICATIONS_ENABLED,
+    ).toBe(true);
+  });
+  it.each(['RESEND_API_KEY', 'RESEND_FROM_EMAIL'])(
+    'requires %s for guest emails',
+    (key) => {
+      expect(() =>
+        validateEnvironment({
+          ...validEnvironment,
+          NOTIFICATIONS_ENABLED: 'true',
+          NOTIFICATION_EMAIL_ENABLED: 'true',
+          RESEND_API_KEY: 'test-key',
+          RESEND_FROM_EMAIL: 'sender@example.com',
+          [key]: undefined,
+        }),
+      ).toThrow(key);
+    },
+  );
+  it('requires email delivery and notification capture before enabling the worker', () => {
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        NOTIFICATION_WORKER_ENABLED: 'true',
+      }),
+    ).toThrow('NOTIFICATIONS_ENABLED');
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        NOTIFICATIONS_ENABLED: 'true',
+        NOTIFICATION_WORKER_ENABLED: 'true',
+      }),
+    ).toThrow('NOTIFICATION_EMAIL_ENABLED');
+  });
+});

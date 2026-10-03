@@ -43,6 +43,9 @@ export const environmentSchema = z
     CLOUDINARY_API_KEY: z.string().trim().min(1),
     CLOUDINARY_API_SECRET: z.string().trim().min(1),
     DATABASE_URL: postgresUrl,
+    NOTIFICATIONS_ENABLED: booleanFromEnvironment.default(false),
+    NOTIFICATION_EMAIL_ENABLED: booleanFromEnvironment.default(false),
+    NOTIFICATION_WORKER_ENABLED: booleanFromEnvironment.default(false),
     PASSWORD_RECOVERY_ENABLED: booleanFromEnvironment.default(false),
     RESEND_API_KEY: z.string().trim().min(1).optional(),
     RESEND_FROM_EMAIL: z.email().optional(),
@@ -61,6 +64,37 @@ export const environmentSchema = z
     AUTH_COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('lax'),
   })
   .superRefine((environment, context) => {
+    if (environment.NOTIFICATION_EMAIL_ENABLED) {
+      for (const key of ['RESEND_API_KEY', 'RESEND_FROM_EMAIL'] as const) {
+        if (!environment[key])
+          context.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'Required when notification email is enabled',
+          });
+      }
+    }
+    if (
+      (environment.NOTIFICATION_EMAIL_ENABLED ||
+        environment.NOTIFICATION_WORKER_ENABLED) &&
+      !environment.NOTIFICATIONS_ENABLED
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['NOTIFICATIONS_ENABLED'],
+        message: 'Required when notification delivery is enabled',
+      });
+    }
+    if (
+      environment.NOTIFICATION_WORKER_ENABLED &&
+      !environment.NOTIFICATION_EMAIL_ENABLED
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['NOTIFICATION_EMAIL_ENABLED'],
+        message: 'Required when the notification worker is enabled',
+      });
+    }
     if (environment.PASSWORD_RECOVERY_ENABLED) {
       for (const key of [
         'RESEND_API_KEY',

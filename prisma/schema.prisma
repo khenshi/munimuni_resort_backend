@@ -218,6 +218,7 @@ model User {
   mustChangePassword             Boolean                  @default(true) @map("must_change_password")
   roleId                         String                   @map("role_id") @db.Uuid
   role                           Role                     @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  staffNotifications             StaffNotification[]
   passwordRecovery               PasswordRecovery?
   sessions                       AuthSession[]
   auditLogs                      AuditLog[]               @relation("AuditActor")
@@ -1219,6 +1220,7 @@ model StaffProfile {
   history               StaffHistory[]
   duties                StaffDuty[]
   leaves                StaffLeave[]
+  staffNotifications    StaffNotification[]
   housekeepingTasks     HousekeepingTask[] @relation("HousekeepingStaffAssignee")
 
   @@index([departmentId, status])
@@ -1419,4 +1421,56 @@ model PaymentEvidence {
   createdAt               DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("payment_evidence")
+}
+
+model NotificationEvent {
+  id               String   @id @default(uuid()) @db.Uuid
+  deduplicationKey String   @unique @map("deduplication_key") @db.VarChar(255)
+  type             String   @db.VarChar(100)
+  resourceType     String   @map("resource_type") @db.VarChar(50)
+  resourceId       String   @map("resource_id") @db.Uuid
+  title            String   @db.VarChar(200)
+  message          String   @db.VarChar(1000)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  inbox            StaffNotification[]
+  delivery         NotificationEmailDelivery?
+
+  @@map("notification_events")
+}
+
+model StaffNotification {
+  id                 String   @id @default(uuid()) @db.Uuid
+  eventId            String   @map("event_id") @db.Uuid
+  userId             String   @map("user_id") @db.Uuid
+  requiredPermission String?  @map("required_permission") @db.VarChar(100)
+  staffScopeId       String?  @map("staff_scope_id") @db.Uuid
+  readAt             DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  event              NotificationEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user               User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  staffScope         StaffProfile? @relation(fields: [staffScopeId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId, readAt, createdAt])
+  @@map("staff_notifications")
+}
+
+model NotificationEmailDelivery {
+  id            String @id @default(uuid()) @db.Uuid
+  eventId       String @unique @map("event_id") @db.Uuid
+  recipient     String @db.VarChar(320)
+  sender        String @db.VarChar(320)
+  subject       String @db.VarChar(255)
+  body          String @db.VarChar(2000)
+  status        String @default("PENDING") @db.VarChar(20)
+  attempts      Int @default(0)
+  nextAttemptAt DateTime @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  leaseId       String? @map("lease_id") @db.Uuid
+  leaseUntil    DateTime? @map("lease_until") @db.Timestamptz(3)
+  acceptedAt    DateTime? @map("accepted_at") @db.Timestamptz(3)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  event         NotificationEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@map("notification_email_deliveries")
 }

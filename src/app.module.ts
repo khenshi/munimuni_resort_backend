@@ -1,3 +1,4 @@
+import { NotificationsModule } from './notifications/notifications.module';
 import { HrisModule } from './hris/hris.module';
 import { Module } from '@nestjs/common';
 import { AccommodationsModule } from './accommodations/accommodations.module';
@@ -83,6 +84,7 @@ import { HousekeepingInventoryModule } from './housekeeping-inventory/housekeepi
       }),
     }),
     PrismaModule,
+    NotificationsModule,
     HrisModule,
     BookingExtrasModule,
     HousekeepingModule,
