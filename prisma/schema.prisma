@@ -532,6 +532,13 @@ model GuestProfile {
 model Reservation {
   bookingType               BookingType                           @default(ADVANCE_RESERVATION) @map("booking_type")
   equipmentRentals          EquipmentRental[]
+  bookingVersion Int @default(0) @map("booking_version")
+  changes BookingChange[]
+  revisions BookingRevision[]
+  previews BookingChangePreview[]
+  management BookingManagement?
+  settlements BookingSettlement[]
+  financialAdjustments BookingFinancialAdjustment[]
   id                        String                                @id @default(uuid()) @db.Uuid
   bookingReference          String                                @unique @map("booking_reference") @db.VarChar(24)
   guestProfileId            String                                @map("guest_profile_id") @db.Uuid
@@ -854,6 +861,9 @@ model PaymentSubmission {
 }
 
 model PaymentRefund {
+  settlementId String? @map("settlement_id") @db.Uuid
+  settlement BookingSettlement? @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  evidence PaymentEvidence?
   id                     String        @id @default(uuid()) @db.Uuid
   reference              String        @unique @db.VarChar(32)
   paymentId              String        @map("payment_id") @db.Uuid
@@ -1404,6 +1414,8 @@ model HrisRequestEvent {
 }
 
 model PaymentEvidence {
+  refundId String? @unique @map("refund_id") @db.Uuid
+  refund PaymentRefund? @relation(fields: [refundId], references: [id], onDelete: Restrict)
   id                      String                 @id @default(uuid()) @db.Uuid
   paymentId               String?                @unique @map("payment_id") @db.Uuid
   payment                 Payment?               @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
@@ -1433,7 +1445,7 @@ model NotificationEvent {
   message          String   @db.VarChar(1000)
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   inbox            StaffNotification[]
-  delivery         NotificationEmailDelivery?
+  delivery         NotificationEmailDelivery[]
 
   @@map("notification_events")
 }
@@ -1457,7 +1469,9 @@ model StaffNotification {
 
 model NotificationEmailDelivery {
   id            String @id @default(uuid()) @db.Uuid
-  eventId       String @unique @map("event_id") @db.Uuid
+  eventId       String @map("event_id") @db.Uuid
+  recipientKey String @default("guest") @map("recipient_key") @db.VarChar(100)
+  reviewerUserId String? @map("reviewer_user_id") @db.Uuid
   recipient     String @db.VarChar(320)
   sender        String @db.VarChar(320)
   subject       String @db.VarChar(255)
@@ -1472,5 +1486,101 @@ model NotificationEmailDelivery {
   event         NotificationEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@index([status, nextAttemptAt])
+  @@unique([eventId, recipientKey])
   @@map("notification_email_deliveries")
+}
+
+model BookingManagement {
+  reservationId String @id @map("reservation_id") @db.Uuid
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  email String @db.VarChar(320)
+  challengeId String @map("challenge_id") @db.Uuid
+  otpHash String? @map("otp_hash") @db.VarChar(64)
+  otpExpiresAt DateTime @map("otp_expires_at") @db.Timestamptz(3)
+  delivered Boolean @default(false)
+  tokenHash String? @unique @map("token_hash") @db.VarChar(64)
+  tokenExpiresAt DateTime? @map("token_expires_at") @db.Timestamptz(3)
+  windowStartedAt DateTime @map("window_started_at") @db.Timestamptz(3)
+  lastSentAt DateTime @map("last_sent_at") @db.Timestamptz(3)
+  sendCount Int @map("send_count")
+  failedAttempts Int @map("failed_attempts")
+  @@map("booking_management")
+}
+model BookingChangePreview {
+  id String @id @default(uuid()) @db.Uuid
+  reservationId String @map("reservation_id") @db.Uuid
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  tokenHash String @unique @map("token_hash") @db.VarChar(64)
+  bookingVersion Int @map("booking_version")
+  kind String @db.VarChar(20)
+  proposal Json
+  guest Boolean
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  @@map("booking_change_previews")
+}
+model BookingChange {
+  id String @id @default(uuid()) @db.Uuid
+  reservationId String @map("reservation_id") @db.Uuid
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  kind String @db.VarChar(20)
+  status String @db.VarChar(30)
+  source String @db.VarChar(10)
+  bookingVersion Int @map("booking_version")
+  proposal Json
+  guestReason String? @map("guest_reason") @db.VarChar(1000)
+  internalReason String? @map("internal_reason") @db.VarChar(1000)
+  guestMessage String? @map("guest_message") @db.VarChar(1000)
+  actorUserId String? @map("actor_user_id") @db.Uuid
+  idempotencyKey String @unique @map("idempotency_key") @db.Uuid
+  decisionKey String? @unique @map("decision_key") @db.Uuid
+  decisionFingerprint String? @map("decision_fingerprint") @db.VarChar(64)
+  fingerprint String @db.VarChar(64)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  decidedAt DateTime? @map("decided_at") @db.Timestamptz(3)
+  revisions BookingRevision[]
+  settlement BookingSettlement?
+  @@index([reservationId, createdAt])
+  @@index([status, createdAt])
+  @@map("booking_changes")
+}
+model BookingRevision {
+  id String @id @default(uuid()) @db.Uuid
+  reservationId String @map("reservation_id") @db.Uuid
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  version Int
+  source String @db.VarChar(10)
+  actorUserId String? @map("actor_user_id") @db.Uuid
+  reason String @db.VarChar(1000)
+  changeId String? @map("change_id") @db.Uuid
+  change BookingChange? @relation(fields: [changeId], references: [id], onDelete: Restrict)
+  before Json
+  after Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@unique([reservationId, version])
+  @@map("booking_revisions")
+}
+model BookingSettlement {
+  id String @id @default(uuid()) @db.Uuid
+  reservationId String @map("reservation_id") @db.Uuid
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  changeId String @unique @map("change_id") @db.Uuid
+  change BookingChange @relation(fields: [changeId], references: [id], onDelete: Restrict)
+  agreedAmount Decimal @map("agreed_amount") @db.Decimal(12,2)
+  retainedFee Decimal @map("retained_fee") @db.Decimal(12,2)
+  reason String @db.VarChar(1000)
+  refunds PaymentRefund[]
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@map("booking_settlements")
+}
+model BookingFinancialAdjustment {
+  id String @id @default(uuid()) @db.Uuid
+  reservationId String @map("reservation_id") @db.Uuid
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  amount Decimal @db.Decimal(12,2)
+  kind String @db.VarChar(30)
+  reason String @db.VarChar(1000)
+  changeId String @map("change_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@index([reservationId])
+  @@map("booking_financial_adjustments")
 }

@@ -46,6 +46,8 @@ export const environmentSchema = z
     NOTIFICATIONS_ENABLED: booleanFromEnvironment.default(false),
     NOTIFICATION_EMAIL_ENABLED: booleanFromEnvironment.default(false),
     NOTIFICATION_WORKER_ENABLED: booleanFromEnvironment.default(false),
+    BOOKING_CHANGES_ENABLED: booleanFromEnvironment.default(false),
+    BOOKING_MANAGEMENT_SECRET: secret.optional(),
     PASSWORD_RECOVERY_ENABLED: booleanFromEnvironment.default(false),
     RESEND_API_KEY: z.string().trim().min(1).optional(),
     RESEND_FROM_EMAIL: z.email().optional(),
@@ -64,6 +66,34 @@ export const environmentSchema = z
     AUTH_COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('lax'),
   })
   .superRefine((environment, context) => {
+    if (environment.BOOKING_CHANGES_ENABLED) {
+      for (const key of [
+        'BOOKING_MANAGEMENT_SECRET',
+        'RESEND_API_KEY',
+        'RESEND_FROM_EMAIL',
+        'NOTIFICATIONS_ENABLED',
+        'NOTIFICATION_EMAIL_ENABLED',
+      ] as const) {
+        if (!environment[key])
+          context.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'Required when booking changes are enabled',
+          });
+      }
+      if (
+        [
+          environment.JWT_ACCESS_SECRET,
+          environment.JWT_REFRESH_SECRET,
+          environment.PASSWORD_RECOVERY_SECRET,
+        ].includes(environment.BOOKING_MANAGEMENT_SECRET)
+      )
+        context.addIssue({
+          code: 'custom',
+          path: ['BOOKING_MANAGEMENT_SECRET'],
+          message: 'Must differ from authentication and recovery secrets',
+        });
+    }
     if (environment.NOTIFICATION_EMAIL_ENABLED) {
       for (const key of ['RESEND_API_KEY', 'RESEND_FROM_EMAIL'] as const) {
         if (!environment[key])

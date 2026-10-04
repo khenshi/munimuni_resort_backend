@@ -1,4 +1,16 @@
 export const permissions = [
+  {
+    key: 'reservations:review_requests',
+    description: 'Review guest booking cancellation and amendment requests',
+  },
+  {
+    key: 'reservations:amend',
+    description: 'Amend bookings and manage revision holds',
+  },
+  {
+    key: 'reservations:cancel',
+    description: 'Cancel bookings with a required reason',
+  },
   { key: 'staff:read', description: 'View operational staff profiles' },
   {
     key: 'staff:manage',
@@ -248,6 +260,9 @@ export const roles = [
     name: 'Admin',
     description: 'Operational account administration',
     permissions: [
+      'reservations:review_requests',
+      'reservations:amend',
+      'reservations:cancel',
       'staff:read',
       'staff:manage',
       'hris:read',

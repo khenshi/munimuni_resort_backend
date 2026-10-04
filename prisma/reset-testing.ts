@@ -142,6 +142,7 @@ export async function main(
         await seedDemoData(tx);
         process.stdout.write('Seeding HRIS and housekeeping scenarios.\n');
         await seedTestingFixtures(tx);
+        await seedBookingChangeFixtures(tx);
         process.stdout.write('Restoring gallery links.\n');
         let preservedPhotos = 0;
         for (const { model, parent, field, rows } of saved) {
@@ -2733,4 +2734,82 @@ export async function seedNotificationFixtures(
       },
     });
   }
+}
+
+async function seedBookingChangeFixtures(tx: Prisma.TransactionClient) {
+  const reservation = await tx.reservation.findFirstOrThrow({
+    where: { status: 'CANCELLED' },
+  });
+  const expired = new Date(Date.now() - 172800000);
+  const change = await tx.bookingChange.create({
+    data: {
+      reservationId: reservation.id,
+      kind: 'CANCELLATION',
+      status: 'APPROVED',
+      source: 'STAFF',
+      bookingVersion: 0,
+      proposal: {},
+      internalReason: 'Development cancellation fixture',
+      guestMessage: 'Development cancellation fixture',
+      idempotencyKey: randomUUID(),
+      fingerprint: '0'.repeat(64),
+      createdAt: expired,
+      decidedAt: expired,
+    },
+  });
+  await tx.bookingRevision.create({
+    data: {
+      reservationId: reservation.id,
+      version: 0,
+      source: 'INITIAL',
+      reason: 'Development initial snapshot',
+      before: { bookingReference: reservation.bookingReference },
+      after: { bookingReference: reservation.bookingReference },
+    },
+  });
+  await tx.bookingFinancialAdjustment.create({
+    data: {
+      reservationId: reservation.id,
+      changeId: change.id,
+      amount: reservation.totalAmount.negated(),
+      kind: 'CANCELLATION_SETTLEMENT',
+      reason: 'Development cancelled balance',
+    },
+  });
+  await tx.bookingSettlement.create({
+    data: {
+      reservationId: reservation.id,
+      changeId: change.id,
+      agreedAmount: '0.00',
+      retainedFee: '0.00',
+      reason: 'Development settlement',
+    },
+  });
+  await tx.bookingChangePreview.create({
+    data: {
+      reservationId: reservation.id,
+      tokenHash: createHash('sha256').update(randomUUID()).digest('hex'),
+      bookingVersion: 0,
+      kind: 'CANCELLATION',
+      proposal: {},
+      guest: false,
+      expiresAt: expired,
+    },
+  });
+  await tx.bookingManagement.create({
+    data: {
+      reservationId: reservation.id,
+      email: 'expired@example.invalid',
+      challengeId: randomUUID(),
+      otpHash: null,
+      otpExpiresAt: expired,
+      delivered: false,
+      tokenHash: null,
+      tokenExpiresAt: null,
+      windowStartedAt: expired,
+      lastSentAt: expired,
+      sendCount: 1,
+      failedAttempts: 0,
+    },
+  });
 }

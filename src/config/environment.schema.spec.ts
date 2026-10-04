@@ -164,4 +164,29 @@ describe('notification configuration', () => {
       }),
     ).toThrow('NOTIFICATION_EMAIL_ENABLED');
   });
+  it('requires booking email capture and a distinct management secret when enabled', () => {
+    const enabled = {
+      ...validEnvironment,
+      BOOKING_CHANGES_ENABLED: 'true',
+      BOOKING_MANAGEMENT_SECRET:
+        'dedicated-booking-secret-with-at-least-32-characters',
+      NOTIFICATIONS_ENABLED: 'true',
+      NOTIFICATION_EMAIL_ENABLED: 'true',
+      RESEND_API_KEY: 'fake-api-key',
+      RESEND_FROM_EMAIL: 'sender@example.com',
+    };
+    expect(validateEnvironment(enabled).BOOKING_CHANGES_ENABLED).toBe(true);
+    expect(() =>
+      validateEnvironment({
+        ...enabled,
+        BOOKING_MANAGEMENT_SECRET: accessSecret,
+      }),
+    ).toThrow();
+    expect(() =>
+      validateEnvironment({ ...enabled, NOTIFICATION_EMAIL_ENABLED: 'false' }),
+    ).toThrow();
+    expect(() =>
+      validateEnvironment({ ...enabled, RESEND_API_KEY: undefined }),
+    ).toThrow();
+  });
 });
