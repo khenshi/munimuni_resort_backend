@@ -10,10 +10,149 @@ use `YYYY-MM-DD`, and clock values use `HH:mm` in `Asia/Manila`. Send only
 fields documented by Swagger, and handle validation, authentication,
 permission, conflict, and throttling responses explicitly.
 
+## Guest booking management and staff amendments
+
+This backend milestone adds verified guest requests and authorized staff changes;
+frontend implementation is separate. All routes below use `/api/v1`. Recovery
+OTP credentials and booking-management credentials are separate.
+
+### Guest flow
+
+1. Collect the booking reference and its **current contact email**. `POST
+   /public/booking-management/otp` accepts `{bookingReference, email}` and returns
+   a generic `202` confirmation even for unknown, limited or undeliverable bookings.
+2. `POST /public/booking-management/otp/verify` accepts the same fields plus a
+   six-digit **string** `otp`. It returns `{managementToken, expiresAt}`. Keep this
+   token in memory and send `Authorization: Bearer <managementToken>` on the
+   remaining guest routes. Do not persist it in browser storage or URLs.
+3. `POST /public/booking-management/preview` accepts `{kind, details?}`. For
+   `CANCELLATION`, omit details. For `AMENDMENT`, send the complete proposed
+   package, dates, guest count, first/last name, email, phone, special requests
+   and selected extras. Swagger defines exact fields and extra quantities.
+4. Display the server's `proposal`, `balanceDue`, `maximumRefund`, booking version
+   and preview expiry. Submit `POST /public/booking-management/requests` with
+   `{previewToken, reason, idempotencyKey}`. Use a fresh UUID for each intended
+   submission and retain it during retries.
+5. Show `GET /public/booking-management/requests?page=1&limit=20` history.
+   `POST /public/booking-management/requests/:id/withdraw` withdraws a pending
+   guest request. History contains guest-safe messages and settlement amounts,
+   never internal staff reasons or private evidence.
+
+OTP expiry is ten minutes; resend cooldown is 60 seconds, with five sends and
+five incorrect attempts per hour. Resending preserves failure limits. A successful
+verification consumes the code; management tokens last 15 minutes. Contact-email
+changes and cancellation revoke management access. Request a new OTP after expiry
+or contact changes. Codes are activated only after Resend acceptance.
+
+One unresolved request or revision hold is allowed per booking. States are
+`PENDING`, `AWAITING_CONTACT`, `APPROVED`, `REJECTED`, `WITHDRAWN`, and
+`SUPERSEDED`. Pending requests preserve the effective booking and inventory.
+Previews reserve nothing. Requests are only applicable before check-in.
+
+### Staff review and direct actions
+
+| Route | Permission |
+| --- | --- |
+| `GET /booking-change-requests`, `GET /booking-change-requests/:id` | `reservations:review_requests` |
+| `POST /booking-change-requests/:id/approve`, `POST .../:id/reject` | `reservations:review_requests` |
+| `POST /reservations/:id/change-preview` | `reservations:amend` or `reservations:cancel`, according to kind |
+| `POST /reservations/:id/amend` | `reservations:amend` |
+| `POST /reservations/:id/cancel` | `reservations:cancel` |
+| `POST /reservations/:id/revision-hold` | `reservations:amend` |
+| `POST /reservations/:id/revision-hold/:changeId/dismiss` | `reservations:amend` |
+| `GET /reservations/:id/revisions` | `reservations:amend` |
+
+Approval accepts `{internalReason, guestMessage, agreedRefundAmount,
+idempotencyKey}`. Direct amendment/cancellation additionally requires a staff
+`previewToken`. Refund amounts are decimal strings, including `"0.00"` when
+nothing is agreed. Rejection and hold dismissal require both reasons/messages;
+creating a hold also requires an idempotency UUID. Keep internal reasons separate
+from guest-visible copy. Reusing an idempotency key with changed content fails.
+
+Admin and Superadmin receive the new permissions through migration and seeds.
+Refund recording still requires `payments:refund`. The existing status endpoint
+cannot bypass the cancellation service: cancellation requires its nested
+cancellation decision, preview and cancel permission in addition to its existing
+update permission. Prefer the dedicated cancellation endpoint.
+
+`AWAITING_CONTACT` is a separate revision flag, preserving the booking's status,
+details and inventory. Read `changeStatus` on booking details. Stay readiness
+reports `BOOKING_REQUEST_PENDING` or `AWAITING_CONTACT`; both block check-in.
+Direct staff amendments/cancellations supersede outstanding cases atomically;
+dismissing a hold preserves the booking. Staff decisions and revisions are saved
+with actor, reason and before/after history.
+
+Unchanged packages/extras retain saved rates. Newly selected packages/extras use
+rates frozen at preview creation; approval honors that proposal. Saved schedules
+remain unless the package or arrival-related extras change. Approval rechecks
+catalog eligibility, occupants and inventory while excluding the booking's own
+assignments. It never deletes registered occupants. Correct occupants before
+reducing guest count below their count. Stale versions or unavailable inventory
+return `409`; obtain a fresh preview rather than silently editing a proposal.
+More expensive amendments take effect immediately, retain revised inventory and
+create a balance due that blocks check-in. Revised bookings use full settlement
+and clear legacy deposit deadlines; no automatic payment or refund is initiated.
+
+### Settlement and manual refunds
+
+Reviewers record the externally agreed refund amount and reason. Cancellation
+cannot refund more than net payments; amendments cannot refund more than excess
+payments after revised charges and outstanding promises. The remainder becomes
+an explicit retained cancellation/change fee. Append-only adjustments remove a
+cancelled booking's original obligation without changing historical payments.
+
+Request details include `settlement` with `id`, `agreedAmount`, `retainedFee`,
+`refundedAmount` and `remainingAmount`. Payment history exposes
+`refundSettlements` and `financialAdjustmentsTotal`, including for Finance users
+without request-review access. An approved settlement is an obligation, not a
+paid refund. Use server balances: outstanding refund promises are excluded from
+money available to settle booking charges.
+
+`POST /payments/:id/refunds` accepts `settlementId` along with the existing
+amount, method, reason and optional idempotency key. Once a booking has a settlement, link every payout to its originating payment
+and settlement, including after an agreement has been fully paid. Multiple
+partial payouts across payments are allowed within both remaining limits. Every
+non-cash method requires `externalReference`; cash records staff-attested
+in-person payment. Agreement and actual money transfer occur externally.
+
+JSON works without evidence. Optional multipart `file` accepts JPEG/PNG/WebP up
+to 5 MB and requires an idempotency key; other fields retain their Swagger names.
+Screenshots are private. Authorized payment readers use
+`GET /payment-refunds/:id/evidence` for `{url, expiresAt}` valid for five minutes.
+Do not cache or expose that link publicly. Refund responses expose `hasEvidence`.
+Voiding a linked refund restores the outstanding obligation; ledger history is
+preserved. Payment voiding cannot bypass an outstanding refund promise.
+
+### Notifications, errors and rollout
+
+Guest submissions notify the inbox and email of active users with
+`reservations:review_requests`. Queued reviewer emails recheck active account,
+current address and permission before delivery; revoked recipients are suppressed.
+Guests receive submission, withdrawal, approval, rejection, supersession, direct
+change, cancellation and refund/correction emails. Contact-email changes notify
+both previous and new addresses. Internal reasons and evidence stay private.
+Outbox recipient fan-out preserves per-recipient provider idempotency and retries.
+
+Handle `400` validation/invalid OTP, `401` management-token expiry or revocation,
+`403` staff permission denial, `404` missing/inaccessible resources, `409` stale
+versions, open cases, inventory or settlement conflicts, `429` IP throttling,
+and `503` feature disabled. Preserve a retry's payload and idempotency key.
+
+Apply `20261004000000_booking_changes` **before deploying this backend**, even
+with the feature disabled: existing booking/payment selectors use its tables.
+It backfills initial revisions, preserves existing outbox deliveries, and grants
+review/amend/cancel to Admin/Superadmin. `BOOKING_CHANGES_ENABLED=false` is the
+default. Enabling requires `BOOKING_MANAGEMENT_SECRET` (at least 32 characters,
+distinct from JWT and recovery secrets), valid Resend credentials/sender,
+`NOTIFICATIONS_ENABLED=true` and `NOTIFICATION_EMAIL_ENABLED=true`. Enable the
+notification worker before rollout. Validate migrations and competing operations
+on an explicitly approved disposable database, then verify live delivery with a
+verified sender. No migration or live provider check was run for this milestone.
+
 ## Guest and staff notifications
 
 Guests receive transactional emails through Resend at the booking/request contact
-email. Staff receive an in-app inbox only. Guests continue booking without
+email. Staff receive an in-app inbox. Guest booking amendment/cancellation submissions also email active request reviewers. Guests continue booking without
 accounts; walk-ins without an email remain valid and receive no email.
 
 | Event group | Guest emails | Staff inbox recipients |
@@ -67,7 +206,7 @@ after marking items read; opening the inbox alone does not mark everything read.
 This version uses REST polling and does not provide push or live socket events.
 
 Use `resourceType` and `resourceId` to navigate to the existing relevant screen.
-`RESERVATION` opens booking details, `BOOKING_PAYMENT_REQUEST` and
+`BOOKING_CHANGE` opens the booking change review/detail screen. `RESERVATION` opens booking details, `BOOKING_PAYMENT_REQUEST` and
 `PAYMENT_SUBMISSION` open their review screens, `EQUIPMENT_RENTAL` opens rental
 details, and `HOUSEKEEPING_TASK` opens task details. `DUTY_ROSTER` and
 `STAFF_LEAVE` schedule alerts open the employee's own duties/calendar screen;
@@ -90,8 +229,7 @@ and event capture. Guest email capture additionally requires
 `NOTIFICATION_EMAIL_ENABLED=true`, `RESEND_API_KEY`, and `RESEND_FROM_EMAIL`
 (a verified sender address). Set `NOTIFICATION_WORKER_ENABLED=true` on the
 backend process that should drain the guest email outbox. All three flags
-default to false. Enabling the worker requires both other flags; staff email is
-never enabled by these settings. Events that occur while capture or email is
+default to false. Enabling the worker requires both other flags. Staff email is limited to guest booking-management submissions when that feature is enabled. Events that occur while capture or email is
 disabled are not backfilled later.
 
 Events and inbox/outbox records are saved in the same transaction as the

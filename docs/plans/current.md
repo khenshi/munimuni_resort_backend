@@ -1,13 +1,52 @@
 # Current Plan: MuniMuni Resort Management API
 
-**Status:** Guest/staff notifications and email OTP password recovery are implemented locally; booking-safe unit deactivation and walk-in/shared-evidence backends are implemented. Notification/recovery rollout and the remaining frontend work are pending.
+**Status:** Guest booking requests, staff amendments and linked manual refund settlements are implemented locally; rollout verification is pending. Guest/staff notifications and email OTP password recovery are implemented locally; booking-safe unit deactivation and walk-in/shared-evidence backends are implemented. Notification/recovery rollout and the remaining frontend work are pending.
 
-**Last updated:** 2026-10-03
+**Last updated:** 2026-10-04
+
+## Guest booking requests and authorized staff amendments
+
+Implemented: booking-scoped Resend OTP and memory-token access; frozen change
+previews; pending guest requests/history/withdrawal; permission-protected staff
+review, direct amendment/cancellation and awaiting-contact holds; immutable
+revisions and stale-version checks. Pending cases block check-in while preserving
+original inventory. Approved amendments atomically transfer assignments, preserve
+saved rates where applicable and expose additional balances. Staff reasons are
+required and separated from guest-safe messages.
+
+Cancellation/change settlements record agreed refunds and retained fees through
+append-only adjustments. Linked manual refunds support partial payouts across
+payments, mandatory online references and optional private image evidence.
+Voids restore refund obligations. Payment summaries reserve outstanding refund
+promises. Outbox fan-out sends guest outcome notices and reviewer submission
+emails; queued reviewer eligibility is rechecked before sending.
+
+Migration `20261004000000_booking_changes` is prepared, **unapplied**. It includes
+workflow/history, settlement/evidence, outbox fan-out, initial revision backfill,
+constraints and Admin/Superadmin permission grants. Apply before deployment even
+while disabled. `BOOKING_CHANGES_ENABLED` defaults to false; activation requires
+a distinct booking-management secret, Resend configuration, notification capture,
+email capture and a running worker. No new dependency, configured database write,
+push or live provider call was made. Implementation is recorded in separate
+local commits for database/configuration, notifications, payments, booking
+workflows and documentation.
+
+Frontend implementation, real PostgreSQL migration/concurrency checks and live
+email/media verification remain pending. Concurrency checks require an explicitly
+approved disposable database and must cover competing approvals, amendments,
+check-in and refunds. See the [frontend workflow](../frontend-integration-guide.md#guest-booking-management-and-staff-amendments).
+
+Local verification passed: lint, production build, Prisma schema validation,
+standalone seed type checks, 695 unit tests across 67 suites and 227 HTTP E2E
+tests across 32 suites. Generated OpenAPI routes, guest/staff privacy boundaries,
+examples and optional multipart refund evidence were inspected. Providers and
+persistence are mocked; these checks do not establish real PostgreSQL
+lock/constraint behavior.
 
 ## Guest and staff notifications
 
 Implemented locally: guests receive booking/payment/stay emails through Resend;
-staff receive an in-app inbox only, including housekeeping assignments,
+staff receive an in-app inbox; guest booking-management submissions additionally email authorized reviewers. Inbox coverage includes housekeeping assignments,
 published HRIS duties/day-off schedules and duties released for approved leave.
 Guests keep the existing account-free booking workflow. Profiles without an
 active linked login account have no staff inbox delivery. Walk-ins without
@@ -30,7 +69,7 @@ cover rental financial events while preserving their separate ledger rules.
 Migration `20261003040000_notifications` is prepared but unapplied. All feature
 flags default to false: `NOTIFICATIONS_ENABLED`, `NOTIFICATION_EMAIL_ENABLED`,
 and `NOTIFICATION_WORKER_ENABLED`. Email/worker activation requires valid
-Resend credentials and a verified sender; staff email remains excluded. No
+Resend credentials and a verified sender; staff email is limited to the approved booking-management review workflow. No
 new dependency was added. Operational reset fixtures cover the new tables and
 safe expired/terminal outbox samples; inactive recovery state also preserves the
 reset's existing all-table coverage check without issuing recovery credentials.

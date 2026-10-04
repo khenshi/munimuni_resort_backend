@@ -139,3 +139,12 @@ PAYMENT_EVIDENCE_TEST_CONTAINER='approved-container-name' npm run verify:payment
 The isolated verification run uses a local WebSocket-to-PostgreSQL proxy for the
 existing Neon adapter. A plain local PostgreSQL URL alone is insufficient for
 that adapter; no adapter or dependency was added to the application.
+
+## Booking change fixtures
+
+The operational reset also covers booking management, previews, changes,
+revisions, settlements and financial adjustments. Its sample cancelled booking
+has a zero agreed refund and an explicit obligation adjustment. Preview and OTP
+state is expired with no usable management token; sample email uses `.invalid`.
+These fixtures do not send email, upload media or demonstrate real payouts.
+Run the reset only against an explicitly approved disposable target.
