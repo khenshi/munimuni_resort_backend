@@ -2,6 +2,8 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { MediaService } from '../media/media.service';
+import { ImageFileValidator } from '../media/image-file.validator';
 import { PaymentsService } from './payments.service';
 import { ReservationConfirmationService } from '../reservations/reservation-confirmation.service';
 
@@ -66,6 +68,7 @@ const reservationRecord = (overrides: Record<string, unknown> = {}) => ({
 
 describe('PaymentsService', () => {
   const database = {
+    bookingSettlement: { findUnique: jest.fn() },
     reservation: { findUnique: jest.fn() },
     payment: {
       findUnique: jest.fn(),
@@ -89,6 +92,20 @@ describe('PaymentsService', () => {
     database as unknown as PrismaService,
     audit as unknown as AuditService,
     confirmation as unknown as ReservationConfirmationService,
+  );
+  const media = {
+    uploadAuthenticatedImage: jest.fn(),
+    deleteAuthenticatedImage: jest.fn(),
+    createAuthenticatedImageUrl: jest.fn(),
+  };
+  const validator = { validate: jest.fn() };
+  const evidenceService = new PaymentsService(
+    database as unknown as PrismaService,
+    audit as unknown as AuditService,
+    confirmation as unknown as ReservationConfirmationService,
+    undefined,
+    media as unknown as MediaService,
+    validator as unknown as ImageFileValidator,
   );
   const dto = {
     amount: '2000.00',
@@ -508,5 +525,180 @@ describe('PaymentsService', () => {
         {},
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+  it('limits a linked manual payout to the remaining agreed obligation', async () => {
+    const settlementId = '4337e393-0511-430b-b4cf-e9a290e00471';
+    const payment = paymentRecord();
+    database.payment.findUnique.mockResolvedValue({ reservationId });
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({ payments: [payment] }),
+    );
+    database.bookingSettlement.findUnique.mockResolvedValue({
+      id: settlementId,
+      reservationId,
+      agreedAmount: new Prisma.Decimal(200),
+      refunds: [],
+    });
+    await expect(
+      service.recordRefund(
+        actor,
+        payment.id,
+        {
+          amount: '201.00',
+          method: 'CASH',
+          reason: 'Agreed refund',
+          refundedAt: '2026-01-03T01:30:00.000Z',
+          settlementId,
+        },
+        {},
+      ),
+    ).rejects.toThrow('refundable');
+    expect(database.paymentRefund.create).not.toHaveBeenCalled();
+  });
+  it('requires settlement linkage even after a zero refund agreement', async () => {
+    const payment = paymentRecord();
+    database.payment.findUnique.mockResolvedValue({ reservationId });
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({
+        payments: [payment],
+        settlements: [{ agreedAmount: new Prisma.Decimal(0), refunds: [] }],
+      }),
+    );
+    await expect(
+      service.recordRefund(
+        actor,
+        payment.id,
+        {
+          amount: '1.00',
+          method: 'CASH',
+          reason: 'Manual payout',
+          refundedAt: '2026-01-03T01:30:00.000Z',
+        },
+        {},
+      ),
+    ).rejects.toThrow('settlement');
+  });
+  it('cleans up uploaded refund evidence when recording rolls back', async () => {
+    const payment = paymentRecord();
+    database.payment.findUnique.mockResolvedValue({ reservationId });
+    database.paymentRefund.findUnique.mockResolvedValue(null);
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({ payments: [payment] }),
+    );
+    media.uploadAuthenticatedImage.mockResolvedValue({
+      publicId: 'private/refund',
+      providerAssetId: 'asset',
+      format: 'png',
+      mimeType: 'image/png',
+      width: 10,
+      height: 10,
+      sizeBytes: 10,
+    });
+    database.paymentRefund.create.mockResolvedValue(
+      refundRecord({ evidence: { id: 'evidence' } }),
+    );
+    audit.record.mockRejectedValueOnce(new Error('Audit unavailable'));
+    const file = {
+      buffer: Buffer.from('image'),
+      mimetype: 'image/png',
+      size: 5,
+    } as Express.Multer.File;
+    await expect(
+      evidenceService.recordRefund(
+        actor,
+        payment.id,
+        {
+          amount: '500.00',
+          method: 'CASH',
+          reason: 'Manual payout',
+          refundedAt: '2026-01-03T01:30:00.000Z',
+          idempotencyKey: dto.idempotencyKey,
+        },
+        {},
+        file,
+      ),
+    ).rejects.toThrow('Audit unavailable');
+    expect(validator.validate).toHaveBeenCalledWith(file);
+    expect(media.deleteAuthenticatedImage).toHaveBeenCalledWith(
+      'private/refund',
+    );
+  });
+  it('requires idempotency for optional refund evidence', async () => {
+    database.payment.findUnique.mockResolvedValue({ reservationId });
+    await expect(
+      evidenceService.recordRefund(
+        actor,
+        paymentRecord().id,
+        {
+          amount: '1.00',
+          method: 'CASH',
+          reason: 'Manual payout',
+          refundedAt: '2026-01-03T01:30:00.000Z',
+        },
+        {},
+        { buffer: Buffer.from('image') } as Express.Multer.File,
+      ),
+    ).rejects.toThrow('idempotency');
+    expect(media.uploadAuthenticatedImage).not.toHaveBeenCalled();
+  });
+  it('requires linking manual refunds while an agreed obligation remains outstanding', async () => {
+    const payment = paymentRecord();
+    database.payment.findUnique.mockResolvedValue({ reservationId });
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({
+        payments: [payment],
+        settlements: [
+          {
+            id: 'settlement',
+            agreedAmount: new Prisma.Decimal(200),
+            refunds: [],
+          },
+        ],
+      }),
+    );
+    await expect(
+      service.recordRefund(
+        actor,
+        payment.id,
+        {
+          amount: '100.00',
+          method: 'CASH',
+          reason: 'Agreed refund',
+          refundedAt: '2026-01-03T01:30:00.000Z',
+        },
+        {},
+      ),
+    ).rejects.toThrow('outstanding settlement');
+  });
+  it('requires a reference for online refunds even when called outside DTO validation', async () => {
+    database.payment.findUnique.mockResolvedValue({ reservationId });
+    await expect(
+      service.recordRefund(
+        actor,
+        paymentRecord().id,
+        {
+          amount: '100.00',
+          method: 'BANK_TRANSFER',
+          reason: 'Refund',
+          refundedAt: '2026-01-03T01:30:00.000Z',
+        },
+        {},
+      ),
+    ).rejects.toThrow('require a reference');
+    expect(database.paymentRefund.create).not.toHaveBeenCalled();
+  });
+  it('blocks voiding money backing an outstanding refund promise', async () => {
+    const payment = paymentRecord();
+    database.payment.findUnique.mockResolvedValue({ reservationId });
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({
+        payments: [payment],
+        settlements: [{ agreedAmount: new Prisma.Decimal(200), refunds: [] }],
+      }),
+    );
+    await expect(
+      service.voidPayment(actor, payment.id, { reason: 'Correction' }, {}),
+    ).rejects.toThrow('refund is owed');
+    expect(database.payment.update).not.toHaveBeenCalled();
   });
 });

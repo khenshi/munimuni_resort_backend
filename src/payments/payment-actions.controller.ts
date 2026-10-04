@@ -1,5 +1,12 @@
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ImageUploadErrorInterceptor } from '../media/image-upload-error.interceptor';
+import { MAX_IMAGE_SIZE_BYTES } from '../media/media.types';
+import { RefundEvidenceResponseDto } from './dto/payments.dto';
 import {
   Body,
+  Get,
+  UploadedFile,
+  UseInterceptors,
   Controller,
   HttpCode,
   HttpStatus,
@@ -7,7 +14,13 @@ import {
   Post,
   Req,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBody,
+  ApiConsumes,
+  ApiBearerAuth,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Request } from 'express';
 import { ZodResponse } from 'nestjs-zod';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
@@ -66,8 +79,51 @@ export class PaymentActionsController {
   }
 
   @Post(':id/refunds')
+  @UseInterceptors(
+    ImageUploadErrorInterceptor,
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_IMAGE_SIZE_BYTES, files: 1, fields: 10 },
+    }),
+  )
   @RequirePermissions('payments:refund')
   @ApiOperation({ summary: 'Record a full or partial payment refund' })
+  @ApiConsumes('application/json', 'multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['amount', 'method', 'reason', 'refundedAt'],
+      properties: {
+        amount: { type: 'string', example: '500.00' },
+        method: {
+          type: 'string',
+          enum: ['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER'],
+        },
+        externalReference: {
+          type: 'string',
+          description: 'Required for every non-cash refund',
+        },
+        reason: { type: 'string' },
+        refundedAt: { type: 'string', format: 'date-time' },
+        settlementId: {
+          type: 'string',
+          format: 'uuid',
+          description:
+            'Required when the booking has an outstanding refund obligation',
+        },
+        idempotencyKey: {
+          type: 'string',
+          format: 'uuid',
+          description: 'Required with evidence uploads',
+        },
+        file: {
+          type: 'string',
+          format: 'binary',
+          description: 'Optional JPEG, PNG or WebP, at most 5 MB',
+        },
+      },
+    },
+  })
   @ApiValidationError()
   @ApiNotFoundError('Payment not found')
   @ApiConflictError('Refund exceeds the payment refundable amount')
@@ -81,6 +137,7 @@ export class PaymentActionsController {
     @CurrentUser() actor: AccessTokenPayload,
     @Param() params: FinancialRecordIdParamsDto,
     @Body() dto: RecordRefundDto,
+    @UploadedFile() file: Express.Multer.File | undefined,
     @Req() request: Request,
   ) {
     return this.payments.recordRefund(
@@ -88,6 +145,7 @@ export class PaymentActionsController {
       params.id,
       dto,
       this.context(request),
+      file,
     );
   }
 
@@ -106,6 +164,16 @@ export class PaymentActionsController {
 @Controller('payment-refunds')
 export class PaymentRefundActionsController {
   constructor(private readonly payments: PaymentsService) {}
+  @Get(':id/evidence')
+  @RequirePermissions('payments:read')
+  @ApiOperation({
+    summary: 'Retrieve a short-lived private refund evidence link',
+  })
+  @ApiNotFoundError('Refund evidence not found')
+  @ZodResponse({ status: HttpStatus.OK, type: RefundEvidenceResponseDto })
+  evidence(@Param() p: FinancialRecordIdParamsDto) {
+    return this.payments.refundEvidence(p.id);
+  }
 
   @Post(':id/void')
   @HttpCode(HttpStatus.OK)

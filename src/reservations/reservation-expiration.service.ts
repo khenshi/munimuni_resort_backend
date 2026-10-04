@@ -1,3 +1,4 @@
+import { bookingFinancialSelect } from '../payments/payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import { Optional, Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
@@ -11,6 +12,7 @@ const expirationSelect = {
   status: true,
   paymentDeadline: true,
   requiredDepositAmount: true,
+  ...bookingFinancialSelect,
   totalAmount: true,
   payments: {
     select: {
@@ -65,7 +67,9 @@ export class ReservationExpirationService {
         !reservation.paymentDeadline ||
         reservation.paymentDeadline > new Date() ||
         reservation.paymentSubmissions.length > 0 ||
-        calculatePaymentSummary(reservation).netPaidAmount.greaterThanOrEqualTo(
+        calculatePaymentSummary(
+          reservation,
+        ).availablePaidAmount.greaterThanOrEqualTo(
           reservation.requiredDepositAmount,
         )
       ) {

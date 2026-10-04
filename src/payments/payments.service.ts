@@ -1,3 +1,8 @@
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import { MediaService } from '../media/media.service';
+import { ImageFileValidator } from '../media/image-file.validator';
+import { MediaUploadResult } from '../media/media.types';
+import { bookingFinancialSelect } from './payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   BadRequestException,
@@ -34,6 +39,8 @@ const staffSelect = {
 } satisfies Prisma.UserSelect;
 
 const refundSelect = {
+  settlementId: true,
+  evidence: { select: { id: true } },
   id: true,
   paymentId: true,
   reference: true,
@@ -77,6 +84,7 @@ const paymentSelect = {
 const reservationFinancialSelect = {
   id: true,
   bookingReference: true,
+  ...bookingFinancialSelect,
   totalAmount: true,
   additionalCharges: { select: { subtotal: true } },
   status: true,
@@ -118,6 +126,11 @@ export class PaymentsService {
     private readonly audit: AuditService,
     private readonly confirmation: ReservationConfirmationService,
     @Optional() private readonly notifications?: NotificationPublisherService,
+    @Optional() private readonly media?: MediaService,
+    @Optional() private readonly imageValidator?: ImageFileValidator,
+    @Optional()
+    @InjectPinoLogger(PaymentsService.name)
+    private readonly logger?: PinoLogger,
   ) {}
 
   async findHistory(reservationId: string): Promise<PaymentHistoryResponseDto> {
@@ -316,6 +329,18 @@ export class PaymentsService {
         if (payment.voidedAt) {
           return this.toMutationResponse(reservation, payment);
         }
+        if (
+          reservation.settlements?.some((s) =>
+            s.agreedAmount.greaterThan(
+              s.refunds
+                .filter((r) => !r.voidedAt)
+                .reduce((v, r) => v.add(r.amount), new Prisma.Decimal(0)),
+            ),
+          )
+        )
+          throw new ConflictException(
+            'Payment cannot be voided while a refund is owed',
+          );
         if (payment.refunds.some(({ voidedAt }) => !voidedAt)) {
           throw new ConflictException(
             'Payment cannot be voided while it has active refunds',
@@ -384,6 +409,7 @@ export class PaymentsService {
     paymentId: string,
     dto: RecordRefundDto,
     context: SessionContext,
+    file?: Express.Multer.File,
   ): Promise<PaymentMutationResponseDto> {
     const owner = await this.prisma.payment.findUnique({
       where: { id: paymentId },
@@ -391,10 +417,40 @@ export class PaymentsService {
     });
     if (!owner) throw new NotFoundException('Payment not found');
     const reservationId = this.requireReservationId(owner.reservationId);
-    const fingerprint = this.refundFingerprint(paymentId, dto);
+    if (dto.method !== 'CASH' && !dto.externalReference)
+      throw new BadRequestException('Online refunds require a reference');
+    if (file && !dto.idempotencyKey)
+      throw new BadRequestException(
+        'Evidence uploads require an idempotency key',
+      );
+    if (file) this.imageValidator!.validate(file);
+    const fingerprint = this.refundFingerprint(paymentId, dto, file);
+    const existing = dto.idempotencyKey
+      ? await this.prisma.paymentRefund.findUnique({
+          where: { idempotencyKey: dto.idempotencyKey },
+          select: refundSelect,
+        })
+      : null;
+    if (existing)
+      return this.prisma.$transaction((tx) =>
+        this.resolveExistingRefund(
+          tx,
+          existing,
+          paymentId,
+          reservationId,
+          fingerprint,
+        ),
+      );
+    let uploaded: MediaUploadResult | undefined;
+    if (file)
+      uploaded = await this.media!.uploadAuthenticatedImage({
+        file,
+        target: { resourceType: 'refund-evidence', resourceId: paymentId },
+      });
 
+    let persisted = false;
     try {
-      return await this.prisma.$transaction(
+      const result = await this.prisma.$transaction(
         async (transaction) => {
           await this.lockReservation(transaction, reservationId);
           if (dto.idempotencyKey) {
@@ -428,9 +484,32 @@ export class PaymentsService {
             (sum, refund) => (refund.voidedAt ? sum : sum.add(refund.amount)),
             new Prisma.Decimal(0),
           );
+          let settlementRemaining: Prisma.Decimal | undefined;
+          if (dto.settlementId) {
+            const settlement = await transaction.bookingSettlement.findUnique({
+              where: { id: dto.settlementId },
+              include: { refunds: true },
+            });
+            if (!settlement || settlement.reservationId !== reservationId)
+              throw new BadRequestException(
+                'Settlement does not belong to this booking',
+              );
+            settlementRemaining = settlement.agreedAmount.sub(
+              settlement.refunds
+                .filter((r) => !r.voidedAt)
+                .reduce((v, r) => v.add(r.amount), new Prisma.Decimal(0)),
+            );
+          } else if (reservation.settlements?.length) {
+            throw new BadRequestException(
+              'Link this refund to an outstanding settlement',
+            );
+          }
           const refundable = payment.amount.sub(activeRefunds);
           const amount = new Prisma.Decimal(dto.amount);
-          if (amount.greaterThan(refundable)) {
+          if (
+            amount.greaterThan(refundable) ||
+            (settlementRemaining && amount.greaterThan(settlementRemaining))
+          ) {
             throw new ConflictException(
               'Refund exceeds the payment refundable amount',
             );
@@ -440,6 +519,22 @@ export class PaymentsService {
             data: {
               reference: this.generateRefundReference(),
               paymentId,
+              settlementId: dto.settlementId,
+              ...(uploaded
+                ? {
+                    evidence: {
+                      create: {
+                        providerAssetId: uploaded.providerAssetId,
+                        publicId: uploaded.publicId,
+                        format: uploaded.format,
+                        mimeType: uploaded.mimeType,
+                        width: uploaded.width,
+                        height: uploaded.height,
+                        sizeBytes: uploaded.sizeBytes,
+                      },
+                    },
+                  }
+                : {}),
               amount,
               method: dto.method,
               externalReference: dto.externalReference ?? null,
@@ -453,6 +548,7 @@ export class PaymentsService {
             },
             select: refundSelect,
           });
+          persisted = true;
           await this.audit.record(
             {
               actorUserId: actor.sub,
@@ -496,6 +592,12 @@ export class PaymentsService {
           return this.toMutationResponse(
             {
               ...reservation,
+              settlements:
+                reservation.settlements?.map((s) =>
+                  s.id === dto.settlementId
+                    ? { ...s, refunds: [...s.refunds, refund] }
+                    : s,
+                ) ?? [],
               payments: reservation.payments.map((entry) =>
                 entry.id === paymentId ? updatedPayment : entry,
               ),
@@ -505,7 +607,22 @@ export class PaymentsService {
         },
         { timeout: 10_000 },
       );
+      if (uploaded && !persisted) {
+        try {
+          await this.media!.deleteAuthenticatedImage(uploaded.publicId);
+        } catch {
+          this.logger?.warn({ event: 'refund_evidence_cleanup_failed' });
+        }
+      }
+      return result;
     } catch (error: unknown) {
+      if (uploaded) {
+        try {
+          await this.media!.deleteAuthenticatedImage(uploaded.publicId);
+        } catch {
+          this.logger?.warn({ event: 'refund_evidence_cleanup_failed' });
+        }
+      }
       return this.resolveConcurrentRefundIdempotency(
         error,
         dto.idempotencyKey,
@@ -600,6 +717,19 @@ export class PaymentsService {
         return this.toMutationResponse(
           {
             ...reservation,
+            settlements:
+              reservation.settlements?.map((s) =>
+                s.id === refund.settlementId
+                  ? {
+                      ...s,
+                      refunds: s.refunds.map((r) =>
+                        r.id === refundId
+                          ? { ...r, voidedAt: updatedRefund.voidedAt }
+                          : r,
+                      ),
+                    }
+                  : s,
+              ) ?? [],
             payments: reservation.payments.map((entry) =>
               entry.id === payment.id ? updatedPayment : entry,
             ),
@@ -718,6 +848,22 @@ export class PaymentsService {
     reservation: FinancialReservation,
   ): PaymentHistoryResponseDto {
     return {
+      financialAdjustmentsTotal: (reservation.financialAdjustments ?? [])
+        .reduce((v, x) => v.add(x.amount), new Prisma.Decimal(0))
+        .toFixed(2),
+      refundSettlements: (reservation.settlements ?? []).map((x) => {
+        const refunded = x.refunds
+          .filter((r) => !r.voidedAt)
+          .reduce((v, r) => v.add(r.amount), new Prisma.Decimal(0));
+        return {
+          id: x.id,
+          changeId: x.changeId,
+          agreedAmount: x.agreedAmount.toFixed(2),
+          retainedFee: x.retainedFee.toFixed(2),
+          refundedAmount: refunded.toFixed(2),
+          remainingAmount: x.agreedAmount.sub(refunded).toFixed(2),
+        };
+      }),
       reservation: {
         id: reservation.id,
         bookingReference: reservation.bookingReference,
@@ -779,6 +925,8 @@ export class PaymentsService {
         method: refund.method,
         externalReference: refund.externalReference,
         reason: refund.reason,
+        settlementId: refund.settlementId ?? null,
+        hasEvidence: !!refund.evidence,
         refundedAt: refund.refundedAt.toISOString(),
         recordedBy: refund.recordedBy,
         voidedAt: refund.voidedAt?.toISOString() ?? null,
@@ -787,6 +935,22 @@ export class PaymentsService {
         createdAt: refund.createdAt.toISOString(),
       })),
       createdAt: payment.createdAt.toISOString(),
+    };
+  }
+
+  async refundEvidence(id: string) {
+    const evidence = await this.prisma.paymentEvidence.findUnique({
+      where: { refundId: id },
+    });
+    if (!evidence) throw new NotFoundException('Refund evidence not found');
+    const expiresAt = new Date(Date.now() + 300000);
+    return {
+      url: this.media!.createAuthenticatedImageUrl(
+        evidence.publicId,
+        evidence.format,
+        Math.floor(+expiresAt / 1000),
+      ),
+      expiresAt: expiresAt.toISOString(),
     };
   }
 
@@ -807,11 +971,19 @@ export class PaymentsService {
       .digest('hex');
   }
 
-  private refundFingerprint(paymentId: string, dto: RecordRefundDto): string {
+  private refundFingerprint(
+    paymentId: string,
+    dto: RecordRefundDto,
+    file?: Express.Multer.File,
+  ): string {
     return createHash('sha256')
       .update(
         JSON.stringify({
           paymentId,
+          settlementId: dto.settlementId ?? null,
+          evidenceHash: file
+            ? createHash('sha256').update(file.buffer).digest('hex')
+            : null,
           amount: dto.amount,
           method: dto.method,
           externalReference: dto.externalReference ?? null,

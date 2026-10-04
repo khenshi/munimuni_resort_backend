@@ -10,6 +10,11 @@ export type PaymentState = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'REFUNDED';
 
 export interface PaymentLedgerSnapshot {
   totalAmount: Prisma.Decimal;
+  financialAdjustments?: Array<{ amount: Prisma.Decimal }>;
+  settlements?: Array<{
+    agreedAmount: Prisma.Decimal;
+    refunds: Array<{ amount: Prisma.Decimal; voidedAt: Date | null }>;
+  }>;
   additionalCharges?: Array<{ subtotal: Prisma.Decimal }>;
   payments: Array<{
     amount: Prisma.Decimal;
@@ -19,6 +24,7 @@ export interface PaymentLedgerSnapshot {
 }
 
 export interface DecimalPaymentSummary {
+  availablePaidAmount: Prisma.Decimal;
   paidAmount: Prisma.Decimal;
   refundedAmount: Prisma.Decimal;
   netPaidAmount: Prisma.Decimal;
@@ -42,7 +48,13 @@ export function calculatePaymentSummary(
     (sum, charge) => sum.add(charge.subtotal),
     zero,
   );
-  const payableTotal = reservation.totalAmount.add(additionalTotal);
+  const adjustments = (reservation.financialAdjustments ?? []).reduce(
+    (v, x) => v.add(x.amount),
+    zero,
+  );
+  const payableTotal = reservation.totalAmount
+    .add(additionalTotal)
+    .add(adjustments);
   const paidAmount = reservation.payments.reduce(
     (sum, payment) => (payment.voidedAt ? sum : sum.add(payment.amount)),
     zero,
@@ -59,9 +71,21 @@ export function calculatePaymentSummary(
     zero,
   );
   const netPaidAmount = paidAmount.sub(refundedAmount);
-  const rawBalance = payableTotal.sub(netPaidAmount);
+  const owed = (reservation.settlements ?? []).reduce(
+    (v, s) =>
+      v.add(
+        s.agreedAmount.sub(
+          s.refunds
+            .filter((r) => !r.voidedAt)
+            .reduce((a, r) => a.add(r.amount), zero),
+        ),
+      ),
+    zero,
+  );
+  const rawBalance = payableTotal.sub(netPaidAmount.sub(owed));
 
   return {
+    availablePaidAmount: Prisma.Decimal.max(0, netPaidAmount.sub(owed)),
     paidAmount,
     refundedAmount,
     netPaidAmount,
@@ -70,7 +94,7 @@ export function calculatePaymentSummary(
       payableTotal,
       paidAmount,
       refundedAmount,
-      netPaidAmount,
+      netPaidAmount.sub(owed),
     ),
   };
 }
@@ -100,3 +124,17 @@ function paymentState(
   }
   return netPaid.equals(total) ? 'PAID' : 'PARTIALLY_PAID';
 }
+
+export const bookingFinancialSelect = {
+  additionalCharges: { select: { subtotal: true } },
+  financialAdjustments: { select: { amount: true } },
+  settlements: {
+    select: {
+      id: true,
+      changeId: true,
+      retainedFee: true,
+      agreedAmount: true,
+      refunds: { select: { id: true, amount: true, voidedAt: true } },
+    },
+  },
+} satisfies Prisma.ReservationSelect;

@@ -1,3 +1,4 @@
+import { bookingFinancialSelect } from './payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   BadRequestException,
@@ -41,6 +42,7 @@ const reservationSelect = {
   id: true,
   status: true,
   paymentDeadline: true,
+  ...bookingFinancialSelect,
   totalAmount: true,
   additionalCharges: { select: { subtotal: true } },
   payments: {

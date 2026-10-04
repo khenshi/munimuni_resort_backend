@@ -1,3 +1,4 @@
+import { bookingFinancialSelect } from './payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   BadRequestException,
@@ -50,6 +51,7 @@ const reviewSelect = {
       contactFirstName: true,
       contactLastName: true,
       contactEmail: true,
+      ...bookingFinancialSelect,
       totalAmount: true,
       requiredDepositAmount: true,
       paymentDeadline: true,
@@ -71,6 +73,7 @@ const lockedSubmissionSelect = {
   reservation: {
     select: {
       status: true,
+      ...bookingFinancialSelect,
       totalAmount: true,
       payments: {
         select: {

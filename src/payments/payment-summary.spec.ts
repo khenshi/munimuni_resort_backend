@@ -73,4 +73,50 @@ describe('payment summary', () => {
 
     expect(states).toEqual(['UNPAID', 'PAID', 'REFUNDED']);
   });
+  it('reconciles cancelled payable amounts and promised refunds without fabricating debt', () => {
+    const summary = calculatePaymentSummary({
+      totalAmount: new Prisma.Decimal(1000),
+      financialAdjustments: [{ amount: new Prisma.Decimal(-800) }],
+      payments: [
+        { amount: new Prisma.Decimal(1000), voidedAt: null, refunds: [] },
+      ],
+      settlements: [{ agreedAmount: new Prisma.Decimal(800), refunds: [] }],
+    });
+    expect(summary.balanceDue.toFixed(2)).toBe('0.00');
+    expect(summary.netPaidAmount.toFixed(2)).toBe('1000.00');
+    expect(summary.state).toBe('PAID');
+  });
+  it('reserves promised refunds when a later amendment needs additional payment', () => {
+    const summary = calculatePaymentSummary({
+      totalAmount: new Prisma.Decimal(1200),
+      payments: [
+        { amount: new Prisma.Decimal(1000), voidedAt: null, refunds: [] },
+      ],
+      settlements: [{ agreedAmount: new Prisma.Decimal(200), refunds: [] }],
+    });
+    expect(summary.balanceDue.toFixed(2)).toBe('400.00');
+  });
+  it('counts a linked refund exactly once after payout and restores its obligation after voiding', () => {
+    const amount = new Prisma.Decimal(200);
+    const base = {
+      totalAmount: new Prisma.Decimal(800),
+      payments: [
+        {
+          amount: new Prisma.Decimal(1000),
+          voidedAt: null,
+          refunds: [{ amount, voidedAt: null as Date | null }],
+        },
+      ],
+      settlements: [
+        {
+          agreedAmount: amount,
+          refunds: [{ amount, voidedAt: null as Date | null }],
+        },
+      ],
+    };
+    expect(calculatePaymentSummary(base).balanceDue.toFixed(2)).toBe('0.00');
+    base.payments[0].refunds[0].voidedAt = new Date();
+    base.settlements[0].refunds[0].voidedAt = new Date();
+    expect(calculatePaymentSummary(base).balanceDue.toFixed(2)).toBe('0.00');
+  });
 });

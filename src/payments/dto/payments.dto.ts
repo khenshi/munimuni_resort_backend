@@ -57,6 +57,8 @@ const refundResponse = z
     method: paymentMethod,
     externalReference: z.string().nullable(),
     reason: z.string(),
+    settlementId: id.nullable().optional(),
+    hasEvidence: z.boolean().optional(),
     refundedAt: z.iso.datetime(),
     recordedBy: staffSummary,
     createdAt: z.iso.datetime(),
@@ -130,18 +132,41 @@ export class VoidFinancialRecordDto extends createZodDto(
 ) {}
 
 export class RecordRefundDto extends createZodDto(
-  z.object({
-    amount: positiveMoney,
-    method: paymentMethod,
-    externalReference: optionalText(150),
-    reason: z.string().trim().min(1).max(500),
-    refundedAt: transactionTime,
-    idempotencyKey: z.uuid().optional(),
-  }),
+  z
+    .object({
+      settlementId: id.optional(),
+      amount: positiveMoney,
+      method: paymentMethod,
+      externalReference: optionalText(150),
+      reason: z.string().trim().min(1).max(500),
+      refundedAt: transactionTime,
+      idempotencyKey: z.uuid().optional(),
+    })
+    .strict()
+    .refine((v) => v.method === 'CASH' || Boolean(v.externalReference), {
+      path: ['externalReference'],
+      message: 'Online refunds require a reference',
+    }),
 ) {}
 
 export class PaymentHistoryResponseDto extends createZodDto(
   z.object({
+    refundSettlements: z
+      .array(
+        z.object({
+          id: z.uuid(),
+          changeId: z.uuid(),
+          agreedAmount: money,
+          retainedFee: money,
+          refundedAmount: money,
+          remainingAmount: money,
+        }),
+      )
+      .optional(),
+    financialAdjustmentsTotal: z
+      .string()
+      .regex(/^-?\d{1,10}\.\d{2}$/)
+      .optional(),
     reservation: z.object({
       id,
       bookingReference: z.string(),
@@ -159,4 +184,8 @@ export class RecordPaymentResponseDto extends createZodDto(
 
 export class PaymentMutationResponseDto extends createZodDto(
   paymentMutationResponse,
+) {}
+
+export class RefundEvidenceResponseDto extends createZodDto(
+  z.object({ url: z.url(), expiresAt: z.iso.datetime() }),
 ) {}

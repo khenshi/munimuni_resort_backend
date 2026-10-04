@@ -1,3 +1,4 @@
+import { bookingFinancialSelect } from '../payments/payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   blockingUnitAssignmentsWhere,
@@ -22,6 +23,7 @@ const confirmationSelect = {
   packageType: true,
   startDate: true,
   endDate: true,
+  ...bookingFinancialSelect,
   totalAmount: true,
   requiredDepositAmount: true,
   payments: { select: paymentSummaryPaymentsSelect },
@@ -74,7 +76,8 @@ export class ReservationConfirmationService {
     if (!reservation || reservation.status !== ReservationStatus.PENDING) {
       return { state: 'ALREADY_FINALIZED' };
     }
-    const netPaidAmount = calculatePaymentSummary(reservation).netPaidAmount;
+    const netPaidAmount =
+      calculatePaymentSummary(reservation).availablePaidAmount;
     if (netPaidAmount.lessThan(reservation.requiredDepositAmount)) {
       return { state: 'NOT_ELIGIBLE' };
     }
