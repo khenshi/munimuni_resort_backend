@@ -521,7 +521,7 @@ describe('ReservationManagementService', () => {
           { status: 'CANCELLED' },
           {},
         ),
-      ).rejects.toThrow(`Reservation cannot move from ${status} to CANCELLED`);
+      ).rejects.toThrow('Use the reason-required cancellation workflow');
       expect(database.reservation.update).not.toHaveBeenCalled();
     },
   );

@@ -1,3 +1,4 @@
+import { bookingFinancialSelect } from '../payments/payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   ConflictException,
@@ -24,6 +25,10 @@ import type {
 } from './dto/reservation-stays.dto';
 
 const staySelect = {
+  changes: {
+    where: { status: { in: ['PENDING', 'AWAITING_CONTACT'] } },
+    select: { id: true, status: true },
+  },
   id: true,
   status: true,
   packageType: true,
@@ -32,6 +37,7 @@ const staySelect = {
   checkInTime: true,
   checkOutTime: true,
   guestCount: true,
+  ...bookingFinancialSelect,
   totalAmount: true,
   additionalCharges: { select: { subtotal: true } },
   payments: { select: paymentSummaryPaymentsSelect },
@@ -258,6 +264,10 @@ export class ReservationStaysService {
     const summary = toPaymentSummaryResponse(calculatePaymentSummary(record));
     const checkIn: StayBlocker[] = [],
       checkOut: StayBlocker[] = [];
+    if (record.changes?.some((x) => x.status === 'PENDING'))
+      checkIn.push('BOOKING_REQUEST_PENDING');
+    if (record.changes?.some((x) => x.status === 'AWAITING_CONTACT'))
+      checkIn.push('AWAITING_CONTACT');
     if (record.status !== 'CONFIRMED') checkIn.push('WRONG_STATUS');
     if (record.status !== 'CHECKED_IN') checkOut.push('WRONG_STATUS');
     if (

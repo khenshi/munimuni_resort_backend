@@ -47,6 +47,8 @@ import { HousekeepingInventoryModule } from './housekeeping-inventory/housekeepi
               'req.body.email',
               'req.body.otp',
               'req.body.resetToken',
+              'req.body.previewToken',
+              'req.body.managementToken',
               'req.body.password',
               'req.body.currentPassword',
               'req.body.newPassword',

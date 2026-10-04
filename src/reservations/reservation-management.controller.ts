@@ -1,5 +1,10 @@
+import { BookingManagementService } from '../booking-management/booking-management.service';
+import { DirectBookingChangeDto } from '../booking-management/dto/booking-management.dto';
 import {
   Body,
+  Optional,
+  ForbiddenException,
+  ServiceUnavailableException,
   Controller,
   Get,
   HttpStatus,
@@ -50,7 +55,10 @@ import {
 @ApiProtectedErrors()
 @Controller('reservations')
 export class ReservationManagementController {
-  constructor(private readonly reservations: ReservationManagementService) {}
+  constructor(
+    private readonly reservations: ReservationManagementService,
+    @Optional() private readonly changes?: BookingManagementService,
+  ) {}
 
   @Post()
   @RequirePermissions('reservations:create')
@@ -114,6 +122,16 @@ export class ReservationManagementController {
     @Body() dto: UpdateReservationStatusDto,
     @Req() request: Request,
   ): Promise<StaffReservationResponseDto> {
+    if (dto.status === 'CANCELLED') {
+      if (!actor.permissions.includes('reservations:cancel'))
+        throw new ForbiddenException('Insufficient cancellation permission');
+      if (!this.changes)
+        throw new ServiceUnavailableException('Booking changes are disabled');
+      const decision = DirectBookingChangeDto.schema.parse(dto.cancellation);
+      return this.changes
+        .apply(params.id, null, decision, actor.sub, 'CANCELLATION')
+        .then(() => this.reservations.findOne(params.id));
+    }
     return this.reservations.updateStatus(
       actor,
       params.id,

@@ -14,6 +14,7 @@ describe('ReservationsService availability', () => {
     reservationUnitOccupancy: { findMany: jest.fn().mockResolvedValue([]) },
     package: { findFirst: jest.fn() },
     bookingExtra: { findMany: jest.fn() },
+    bookingRevision: { create: jest.fn() },
     reservation: {
       aggregate: jest.fn(),
       create: jest.fn(),
@@ -785,4 +786,105 @@ describe('ReservationsService availability', () => {
       expect(response.available).toBe(overlap);
     },
   );
+  it('keeps saved overnight and extra rates when current catalog prices change', async () => {
+    const extraId = '18cad0fb-c0f6-4198-9715-0809d5d5de46';
+    database.package.findFirst.mockResolvedValue({
+      id: roomSnapshot.package.id,
+      name: 'Changed catalog name',
+      slug: 'room',
+      type: 'OVERNIGHT',
+      pricingMode: 'FIXED',
+      basePrice: new Prisma.Decimal(2500),
+      weekdayPricePerGuest: null,
+      weekendPricePerGuest: null,
+      includedGuests: null,
+      maxGuests: 8,
+      status: 'ACTIVE',
+      inclusions: [],
+      requirements: [],
+    });
+    database.bookingExtra.findMany.mockResolvedValue([
+      {
+        id: extraId,
+        name: 'New label',
+        status: 'INACTIVE',
+        applicablePackageTypes: ['OVERNIGHT'],
+        pricingMode: 'PER_NIGHT',
+        price: new Prisma.Decimal(200),
+        effect: 'NONE',
+        earlyCheckInTime: null,
+        maxQuantity: null,
+      },
+    ]);
+    const saved = {
+      ...roomSnapshot,
+      version: 3 as const,
+      schedule: { checkInTime: '14:00', checkOutTime: '12:00' },
+      extras: [
+        {
+          id: extraId,
+          name: 'Saved extra',
+          pricingMode: 'PER_NIGHT' as const,
+          unitPrice: '30.00',
+          quantity: 1,
+          subtotal: '30.00',
+          effect: 'NONE' as const,
+          earlyCheckInTime: null,
+        },
+      ],
+    };
+    const result = await service.preparePaymentRequest(
+      database as unknown as Prisma.TransactionClient,
+      {
+        packageId: roomSnapshot.package.id,
+        startDate: '2030-01-01',
+        endDate: '2030-01-03',
+        guestCount: 2,
+        firstName: 'Guest',
+        lastName: 'Person',
+        email: 'guest@example.com',
+        phone: '+639171234567',
+        selectedExtras: [{ extraId }],
+      },
+      saved,
+    );
+    expect(result.snapshot.pricing.packageSubtotal).toBe('2400.00');
+    expect(result.snapshot.pricing.extrasSubtotal).toBe('60.00');
+    expect(result.snapshot.extras[0].name).toBe('Saved extra');
+    expect(result.snapshot.package.name).toBe('Saved Room Package');
+  });
+  it('snapshots current rates for a newly selected package', async () => {
+    const newPackageId = '18cad0fb-c0f6-4198-9715-0809d5d5de46';
+    database.package.findFirst.mockResolvedValue({
+      id: newPackageId,
+      name: 'New package',
+      slug: 'new-room',
+      type: 'OVERNIGHT',
+      pricingMode: 'FIXED',
+      basePrice: new Prisma.Decimal(2500),
+      weekdayPricePerGuest: null,
+      weekendPricePerGuest: null,
+      includedGuests: null,
+      maxGuests: 8,
+      status: 'ACTIVE',
+      inclusions: [],
+      requirements: [],
+    });
+    const result = await service.preparePaymentRequest(
+      database as unknown as Prisma.TransactionClient,
+      {
+        packageId: newPackageId,
+        startDate: '2030-01-01',
+        endDate: '2030-01-03',
+        guestCount: 2,
+        firstName: 'Guest',
+        lastName: 'Person',
+        email: 'guest@example.com',
+        phone: '+639171234567',
+      },
+      roomSnapshot,
+    );
+    expect(result.snapshot.pricing.packageSubtotal).toBe('5000.00');
+    expect(result.snapshot.package.name).toBe('New package');
+  });
 });

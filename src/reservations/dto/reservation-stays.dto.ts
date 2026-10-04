@@ -5,6 +5,8 @@ import { stayScheduleSchema } from '../stay-schedule';
 import { paymentSummarySchema } from '../../payments/dto/payments.dto';
 
 export const stayBlockerSchema = z.enum([
+  'BOOKING_REQUEST_PENDING',
+  'AWAITING_CONTACT',
   'WRONG_STATUS',
   'OUTSIDE_BOOKED_DATES',
   'BEFORE_CHECK_IN_TIME',

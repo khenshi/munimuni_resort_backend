@@ -1,0 +1,1228 @@
+import { GuestProfilesService } from '../guests/guest-profiles.service';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  createHmac,
+  randomBytes,
+  randomInt,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Environment } from '../config/environment.schema';
+import { Prisma, BookingChange } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { ReservationsService } from '../reservations/reservations.service';
+import {
+  BookingPaymentSnapshot,
+  bookingPaymentSnapshotSchema,
+} from '../reservations/booking-payment-snapshot';
+import { calculatePaymentSummary } from '../payments/payment-summary';
+import { NotificationPublisherService } from '../notifications/notification-publisher.service';
+import { findOverdueOccupiedUnits } from '../reservations/unit-occupancy';
+import { SettingsService } from '../settings/settings.service';
+import {
+  BookingOtpDto,
+  VerifyBookingOtpDto,
+  BookingPreviewDto,
+  SubmitBookingChangeDto,
+  DirectBookingChangeDto,
+  BookingDecisionDto,
+  RejectBookingChangeDto,
+  BookingHoldDto,
+  BookingChangeListQueryDto,
+  StaffBookingChangeResponseDto,
+  BookingRevisionsResponseDto,
+} from './dto/booking-management.dto';
+
+const include = {
+  extras: true,
+  inclusions: true,
+  accommodationRequirements: { include: { unitAssignments: true } },
+  occupants: true,
+  additionalCharges: true,
+  financialAdjustments: true,
+  settlements: { include: { refunds: true } },
+  payments: { include: { refunds: true } },
+} satisfies Prisma.ReservationInclude;
+type Booking = Prisma.ReservationGetPayload<{ include: typeof include }>;
+const openStatuses = ['PENDING', 'AWAITING_CONTACT'];
+const invalid = 'Booking management credential is invalid or expired';
+
+@Injectable()
+export class BookingManagementService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService<Environment, true>,
+    private readonly reservations: ReservationsService,
+    private readonly audit: AuditService,
+    private readonly notifications: NotificationPublisherService,
+    private readonly settings: SettingsService,
+    private readonly profiles: GuestProfilesService,
+  ) {}
+  enabled() {
+    if (!this.config.get('BOOKING_CHANGES_ENABLED', { infer: true }))
+      throw new ServiceUnavailableException('Booking changes are disabled');
+  }
+  hash(value: string) {
+    return createHmac(
+      'sha256',
+      this.config.getOrThrow('BOOKING_MANAGEMENT_SECRET', { infer: true }),
+    )
+      .update(value)
+      .digest('hex');
+  }
+  async lock(tx: Prisma.TransactionClient, id: string) {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation:${id}`},0))::text AS lock`;
+  }
+  async booking(tx: Prisma.TransactionClient, id: string) {
+    const b = await tx.reservation.findUnique({ where: { id }, include });
+    if (!b) throw new NotFoundException('Reservation not found');
+    return b;
+  }
+  eligible(b: Booking) {
+    if (!['PENDING', 'CONFIRMED'].includes(b.status))
+      throw new ConflictException(
+        'Only bookings before check-in can be changed',
+      );
+  }
+  async requestOtp(dto: BookingOtpDto) {
+    this.enabled();
+    const started = Date.now();
+    const message =
+      'If the booking is eligible, a management code will be sent to its contact email.';
+    try {
+      const candidate = await this.prisma.reservation.findFirst({
+        where: {
+          bookingReference: dto.bookingReference,
+          contactEmail: dto.email,
+          status: { in: ['PENDING', 'CONFIRMED'] },
+        },
+        select: { id: true },
+      });
+      if (!candidate) return { message };
+      const challenge = await this.prisma.$transaction(async (tx) => {
+        await this.lock(tx, candidate.id);
+        const b = await this.booking(tx, candidate.id);
+        if (
+          b.contactEmail !== dto.email ||
+          !['PENDING', 'CONFIRMED'].includes(b.status)
+        )
+          return null;
+        const previous = await tx.bookingManagement.findUnique({
+          where: { reservationId: b.id },
+        });
+        const now = new Date();
+        const same =
+          previous &&
+          now.getTime() - previous.windowStartedAt.getTime() < 3600000;
+        if (
+          previous &&
+          (now.getTime() - previous.lastSentAt.getTime() < 60000 ||
+            (same && (previous.sendCount >= 5 || previous.failedAttempts >= 5)))
+        )
+          return null;
+        const otp = randomInt(1000000).toString().padStart(6, '0');
+        const challengeId = randomUUID();
+        await tx.bookingManagement.upsert({
+          where: { reservationId: b.id },
+          update: {
+            email: dto.email,
+            challengeId,
+            otpHash: this.hash(`${challengeId}:${otp}`),
+            otpExpiresAt: new Date(Date.now() + 600000),
+            delivered: false,
+            tokenHash: null,
+            tokenExpiresAt: null,
+            windowStartedAt: same ? previous.windowStartedAt : now,
+            lastSentAt: now,
+            sendCount: same ? previous.sendCount + 1 : 1,
+            failedAttempts: same ? previous.failedAttempts : 0,
+          },
+          create: {
+            reservationId: b.id,
+            email: dto.email,
+            challengeId,
+            otpHash: this.hash(`${challengeId}:${otp}`),
+            otpExpiresAt: new Date(Date.now() + 600000),
+            windowStartedAt: now,
+            lastSentAt: now,
+            sendCount: 1,
+            failedAttempts: 0,
+          },
+        });
+        return { otp, challengeId };
+      });
+      if (!challenge) return { message };
+      let accepted = false;
+      try {
+        const response = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${this.config.getOrThrow('RESEND_API_KEY', { infer: true })}`,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': `booking-management/${challenge.challengeId}`,
+          },
+          body: JSON.stringify({
+            from: this.config.getOrThrow('RESEND_FROM_EMAIL', { infer: true }),
+            to: [dto.email],
+            subject: 'MuniMuni booking management code',
+            text: `Your code is ${challenge.otp}. It expires in 10 minutes. Do not share it.`,
+          }),
+          signal: AbortSignal.timeout(2000),
+        });
+        accepted = response.ok;
+        await response.body?.cancel();
+      } catch {
+        accepted = false;
+      }
+      await this.prisma.bookingManagement.updateMany({
+        where: {
+          reservationId: candidate.id,
+          challengeId: challenge.challengeId,
+        },
+        data: { delivered: accepted, ...(!accepted ? { otpHash: null } : {}) },
+      });
+      return { message };
+    } finally {
+      await delay(Math.max(0, 3000 - (Date.now() - started)));
+    }
+  }
+  async verifyOtp(dto: VerifyBookingOtpDto) {
+    this.enabled();
+    const candidate = await this.prisma.reservation.findFirst({
+      where: { bookingReference: dto.bookingReference },
+      select: { id: true },
+    });
+    if (!candidate) throw new BadRequestException(invalid);
+    const result = await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, candidate.id);
+      const b = await this.booking(tx, candidate.id);
+      const state = await tx.bookingManagement.findUnique({
+        where: { reservationId: b.id },
+      });
+      if (
+        !state ||
+        state.email !== dto.email ||
+        b.contactEmail !== dto.email ||
+        !['PENDING', 'CONFIRMED'].includes(b.status) ||
+        !state.delivered ||
+        !state.otpHash ||
+        state.otpExpiresAt.getTime() <= Date.now() ||
+        state.failedAttempts >= 5
+      )
+        return null;
+      if (
+        !timingSafeEqual(
+          Buffer.from(state.otpHash, 'hex'),
+          Buffer.from(this.hash(`${state.challengeId}:${dto.otp}`), 'hex'),
+        )
+      ) {
+        await tx.bookingManagement.update({
+          where: { reservationId: b.id },
+          data: { failedAttempts: { increment: 1 } },
+        });
+        return null;
+      }
+      const managementToken = randomBytes(32).toString('hex');
+      const expiresAt = new Date(Date.now() + 900000);
+      await tx.bookingManagement.update({
+        where: { reservationId: b.id },
+        data: {
+          otpHash: null,
+          tokenHash: this.hash(managementToken),
+          tokenExpiresAt: expiresAt,
+        },
+      });
+      return { managementToken, expiresAt: expiresAt.toISOString() };
+    });
+    if (!result) throw new BadRequestException(invalid);
+    return result;
+  }
+  async authorize(tx: Prisma.TransactionClient, token: string) {
+    this.enabled();
+    if (!/^[a-f0-9]{64}$/.test(token)) throw new UnauthorizedException(invalid);
+    const state = await tx.bookingManagement.findUnique({
+      where: { tokenHash: this.hash(token) },
+    });
+    if (!state) throw new UnauthorizedException(invalid);
+    await this.lock(tx, state.reservationId);
+    const b = await this.booking(tx, state.reservationId);
+    const live = await tx.bookingManagement.findUnique({
+      where: { reservationId: b.id },
+    });
+    if (
+      live?.tokenHash !== this.hash(token) ||
+      !live.tokenExpiresAt ||
+      live.tokenExpiresAt.getTime() <= Date.now() ||
+      live.email !== b.contactEmail ||
+      b.status === 'CANCELLED'
+    )
+      throw new UnauthorizedException(invalid);
+    return b;
+  }
+  snapshot(b: Booking): BookingPaymentSnapshot {
+    return bookingPaymentSnapshotSchema.parse({
+      version: 3,
+      schedule: { checkInTime: b.checkInTime, checkOutTime: b.checkOutTime },
+      package: {
+        id: b.packageId,
+        name: b.packageName,
+        type: b.packageType,
+        pricingMode: b.pricingMode,
+        basePrice: b.packageBasePrice?.toFixed(2) ?? null,
+        entrancePricePerGuest: b.entrancePricePerGuest?.toFixed(2) ?? null,
+        includedGuests: b.includedGuests,
+        inclusions: b.inclusions.map((x) => ({
+          text: x.text,
+          position: x.position,
+        })),
+        accommodationRequirements: b.accommodationRequirements.map((x) => ({
+          accommodationTypeId: x.accommodationTypeId,
+          accommodationTypeName: x.accommodationTypeName,
+          maxGuestsPerUnit: x.maxGuestsPerUnit,
+          quantity: x.quantity,
+        })),
+      },
+      stay: {
+        startDate: b.startDate.toISOString().slice(0, 10),
+        endDate: b.endDate.toISOString().slice(0, 10),
+        guestCount: b.guestCount,
+        numberOfNights:
+          b.packageType === 'OVERNIGHT'
+            ? Math.round((+b.endDate - +b.startDate) / 86400000)
+            : 0,
+      },
+      contact: {
+        firstName: b.contactFirstName,
+        lastName: b.contactLastName,
+        email: b.contactEmail,
+        phone: b.contactPhone,
+      },
+      specialRequests: b.specialRequests,
+      extras: b.extras
+        .sort((a, c) => a.position - c.position)
+        .map((x) => ({
+          id: x.bookingExtraId,
+          name: x.name,
+          pricingMode: x.pricingMode,
+          unitPrice: x.unitPrice.toFixed(2),
+          quantity: x.quantity,
+          subtotal: x.subtotal.toFixed(2),
+          effect: x.effect,
+          earlyCheckInTime: x.earlyCheckInTime,
+        })),
+      pricing: {
+        chargedEntranceGuestCount: b.chargedEntranceGuestCount,
+        packageSubtotal: b.packageSubtotal.toFixed(2),
+        entranceSubtotal: b.entranceSubtotal.toFixed(2),
+        extrasSubtotal: b.extrasSubtotal.toFixed(2),
+        totalAmount: b.totalAmount.toFixed(2),
+      },
+      policy: { fullPaymentRequired: true, dayTourDailyCapacity: 1 },
+    });
+  }
+  historySnapshot(b: Booking) {
+    return {
+      ...this.snapshot(b),
+      status: b.status,
+      assignments: b.accommodationRequirements.flatMap((r) =>
+        r.unitAssignments.map((x) => ({
+          id: x.id,
+          requirementId: r.id,
+          accommodationUnitId: x.accommodationUnitId,
+          startDate: x.startDate.toISOString().slice(0, 10),
+          endDate: x.endDate.toISOString().slice(0, 10),
+          blocksAvailability: x.blocksAvailability,
+        })),
+      ),
+      additionalCharges: b.additionalCharges.map((x) => ({
+        id: x.id,
+        subtotal: x.subtotal.toFixed(2),
+      })),
+    };
+  }
+  owed(b: Booking) {
+    return b.settlements.reduce(
+      (sum, x) =>
+        sum.add(
+          x.agreedAmount.sub(
+            x.refunds
+              .filter((r) => !r.voidedAt)
+              .reduce((v, r) => v.add(r.amount), new Prisma.Decimal(0)),
+          ),
+        ),
+      new Prisma.Decimal(0),
+    );
+  }
+  payable(b: Booking) {
+    return b.totalAmount
+      .add(
+        b.additionalCharges.reduce(
+          (v, x) => v.add(x.subtotal),
+          new Prisma.Decimal(0),
+        ),
+      )
+      .add(
+        b.financialAdjustments.reduce(
+          (v, x) => v.add(x.amount),
+          new Prisma.Decimal(0),
+        ),
+      );
+  }
+  async allocation(
+    tx: Prisma.TransactionClient,
+    b: Booking,
+    s: BookingPaymentSnapshot,
+    apply: boolean,
+  ) {
+    const keys = new Set<string>();
+    for (const snap of [this.snapshot(b), s]) {
+      if (snap.package.type === 'DAY_TOUR')
+        keys.add(`day-tour:${snap.stay.startDate}`);
+      for (const r of snap.package.accommodationRequirements)
+        keys.add(`accommodation-type:${r.accommodationTypeId}`);
+    }
+    for (const key of [...keys].sort())
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},0))::text AS lock`;
+    const catalog = await tx.package.findUnique({
+      where: { id: s.package.id },
+      select: { status: true, maxGuests: true },
+    });
+    if (
+      !catalog ||
+      (s.package.id !== b.packageId && catalog.status !== 'ACTIVE')
+    )
+      throw new ConflictException('Package is unavailable');
+    if (
+      s.package.type === 'OVERNIGHT' &&
+      (s.package.id !== b.packageId || s.stay.guestCount !== b.guestCount) &&
+      catalog.maxGuests !== null &&
+      s.stay.guestCount > catalog.maxGuests
+    )
+      throw new ConflictException('Guest limit exceeded');
+    if (s.package.type === 'DAY_TOUR') {
+      const settings = await this.settings.get(tx);
+      const booked = await tx.reservation.aggregate({
+        where: {
+          id: { not: b.id },
+          packageType: 'DAY_TOUR',
+          startDate: new Date(s.stay.startDate),
+          status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+        },
+        _sum: { guestCount: true },
+      });
+      const held = await tx.bookingPaymentRequest.aggregate({
+        where: {
+          packageType: 'DAY_TOUR',
+          startDate: new Date(s.stay.startDate),
+          status: 'PENDING_REVIEW',
+        },
+        _sum: { guestCount: true },
+      });
+      if (
+        (booked._sum.guestCount ?? 0) +
+          (held._sum.guestCount ?? 0) +
+          s.stay.guestCount >
+        settings.dayTourDailyCapacity
+      )
+        throw new ConflictException('Day tour capacity exceeded');
+    }
+    const candidates = await tx.accommodationUnit.findMany({
+      where: {
+        status: 'ACTIVE',
+        accommodationTypeId: {
+          in: s.package.accommodationRequirements.map(
+            (r) => r.accommodationTypeId,
+          ),
+        },
+      },
+      orderBy: { id: 'asc' },
+    });
+    const old = b.accommodationRequirements.flatMap((r) =>
+      r.unitAssignments.map((x) => x.accommodationUnitId),
+    );
+    for (const id of [
+      ...new Set([...old, ...candidates.map((x) => x.id)]),
+    ].sort())
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-unit:${id}`},0))::text AS lock`;
+    const live = await tx.accommodationUnit.findMany({
+      where: { id: { in: candidates.map((x) => x.id) }, status: 'ACTIVE' },
+      orderBy: { id: 'asc' },
+    });
+    const blocks = await tx.reservationUnitAssignment.findMany({
+      where: {
+        blocksAvailability: true,
+        OR: [
+          { reservationRequirement: { reservationId: { not: b.id } } },
+          { bookingPaymentRequestId: { not: null } },
+        ],
+        AND: [
+          { startDate: { lt: new Date(s.stay.endDate) } },
+          { endDate: { gt: new Date(s.stay.startDate) } },
+        ],
+      },
+      select: { accommodationUnitId: true },
+    });
+    const overdue = await findOverdueOccupiedUnits(
+      tx,
+      s.package.accommodationRequirements.map((r) => r.accommodationTypeId),
+    );
+    const unavailable = new Set(
+      [...blocks, ...overdue].map((x) => x.accommodationUnitId),
+    );
+    const chosen = s.package.accommodationRequirements.map((r) => ({
+      requirement: r,
+      units: live
+        .filter(
+          (x) =>
+            x.accommodationTypeId === r.accommodationTypeId &&
+            !unavailable.has(x.id),
+        )
+        .sort((a, c) => Number(old.includes(c.id)) - Number(old.includes(a.id)))
+        .slice(0, r.quantity),
+    }));
+    if (chosen.some((x) => x.units.length !== x.requirement.quantity))
+      throw new ConflictException('No matching units are available');
+    if (!apply) return;
+    await tx.reservationAccommodationRequirement.deleteMany({
+      where: { reservationId: b.id },
+    });
+    for (const x of chosen)
+      await tx.reservationAccommodationRequirement.create({
+        data: {
+          reservationId: b.id,
+          ...x.requirement,
+          unitAssignments: {
+            create: x.units.map((u) => ({
+              accommodationUnitId: u.id,
+              startDate: new Date(s.stay.startDate),
+              endDate: new Date(s.stay.endDate),
+              blocksAvailability: true,
+            })),
+          },
+        },
+      });
+  }
+  validateOccupants(b: Booking, s: BookingPaymentSnapshot) {
+    if (s.stay.guestCount < b.occupants.length)
+      throw new ConflictException(
+        'Correct registered occupants before reducing guest count',
+      );
+    for (const o of b.occupants) {
+      if (o.dateOfBirth) {
+        const birth = o.dateOfBirth.toISOString().slice(0, 10);
+        let age =
+          Number(s.stay.startDate.slice(0, 4)) - Number(birth.slice(0, 4));
+        if (s.stay.startDate.slice(5) < birth.slice(5)) age--;
+        if ((age >= 18 ? 'ADULT' : 'MINOR') !== o.category)
+          throw new ConflictException(
+            'Correct occupant categories for the proposed date',
+          );
+      }
+    }
+  }
+  async preview(
+    id: string | null,
+    dto: BookingPreviewDto,
+    managementToken?: string,
+  ) {
+    this.enabled();
+    return this.prisma.$transaction(
+      async (tx) => {
+        const b = managementToken
+          ? await this.authorize(tx, managementToken)
+          : await this.staffBooking(tx, id!);
+        this.eligible(b);
+        let snapshot: BookingPaymentSnapshot | null = null;
+        if (dto.kind === 'AMENDMENT') {
+          const d = dto.details!;
+          if (b.bookingType === 'ADVANCE_RESERVATION' && !d.email)
+            throw new BadRequestException('Contact email is required');
+          const prepared = await this.reservations.preparePaymentRequest(
+            tx,
+            { ...d, email: d.email ?? undefined, paymentOption: 'FULL' },
+            this.snapshot(b),
+          );
+          snapshot = prepared.snapshot;
+          this.validateOccupants(b, snapshot);
+          const today = new Date(Date.now() + 28800000)
+            .toISOString()
+            .slice(0, 10);
+          if (
+            snapshot.stay.startDate !== this.snapshot(b).stay.startDate &&
+            snapshot.stay.startDate < today
+          )
+            throw new BadRequestException(
+              'New arrival dates cannot be in the past',
+            );
+          await this.allocation(tx, b, snapshot, false);
+        }
+        const net = calculatePaymentSummary(b).netPaidAmount.sub(this.owed(b));
+        const payable = snapshot
+          ? this.payable(b).sub(b.totalAmount).add(snapshot.pricing.totalAmount)
+          : new Prisma.Decimal(0);
+        const excess = Prisma.Decimal.max(0, net.sub(payable));
+        const previewToken = randomBytes(32).toString('hex');
+        const expiresAt = new Date(Date.now() + 900000);
+        await tx.bookingChangePreview.create({
+          data: {
+            reservationId: b.id,
+            bookingVersion: b.bookingVersion,
+            tokenHash: this.hash(previewToken),
+            kind: dto.kind,
+            proposal: snapshot ?? {},
+            guest: !!managementToken,
+            expiresAt,
+          },
+        });
+        return {
+          previewToken,
+          expiresAt: expiresAt.toISOString(),
+          bookingVersion: b.bookingVersion,
+          kind: dto.kind,
+          proposal: snapshot,
+          maximumRefund: excess.toFixed(2),
+          balanceDue: Prisma.Decimal.max(0, payable.sub(net)).toFixed(2),
+        };
+      },
+      { timeout: 10000 },
+    );
+  }
+  async staffBooking(tx: Prisma.TransactionClient, id: string) {
+    await this.lock(tx, id);
+    return this.booking(tx, id);
+  }
+  async getPreview(
+    tx: Prisma.TransactionClient,
+    b: Booking,
+    token: string,
+    guest: boolean,
+  ) {
+    const p = await tx.bookingChangePreview.findUnique({
+      where: { tokenHash: this.hash(token) },
+    });
+    if (
+      !p ||
+      p.reservationId !== b.id ||
+      p.guest !== guest ||
+      p.bookingVersion !== b.bookingVersion ||
+      p.expiresAt.getTime() <= Date.now()
+    )
+      throw new ConflictException('Preview is stale or invalid');
+    return p;
+  }
+  fingerprint(value: unknown) {
+    return this.hash(JSON.stringify(value));
+  }
+  async submit(token: string, dto: SubmitBookingChangeDto) {
+    this.enabled();
+    return this.prisma.$transaction(async (tx) => {
+      const b = await this.authorize(tx, token);
+      this.eligible(b);
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`booking-change-key:${dto.idempotencyKey}`},0))::text AS lock`;
+      const fingerprint = this.fingerprint(dto);
+      const existing = await tx.bookingChange.findUnique({
+        where: { idempotencyKey: dto.idempotencyKey },
+      });
+      if (existing) {
+        if (
+          existing.reservationId !== b.id ||
+          existing.fingerprint !== fingerprint
+        )
+          throw new ConflictException('Idempotency key was reused');
+        return this.response(tx, existing, false);
+      }
+      if (
+        await tx.bookingChange.count({
+          where: { reservationId: b.id, status: { in: openStatuses } },
+        })
+      )
+        throw new ConflictException(
+          'Booking already has an unresolved request',
+        );
+      const p = await this.getPreview(tx, b, dto.previewToken, true);
+      const c = await tx.bookingChange.create({
+        data: {
+          reservationId: b.id,
+          kind: p.kind,
+          status: 'PENDING',
+          source: 'GUEST',
+          bookingVersion: b.bookingVersion,
+          proposal: p.proposal as Prisma.InputJsonValue,
+          guestReason: dto.reason,
+          idempotencyKey: dto.idempotencyKey,
+          fingerprint,
+        },
+      });
+      await this.record(tx, b, c, null, 'Guest submitted a request');
+      await this.notice(tx, b, c, 'BOOKING_CHANGE_SUBMITTED');
+      return this.response(tx, c, false);
+    });
+  }
+  async list(query: BookingChangeListQueryDto, token?: string) {
+    this.enabled();
+    return this.prisma.$transaction(async (tx) => {
+      const b = token ? await this.authorize(tx, token) : null;
+      const where = {
+        ...(b ? { reservationId: b.id } : {}),
+        ...(query.status ? { status: query.status } : {}),
+      };
+      const rows = await tx.bookingChange.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      });
+      return {
+        data: await Promise.all(rows.map((c) => this.response(tx, c, !token))),
+        page: query.page,
+        limit: query.limit,
+        total: await tx.bookingChange.count({ where }),
+      };
+    });
+  }
+  async dismissHold(
+    reservationId: string,
+    id: string,
+    dto: RejectBookingChangeDto,
+    actor: string,
+  ) {
+    this.enabled();
+    const c = await this.prisma.bookingChange.findUnique({ where: { id } });
+    if (!c || c.reservationId !== reservationId || c.kind !== 'REVISION_HOLD')
+      throw new NotFoundException('Revision hold not found');
+    return this.close(id, dto, actor);
+  }
+  async revisions(id: string) {
+    this.enabled();
+    const data = await this.prisma.bookingRevision.findMany({
+      where: { reservationId: id },
+      orderBy: { version: 'asc' },
+    });
+    return BookingRevisionsResponseDto.schema.parse({
+      data: data.map((x) => ({ ...x, createdAt: x.createdAt.toISOString() })),
+    });
+  }
+  async findOne(id: string) {
+    this.enabled();
+    return this.prisma.$transaction(async (tx) => {
+      const c = await tx.bookingChange.findUnique({ where: { id } });
+      if (!c) throw new NotFoundException('Request not found');
+      return this.response(tx, c, true);
+    });
+  }
+  async response(
+    tx: Prisma.TransactionClient,
+    c: BookingChange,
+    staff: boolean,
+  ) {
+    const settlement = await tx.bookingSettlement.findUnique({
+      where: { changeId: c.id },
+      include: { refunds: true },
+    });
+    const refunded =
+      settlement?.refunds
+        .filter((r) => !r.voidedAt)
+        .reduce((v, r) => v.add(r.amount), new Prisma.Decimal(0)) ??
+      new Prisma.Decimal(0);
+    return StaffBookingChangeResponseDto.schema.parse({
+      id: c.id,
+      reservationId: c.reservationId,
+      kind: c.kind,
+      status: c.status,
+      source: c.source,
+      bookingVersion: c.bookingVersion,
+      proposal:
+        c.kind === 'AMENDMENT'
+          ? bookingPaymentSnapshotSchema.parse(c.proposal)
+          : null,
+      guestReason: c.guestReason,
+      guestMessage: c.guestMessage,
+      createdAt: c.createdAt.toISOString(),
+      decidedAt: c.decidedAt?.toISOString() ?? null,
+      settlement: settlement
+        ? {
+            id: settlement.id,
+            agreedAmount: settlement.agreedAmount.toFixed(2),
+            retainedFee: settlement.retainedFee.toFixed(2),
+            refundedAmount: refunded.toFixed(2),
+            remainingAmount: settlement.agreedAmount.sub(refunded).toFixed(2),
+          }
+        : null,
+      internalReason: staff ? c.internalReason : null,
+      actorUserId: staff ? c.actorUserId : null,
+    });
+  }
+  async close(
+    id: string,
+    dto: RejectBookingChangeDto | null,
+    actor: string | null,
+    token?: string,
+  ) {
+    this.enabled();
+    return this.prisma.$transaction(async (tx) => {
+      const owner = await tx.bookingChange.findUnique({ where: { id } });
+      if (!owner) throw new NotFoundException('Request not found');
+      const b = token
+        ? await this.authorize(tx, token)
+        : await this.staffBooking(tx, owner.reservationId);
+      if (b.id !== owner.reservationId)
+        throw new NotFoundException('Request not found');
+      const c = await tx.bookingChange.findUniqueOrThrow({ where: { id } });
+      const status = token ? 'WITHDRAWN' : 'REJECTED';
+      if (c.status === status) {
+        if (
+          dto &&
+          (c.internalReason !== dto.internalReason ||
+            c.guestMessage !== dto.guestMessage)
+        )
+          throw new ConflictException('Decision differs from original');
+        return this.response(tx, c, !!actor);
+      }
+      if (!openStatuses.includes(c.status) || (token && c.source !== 'GUEST'))
+        throw new ConflictException('Request is already resolved');
+      const after = await tx.bookingChange.update({
+        where: { id },
+        data: {
+          status,
+          decidedAt: new Date(),
+          actorUserId: actor,
+          internalReason: dto?.internalReason ?? null,
+          guestMessage:
+            dto?.guestMessage ?? 'Your booking request was withdrawn.',
+        },
+      });
+      await this.record(
+        tx,
+        b,
+        after,
+        actor,
+        dto?.internalReason ?? 'Guest withdrew request',
+      );
+      await this.notice(
+        tx,
+        b,
+        after,
+        c.kind === 'REVISION_HOLD'
+          ? 'BOOKING_REVISION_RESOLVED'
+          : token
+            ? 'BOOKING_CHANGE_WITHDRAWN'
+            : 'BOOKING_CHANGE_REJECTED',
+      );
+      return this.response(tx, after, !!actor);
+    });
+  }
+  async hold(id: string, dto: BookingHoldDto, actor: string) {
+    this.enabled();
+    return this.prisma.$transaction(async (tx) => {
+      const b = await this.staffBooking(tx, id);
+      this.eligible(b);
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`booking-change-key:${dto.idempotencyKey}`},0))::text AS lock`;
+      const fingerprint = this.fingerprint(dto);
+      const previous = await tx.bookingChange.findUnique({
+        where: { idempotencyKey: dto.idempotencyKey },
+      });
+      if (previous) {
+        if (
+          previous.reservationId !== id ||
+          previous.fingerprint !== fingerprint
+        )
+          throw new ConflictException('Idempotency key was reused');
+        return this.response(tx, previous, true);
+      }
+      if (
+        await tx.bookingChange.count({
+          where: { reservationId: id, status: { in: openStatuses } },
+        })
+      )
+        throw new ConflictException(
+          'Booking already has an unresolved request',
+        );
+      const c = await tx.bookingChange.create({
+        data: {
+          reservationId: id,
+          kind: 'REVISION_HOLD',
+          status: 'AWAITING_CONTACT',
+          source: 'STAFF',
+          bookingVersion: b.bookingVersion,
+          proposal: {},
+          internalReason: dto.internalReason,
+          guestMessage: dto.guestMessage,
+          actorUserId: actor,
+          idempotencyKey: dto.idempotencyKey,
+          fingerprint,
+        },
+      });
+      await this.record(tx, b, c, actor, dto.internalReason);
+      await this.notice(tx, b, c, 'BOOKING_REVISION_HOLD');
+      return this.response(tx, c, true);
+    });
+  }
+  async apply(
+    id: string | null,
+    requestId: string | null,
+    dto: DirectBookingChangeDto | BookingDecisionDto,
+    actor: string,
+    expectedKind?: string,
+  ) {
+    this.enabled();
+    return this.prisma
+      .$transaction(
+        async (tx) => {
+          const owner = requestId
+            ? await tx.bookingChange.findUnique({ where: { id: requestId } })
+            : null;
+          if (requestId && !owner)
+            throw new NotFoundException('Request not found');
+          const b = await this.staffBooking(tx, owner?.reservationId ?? id!);
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`booking-change-key:${dto.idempotencyKey}`},0))::text AS lock`;
+          const fingerprint = this.fingerprint({ ...dto, requestId });
+          const previous = await tx.bookingChange.findFirst({
+            where: {
+              OR: [
+                { idempotencyKey: dto.idempotencyKey },
+                { decisionKey: dto.idempotencyKey },
+              ],
+            },
+          });
+          if (previous) {
+            if (
+              previous.reservationId !== b.id ||
+              (previous.decisionFingerprint ?? previous.fingerprint) !==
+                fingerprint
+            )
+              throw new ConflictException('Idempotency key was reused');
+            return this.response(tx, previous, true);
+          }
+          let c: BookingChange;
+          if (owner) {
+            c = await tx.bookingChange.findUniqueOrThrow({
+              where: { id: owner.id },
+            });
+            if (c.status === 'APPROVED') {
+              if (c.decisionFingerprint !== fingerprint)
+                throw new ConflictException('Decision differs from original');
+              if (
+                c.internalReason !== dto.internalReason ||
+                c.guestMessage !== dto.guestMessage
+              )
+                throw new ConflictException('Decision differs from original');
+              return this.response(tx, c, true);
+            }
+            if (c.status !== 'PENDING')
+              throw new ConflictException('Request is already resolved');
+          } else {
+            const p = await this.getPreview(
+              tx,
+              b,
+              (dto as DirectBookingChangeDto).previewToken,
+              false,
+            );
+            if (p.kind !== expectedKind)
+              throw new BadRequestException(
+                'Preview kind does not match action',
+              );
+            c = await tx.bookingChange.create({
+              data: {
+                reservationId: b.id,
+                kind: p.kind,
+                status: 'APPROVED',
+                internalReason: dto.internalReason,
+                guestMessage: dto.guestMessage,
+                actorUserId: actor,
+                source: 'STAFF',
+                bookingVersion: b.bookingVersion,
+                proposal: p.proposal as Prisma.InputJsonValue,
+                idempotencyKey: dto.idempotencyKey,
+                fingerprint,
+              },
+            });
+          }
+          this.eligible(b);
+          if (c.bookingVersion !== b.bookingVersion)
+            throw new ConflictException(
+              'Booking changed after request submission',
+            );
+          const before = this.historySnapshot(b);
+          const snapshot =
+            c.kind === 'AMENDMENT'
+              ? bookingPaymentSnapshotSchema.parse(c.proposal)
+              : null;
+          if (snapshot && snapshot.stay.guestCount < b.occupants.length)
+            throw new ConflictException(
+              'Correct occupants before reducing guest count',
+            );
+          const net = calculatePaymentSummary(b).netPaidAmount.sub(
+            this.owed(b),
+          );
+          const payable = snapshot
+            ? this.payable(b)
+                .sub(b.totalAmount)
+                .add(snapshot.pricing.totalAmount)
+            : new Prisma.Decimal(0);
+          const maximum = Prisma.Decimal.max(0, net.sub(payable));
+          const agreed = new Prisma.Decimal(dto.agreedRefundAmount);
+          if (agreed.greaterThan(maximum))
+            throw new ConflictException(
+              'Agreed refund exceeds refundable excess',
+            );
+          const fee = maximum.sub(agreed);
+          const unresolved = await tx.bookingChange.findMany({
+            where: {
+              reservationId: b.id,
+              id: { not: c.id },
+              status: { in: openStatuses },
+            },
+          });
+          for (const other of unresolved) {
+            const superseded = await tx.bookingChange.update({
+              where: { id: other.id },
+              data: {
+                status: 'SUPERSEDED',
+                decidedAt: new Date(),
+                actorUserId: actor,
+                internalReason: dto.internalReason,
+                guestMessage:
+                  'Staff resolved your booking through a separate action.',
+              },
+            });
+            await this.record(tx, b, superseded, actor, dto.internalReason);
+            await this.notice(tx, b, superseded, 'BOOKING_CHANGE_SUPERSEDED');
+          }
+          if (snapshot) {
+            this.validateOccupants(b, snapshot);
+            const newIds = snapshot.extras
+              .filter(
+                (x) =>
+                  snapshot.package.id !== b.packageId ||
+                  !b.extras.some((old) => old.bookingExtraId === x.id),
+              )
+              .map((x) => x.id);
+            const liveExtras = await tx.bookingExtra.findMany({
+              where: { id: { in: newIds }, status: 'ACTIVE' },
+            });
+            if (
+              liveExtras.length !== newIds.length ||
+              liveExtras.some(
+                (x) =>
+                  !x.applicablePackageTypes.includes(snapshot.package.type),
+              )
+            )
+              throw new ConflictException(
+                'A proposed extra is no longer available',
+              );
+            await this.allocation(tx, b, snapshot, true);
+            await tx.reservationExtra.deleteMany({
+              where: { reservationId: b.id },
+            });
+            await tx.reservationPackageInclusion.deleteMany({
+              where: { reservationId: b.id },
+            });
+            const d = snapshot;
+            const contactProfile = await this.profiles.findOrCreateForBooking(
+              tx,
+              d.contact,
+              {},
+            );
+            await tx.reservation.update({
+              where: { id: b.id },
+              data: {
+                guestProfileId: contactProfile.id,
+                packageId: d.package.id,
+                packageName: d.package.name,
+                packageType: d.package.type,
+                pricingMode: d.package.pricingMode,
+                startDate: new Date(d.stay.startDate),
+                endDate: new Date(d.stay.endDate),
+                guestCount: d.stay.guestCount,
+                contactFirstName: d.contact.firstName,
+                contactLastName: d.contact.lastName,
+                contactEmail: d.contact.email,
+                contactPhone: d.contact.phone,
+                specialRequests: d.specialRequests,
+                packageBasePrice: d.package.basePrice,
+                entrancePricePerGuest: d.package.entrancePricePerGuest,
+                includedGuests: d.package.includedGuests,
+                chargedEntranceGuestCount: d.pricing.chargedEntranceGuestCount,
+                packageSubtotal: d.pricing.packageSubtotal,
+                entranceSubtotal: d.pricing.entranceSubtotal,
+                extrasSubtotal: d.pricing.extrasSubtotal,
+                totalAmount: d.pricing.totalAmount,
+                checkInTime: d.schedule!.checkInTime,
+                checkOutTime: d.schedule!.checkOutTime,
+                paymentDeadline: null,
+                paymentOption: 'FULL',
+                requiredDepositAmount: d.pricing.totalAmount,
+                depositPercentage: 100,
+                bookingVersion: { increment: 1 },
+                extras: {
+                  create: d.extras.map((x, position) => ({
+                    bookingExtraId: x.id,
+                    name: x.name,
+                    pricingMode: x.pricingMode,
+                    unitPrice: x.unitPrice,
+                    quantity: x.quantity,
+                    subtotal: x.subtotal,
+                    effect: x.effect,
+                    earlyCheckInTime: x.earlyCheckInTime,
+                    position,
+                  })),
+                },
+                inclusions: { create: d.package.inclusions },
+              },
+            });
+          } else {
+            await tx.reservation.update({
+              where: { id: b.id },
+              data: { status: 'CANCELLED', bookingVersion: { increment: 1 } },
+            });
+            await tx.reservationUnitAssignment.updateMany({
+              where: { reservationRequirement: { reservationId: b.id } },
+              data: { blocksAvailability: false },
+            });
+          }
+          const adjustment = snapshot
+            ? fee
+            : this.payable(b).negated().add(fee);
+          if (!adjustment.isZero())
+            await tx.bookingFinancialAdjustment.create({
+              data: {
+                reservationId: b.id,
+                changeId: c.id,
+                amount: adjustment,
+                kind: snapshot ? 'CHANGE_FEE' : 'CANCELLATION_SETTLEMENT',
+                reason: dto.internalReason,
+              },
+            });
+          await tx.bookingSettlement.create({
+            data: {
+              reservationId: b.id,
+              changeId: c.id,
+              agreedAmount: agreed,
+              retainedFee: fee,
+              reason: dto.internalReason,
+            },
+          });
+          const after = await this.booking(tx, b.id);
+          if (
+            !(await tx.bookingRevision.findUnique({
+              where: {
+                reservationId_version: {
+                  reservationId: b.id,
+                  version: b.bookingVersion,
+                },
+              },
+            }))
+          )
+            await tx.bookingRevision.create({
+              data: {
+                reservationId: b.id,
+                version: b.bookingVersion,
+                source: 'INITIAL',
+                reason: 'Initial booking snapshot',
+                before,
+                after: before,
+              },
+            });
+          await tx.bookingRevision.create({
+            data: {
+              reservationId: b.id,
+              version: after.bookingVersion,
+              source: c.source,
+              actorUserId: actor,
+              reason: dto.internalReason,
+              changeId: c.id,
+              before,
+              after: this.historySnapshot(after),
+            },
+          });
+          c = await tx.bookingChange.update({
+            where: { id: c.id },
+            data: {
+              status: 'APPROVED',
+              decisionKey: dto.idempotencyKey,
+              decisionFingerprint: fingerprint,
+              decidedAt: new Date(),
+              internalReason: dto.internalReason,
+              guestMessage: dto.guestMessage,
+              actorUserId: actor,
+            },
+          });
+          if (b.contactEmail !== after.contactEmail || !snapshot)
+            await tx.bookingManagement.updateMany({
+              where: { reservationId: b.id },
+              data: { otpHash: null, tokenHash: null, tokenExpiresAt: null },
+            });
+          await this.record(tx, after, c, actor, dto.internalReason);
+          await this.notice(
+            tx,
+            after,
+            c,
+            snapshot ? 'BOOKING_AMENDED' : 'BOOKING_CANCELLED',
+            b.contactEmail !== after.contactEmail ? b.contactEmail : null,
+          );
+          return this.response(tx, c, true);
+        },
+        { timeout: 10000 },
+      )
+      .catch((error: unknown) => {
+        if (
+          typeof error === 'object' &&
+          error &&
+          'code' in error &&
+          error.code === 'P2004'
+        )
+          throw new ConflictException(
+            'An accommodation unit has an overlapping assignment',
+          );
+        throw error;
+      });
+  }
+  async record(
+    tx: Prisma.TransactionClient,
+    b: Booking,
+    c: BookingChange,
+    actor: string | null,
+    reason: string,
+  ) {
+    await this.audit.record(
+      {
+        actorUserId: actor ?? undefined,
+        action: 'BOOKING_CHANGE_RECORDED',
+        targetType: 'RESERVATION',
+        targetId: b.id,
+        details: { changeId: c.id, kind: c.kind, status: c.status, reason },
+        context: {},
+      },
+      tx,
+    );
+  }
+  async notice(
+    tx: Prisma.TransactionClient,
+    b: Booking,
+    c: BookingChange,
+    type: string,
+    oldEmail: string | null = null,
+  ) {
+    await this.notifications.bookingChange(tx, {
+      reservationId: b.id,
+      reference: b.bookingReference,
+      changeId: c.id,
+      type,
+      message:
+        c.guestMessage ??
+        'Your booking request was recorded. The original booking remains in effect until staff approval.',
+      emails: [b.contactEmail, oldEmail].filter((x): x is string => !!x),
+      reviewers: type === 'BOOKING_CHANGE_SUBMITTED',
+    });
+  }
+}

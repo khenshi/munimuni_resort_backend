@@ -1,3 +1,4 @@
+import { bookingFinancialSelect } from '../payments/payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import { findOverdueOccupiedUnits } from './unit-occupancy';
 import { toStaySchedule } from './stay-schedule';
@@ -98,6 +99,11 @@ const reservationSelect = {
   startDate: true,
   endDate: true,
   guestCount: true,
+  bookingVersion: true,
+  changes: {
+    where: { status: { in: ['PENDING', 'AWAITING_CONTACT'] } },
+    select: { status: true },
+  },
   contactFirstName: true,
   contactLastName: true,
   contactEmail: true,
@@ -110,6 +116,7 @@ const reservationSelect = {
   packageSubtotal: true,
   entranceSubtotal: true,
   extrasSubtotal: true,
+  ...bookingFinancialSelect,
   totalAmount: true,
   paymentOption: true,
   depositPercentage: true,
@@ -178,14 +185,22 @@ export class ReservationsService {
       email?: string | null;
       paymentOption?: 'FULL' | 'DOWNPAYMENT';
     },
+    saved?: BookingPaymentSnapshot,
   ): Promise<{ snapshot: BookingPaymentSnapshot; available: boolean }> {
-    const packageRecord = await transaction.package.findFirst({
+    let packageRecord = await transaction.package.findFirst({
       where: { id: dto.packageId },
       select: reservationPackageSelect,
     });
     if (!packageRecord) throw new NotFoundException('Package not found');
+    if (saved?.package.id === packageRecord.id)
+      packageRecord = {
+        ...packageRecord,
+        type: saved.package.type,
+        pricingMode: saved.package.pricingMode,
+      };
     const { startDate, endDate } = this.resolveDates(packageRecord, dto);
-    await this.lockAvailability(transaction, packageRecord, startDate);
+    if (!saved)
+      await this.lockAvailability(transaction, packageRecord, startDate);
     const settings = await this.settings.get(transaction);
     const downpaymentPercentage =
       settings.reservationDownpaymentPercentage ?? 50;
@@ -204,6 +219,7 @@ export class ReservationsService {
       endDate,
       dto.guestCount,
       dto.selectedExtras,
+      saved,
     );
     const snapshot = bookingPaymentSnapshotSchema.parse({
       version: 3,
@@ -270,6 +286,18 @@ export class ReservationsService {
         dayTourDailyCapacity: settings.dayTourDailyCapacity,
       },
     });
+    if (saved?.package.id === snapshot.package.id) {
+      snapshot.package.name = saved.package.name;
+      snapshot.package.inclusions = saved.package.inclusions;
+      snapshot.package.accommodationRequirements =
+        saved.package.accommodationRequirements;
+      snapshot.package.includedGuests = saved.package.includedGuests;
+      const oldEffect = saved.extras.find((extra) => extra.effect !== 'NONE');
+      const newEffect = snapshot.extras.find(
+        (extra) => extra.effect !== 'NONE',
+      );
+      if (oldEffect?.id === newEffect?.id) snapshot.schedule = saved.schedule;
+    }
     return {
       snapshot,
       available:
@@ -294,7 +322,7 @@ export class ReservationsService {
       snapshot.contact,
       context,
     );
-    return transaction.reservation.create({
+    const created = await transaction.reservation.create({
       data: {
         bookingReference: this.generateBookingReference(),
         guestProfileId: profile.id,
@@ -364,6 +392,17 @@ export class ReservationsService {
         },
       },
     });
+    await transaction.bookingRevision.create({
+      data: {
+        reservationId: created.id,
+        version: 0,
+        source: 'INITIAL',
+        reason: 'Initial booking snapshot',
+        before: snapshot,
+        after: snapshot,
+      },
+    });
+    return created;
   }
 
   async createFromReviewedPayment(
@@ -947,6 +986,7 @@ export class ReservationsService {
     endDate: Date,
     guestCount: number,
     selectedExtras: Array<{ extraId: string; quantity?: number }> = [],
+    saved?: BookingPaymentSnapshot,
   ): Promise<{
     packageBasePrice: Prisma.Decimal | null;
     entrancePricePerGuest: Prisma.Decimal | null;
@@ -967,6 +1007,15 @@ export class ReservationsService {
     }>;
   }> {
     const zero = new Prisma.Decimal(0);
+    if (saved?.package.id === packageRecord.id)
+      packageRecord = {
+        ...packageRecord,
+        basePrice:
+          saved.package.basePrice === null
+            ? null
+            : new Prisma.Decimal(saved.package.basePrice),
+        includedGuests: saved.package.includedGuests,
+      };
     const extraIds = selectedExtras.map(({ extraId }) => extraId);
     if (new Set(extraIds).size !== extraIds.length) {
       throw new BadRequestException(
@@ -987,10 +1036,20 @@ export class ReservationsService {
       endDate,
     );
     const extras = selectedExtras.map((selection) => {
-      const extra = catalog.find(({ id }) => id === selection.extraId)!;
+      let extra = catalog.find(({ id }) => id === selection.extraId)!;
+      const prior = saved?.extras.find((item) => item.id === extra.id);
+      if (prior)
+        extra = {
+          ...extra,
+          name: prior.name,
+          pricingMode: prior.pricingMode,
+          effect: prior.effect,
+          earlyCheckInTime: prior.earlyCheckInTime,
+        };
       if (
-        extra.status !== BookingExtraStatus.ACTIVE ||
-        !extra.applicablePackageTypes.includes(packageRecord.type)
+        (!prior && extra.status !== BookingExtraStatus.ACTIVE) ||
+        ((!prior || saved?.package.id !== packageRecord.id) &&
+          !extra.applicablePackageTypes.includes(packageRecord.type))
       ) {
         throw new ConflictException(
           'Selected booking extra is inactive or not applicable',
@@ -1007,6 +1066,7 @@ export class ReservationsService {
       }
       if (
         selection.quantity !== undefined &&
+        (!prior || selection.quantity > prior.quantity) &&
         (extra.maxQuantity === null || selection.quantity > extra.maxQuantity)
       ) {
         throw new BadRequestException(
@@ -1019,12 +1079,15 @@ export class ReservationsService {
           : extra.pricingMode === BookingExtraPricingMode.PER_NIGHT
             ? numberOfNights
             : (selection.quantity ?? 1);
-      const subtotal = extra.price.mul(quantity);
+      const unitPrice = prior
+        ? new Prisma.Decimal(prior.unitPrice)
+        : extra.price;
+      const subtotal = unitPrice.mul(quantity);
       return {
         id: extra.id,
         name: extra.name,
         pricingMode: extra.pricingMode,
-        unitPrice: extra.price.toFixed(2),
+        unitPrice: unitPrice.toFixed(2),
         quantity,
         subtotal: subtotal.toFixed(2),
         effect: extra.effect,
@@ -1063,9 +1126,12 @@ export class ReservationsService {
     }
 
     const entrancePrice =
-      packageRecord.pricingMode === PackagePricingMode.PER_PERSON
-        ? this.priceForDate(packageRecord, startDate)
-        : await this.findBasicEntrancePrice(database, startDate);
+      saved?.package.id === packageRecord.id &&
+      saved.package.entrancePricePerGuest !== null
+        ? new Prisma.Decimal(saved.package.entrancePricePerGuest)
+        : packageRecord.pricingMode === PackagePricingMode.PER_PERSON
+          ? this.priceForDate(packageRecord, startDate)
+          : await this.findBasicEntrancePrice(database, startDate);
     const chargedEntranceGuestCount =
       packageRecord.pricingMode === PackagePricingMode.PER_PERSON
         ? guestCount
@@ -1127,6 +1193,12 @@ export class ReservationsService {
   ): PublicReservationResponseDto {
     const paymentSummary = calculatePaymentSummary(record);
     return {
+      bookingVersion: record.bookingVersion ?? 0,
+      changeStatus: record.changes?.some((x) => x.status === 'AWAITING_CONTACT')
+        ? 'AWAITING_CONTACT'
+        : record.changes?.length
+          ? 'PENDING_REVIEW'
+          : 'NONE',
       bookingReference: record.bookingReference,
       bookingType: record.bookingType ?? 'ADVANCE_RESERVATION',
       status: record.status,
@@ -1199,7 +1271,7 @@ export class ReservationsService {
         percentage: record.depositPercentage,
         requiredAmount: record.requiredDepositAmount.toFixed(2),
         paymentDeadline: record.paymentDeadline?.toISOString() ?? null,
-        satisfied: paymentSummary.netPaidAmount.greaterThanOrEqualTo(
+        satisfied: paymentSummary.availablePaidAmount.greaterThanOrEqualTo(
           record.requiredDepositAmount,
         ),
       },

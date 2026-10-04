@@ -65,6 +65,10 @@ const depositSummary = z.object({
 });
 
 const publicReservationResponse = z.object({
+  bookingVersion: z.number().int().nonnegative().optional(),
+  changeStatus: z
+    .enum(['NONE', 'PENDING_REVIEW', 'AWAITING_CONTACT'])
+    .optional(),
   bookingReference: bookingReferenceValue,
   bookingType: z.enum(['ADVANCE_RESERVATION', 'WALK_IN']),
   status: reservationStatus,
@@ -307,9 +311,25 @@ export class ListReservationsQueryDto extends createZodDto(
 ) {}
 
 export class UpdateReservationStatusDto extends createZodDto(
-  z.object({
-    status: z.enum(['PENDING', 'CONFIRMED', 'REJECTED', 'CANCELLED']),
-  }),
+  z
+    .object({
+      status: z.enum(['PENDING', 'CONFIRMED', 'REJECTED', 'CANCELLED']),
+      cancellation: z
+        .object({
+          previewToken: z.string().regex(/^[a-f0-9]{64}$/),
+          internalReason: z.string().trim().min(1).max(1000),
+          guestMessage: z.string().trim().min(1).max(1000),
+          agreedRefundAmount: money,
+          idempotencyKey: z.uuid(),
+        })
+        .strict()
+        .optional(),
+    })
+    .strict()
+    .refine((v) => v.status !== 'CANCELLED' || !!v.cancellation, {
+      path: ['cancellation'],
+      message: 'Cancellation requires a preview, reason and settlement details',
+    }),
 ) {}
 
 export class UpdateReservationNotesDto extends createZodDto(

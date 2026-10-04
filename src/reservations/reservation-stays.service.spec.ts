@@ -15,6 +15,7 @@ function baseRecord() {
   return {
     id,
     status: 'CONFIRMED',
+    changes: [] as Array<{ status: string }>,
     packageType: 'DAY_TOUR',
     startDate: new Date('2026-09-05T00:00:00Z'),
     endDate: new Date('2026-09-06T00:00:00Z'),
@@ -185,6 +186,18 @@ describe('Reservation stay actions (mocked persistence)', () => {
     );
   });
   afterEach(() => jest.useRealTimers());
+  it.each([
+    ['PENDING', 'BOOKING_REQUEST_PENDING'],
+    ['AWAITING_CONTACT', 'AWAITING_CONTACT'],
+  ])('blocks arrival while a booking case is %s', async (status, blocker) => {
+    record.changes = [{ status }];
+    expect((await service.readiness(id)).checkIn.blockers).toContain(blocker);
+    await expect(service.checkIn(actor, id, {})).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(tx.reservation.update).not.toHaveBeenCalled();
+    expect(tx.reservationUnitOccupancy.createMany).not.toHaveBeenCalled();
+  });
   it('records a paid complete day tour at its exact arrival time without allocating units', async () => {
     await expect(service.checkIn(actor, id, {})).resolves.toEqual({
       status: 'CHECKED_IN',

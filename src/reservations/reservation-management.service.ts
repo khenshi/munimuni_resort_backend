@@ -1,3 +1,4 @@
+import { bookingFinancialSelect } from '../payments/payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   blockingUnitAssignmentsWhere,
@@ -49,6 +50,11 @@ const staffReservationSelect = {
   startDate: true,
   endDate: true,
   guestCount: true,
+  bookingVersion: true,
+  changes: {
+    where: { status: { in: ['PENDING', 'AWAITING_CONTACT'] } },
+    select: { status: true },
+  },
   contactFirstName: true,
   contactLastName: true,
   contactEmail: true,
@@ -62,6 +68,7 @@ const staffReservationSelect = {
   packageSubtotal: true,
   entranceSubtotal: true,
   extrasSubtotal: true,
+  ...bookingFinancialSelect,
   totalAmount: true,
   depositPercentage: true,
   requiredDepositAmount: true,
@@ -257,6 +264,10 @@ export class ReservationManagementService {
     dto: UpdateReservationStatusDto,
     context: SessionContext,
   ): Promise<StaffReservationResponseDto> {
+    if (dto.status === 'CANCELLED')
+      throw new BadRequestException(
+        'Use the reason-required cancellation workflow',
+      );
     await this.expiration.expireOne(id);
     return this.prisma.$transaction(async (transaction) => {
       await this.lockReservation(transaction, id);
@@ -271,6 +282,13 @@ export class ReservationManagementService {
           `Reservation cannot move from ${before.status} to ${dto.status}`,
         );
       }
+      if (
+        dto.status === 'REJECTED' &&
+        calculatePaymentSummary(before).netPaidAmount.greaterThan(0)
+      )
+        throw new BadRequestException(
+          'Paid bookings require the cancellation workflow',
+        );
       if (dto.status === ReservationStatus.CONFIRMED) {
         const outcome = await this.confirmation.evaluate(
           transaction,
@@ -655,6 +673,12 @@ export class ReservationManagementService {
     const paymentSummary = calculatePaymentSummary(record);
     return {
       id: record.id,
+      bookingVersion: record.bookingVersion ?? 0,
+      changeStatus: record.changes?.some((x) => x.status === 'AWAITING_CONTACT')
+        ? 'AWAITING_CONTACT'
+        : record.changes?.length
+          ? 'PENDING_REVIEW'
+          : 'NONE',
       bookingReference: record.bookingReference,
       bookingType: record.bookingType ?? 'ADVANCE_RESERVATION',
       status: record.status,
@@ -741,7 +765,7 @@ export class ReservationManagementService {
         percentage: record.depositPercentage,
         requiredAmount: record.requiredDepositAmount.toFixed(2),
         paymentDeadline: record.paymentDeadline?.toISOString() ?? null,
-        satisfied: paymentSummary.netPaidAmount.greaterThanOrEqualTo(
+        satisfied: paymentSummary.availablePaidAmount.greaterThanOrEqualTo(
           record.requiredDepositAmount,
         ),
       },

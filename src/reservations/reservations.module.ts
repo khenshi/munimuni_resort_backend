@@ -1,3 +1,9 @@
+import { BookingManagementService } from '../booking-management/booking-management.service';
+import {
+  PublicBookingManagementController,
+  BookingRequestsController,
+  StaffBookingChangesController,
+} from '../booking-management/booking-management.controller';
 import { MediaModule } from '../media/media.module';
 import { WalkInsController } from './walk-ins.controller';
 import { WalkInsService } from './walk-ins.service';
@@ -27,6 +33,9 @@ import { HousekeepingModule } from '../housekeeping/housekeeping.module';
     MediaModule,
   ],
   controllers: [
+    PublicBookingManagementController,
+    BookingRequestsController,
+    StaffBookingChangesController,
     WalkInsController,
     PublicReservationAvailabilityController,
     PublicReservationsController,
@@ -34,6 +43,7 @@ import { HousekeepingModule } from '../housekeeping/housekeeping.module';
     ReservationStaysController,
   ],
   providers: [
+    BookingManagementService,
     WalkInsService,
     ReservationsService,
     ReservationManagementService,
@@ -42,6 +52,7 @@ import { HousekeepingModule } from '../housekeeping/housekeeping.module';
     ReservationConfirmationService,
   ],
   exports: [
+    BookingManagementService,
     ReservationConfirmationService,
     ReservationsService,
     ReservationExpirationService,
