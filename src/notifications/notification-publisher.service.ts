@@ -1,5 +1,5 @@
 import type { NotificationType } from './notifications.constants';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Environment } from '../config/environment.schema';
@@ -347,6 +347,93 @@ export class NotificationPublisherService {
     );
   }
 
+  async bookingChange(
+    tx: Prisma.TransactionClient,
+    input: {
+      reservationId: string;
+      reference: string;
+      changeId: string;
+      type: string;
+      message: string;
+      emails: string[];
+      reviewers: boolean;
+    },
+  ) {
+    if (!this.config.get('NOTIFICATIONS_ENABLED', { infer: true })) return;
+    const operational = [
+      'BOOKING_AMENDED',
+      'BOOKING_CANCELLED',
+      'BOOKING_REVISION_HOLD',
+      'BOOKING_REVISION_RESOLVED',
+    ].includes(input.type);
+    const permission = operational
+      ? 'reservations:read'
+      : 'reservations:review_requests';
+    const users = await tx.user.findMany({
+      where: {
+        status: 'ACTIVE',
+        role: {
+          rolePermissions: {
+            some: { permission: { key: permission } },
+          },
+        },
+      },
+      select: { id: true, email: true },
+    });
+    const title = input.type.toLowerCase().replaceAll('_', ' ');
+    const key = `booking-change:${input.changeId}:${input.type}`;
+    await this.persist(
+      tx,
+      {
+        key,
+        type: input.type,
+        resourceType: operational ? 'RESERVATION' : 'BOOKING_CHANGE',
+        resourceId: operational ? input.reservationId : input.changeId,
+        title,
+        message: `${input.reference}: ${input.message}`,
+      },
+      users.map((u) => ({
+        userId: u.id,
+        requiredPermission: permission,
+      })),
+      input.emails[0] ?? null,
+    );
+    if (!this.config.get('NOTIFICATION_EMAIL_ENABLED', { infer: true })) return;
+    const event = await tx.notificationEvent.findUniqueOrThrow({
+      where: { deduplicationKey: key },
+    });
+    const recipients = [
+      ...input.emails.slice(1).map((email) => ({
+        email,
+        key: createHash('sha256').update(email).digest('hex'),
+        reviewerUserId: null as string | null,
+      })),
+      ...(input.reviewers
+        ? users.map((u) => ({
+            email: u.email,
+            key: `staff:${u.id}`,
+            reviewerUserId: u.id,
+          }))
+        : []),
+    ];
+    for (const r of recipients)
+      await tx.notificationEmailDelivery.upsert({
+        where: {
+          eventId_recipientKey: { eventId: event.id, recipientKey: r.key },
+        },
+        update: {},
+        create: {
+          eventId: event.id,
+          recipientKey: r.key,
+          reviewerUserId: r.reviewerUserId,
+          recipient: r.email,
+          sender: this.config.getOrThrow('RESEND_FROM_EMAIL', { infer: true }),
+          subject: `MuniMuni: ${title}`,
+          body: `${input.reference}: ${input.message}`,
+        },
+      });
+  }
+
   async schedule(
     tx: Prisma.TransactionClient,
     rosterId: string,
@@ -471,7 +558,9 @@ export class NotificationPublisherService {
       });
     if (email && this.config.get('NOTIFICATION_EMAIL_ENABLED', { infer: true }))
       await tx.notificationEmailDelivery.upsert({
-        where: { eventId: record.id },
+        where: {
+          eventId_recipientKey: { eventId: record.id, recipientKey: 'guest' },
+        },
         update: {},
         create: {
           eventId: record.id,

@@ -22,7 +22,7 @@ describe('Notification publisher', () => {
     housekeepingTask: { findUniqueOrThrow: jest.fn() },
     staffProfile: { findMany: jest.fn() },
     user: { findMany: jest.fn() },
-    notificationEvent: { upsert: jest.fn() },
+    notificationEvent: { upsert: jest.fn(), findUniqueOrThrow: jest.fn() },
     staffNotification: { createMany: jest.fn() },
     notificationEmailDelivery: { upsert: jest.fn() },
   };
@@ -91,7 +91,7 @@ describe('Notification publisher', () => {
       skipDuplicates: true,
     });
     expect(tx.notificationEmailDelivery.upsert).toHaveBeenCalledWith({
-      where: { eventId },
+      where: { eventId_recipientKey: { eventId, recipientKey: 'guest' } },
       update: {},
       create: expect.objectContaining({
         eventId,
@@ -298,6 +298,41 @@ describe('Notification publisher', () => {
     );
     expect(JSON.stringify(tx.user.findMany.mock.calls)).toContain(
       'rentals:read',
+    );
+  });
+  it('fans out guest request emails to authorized reviewers and both contact addresses', async () => {
+    tx.user.findMany.mockResolvedValue([
+      { id: userId, email: 'reviewer@example.com' },
+    ]);
+    tx.notificationEvent.findUniqueOrThrow.mockResolvedValue({ id: eventId });
+    await service.bookingChange(tx as unknown as Prisma.TransactionClient, {
+      reservationId,
+      reference: 'MUNI-A1B2C3D4E5F60708',
+      changeId: eventId,
+      type: 'BOOKING_CHANGE_SUBMITTED',
+      message: 'A guest request needs review.',
+      emails: ['guest@example.com', 'old@example.com'],
+      reviewers: true,
+    });
+    expect(tx.notificationEmailDelivery.upsert).toHaveBeenCalledTimes(3);
+    expect(tx.notificationEmailDelivery.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          reviewerUserId: userId,
+          recipient: 'reviewer@example.com',
+        }) as unknown,
+      }) as unknown,
+    );
+    expect(tx.staffNotification.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: [
+          {
+            eventId,
+            userId,
+            requiredPermission: 'reservations:review_requests',
+          },
+        ],
+      }) as unknown,
     );
   });
 });

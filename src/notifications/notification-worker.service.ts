@@ -75,6 +75,32 @@ export class NotificationWorkerService
       });
     });
     if (!delivery) return;
+    if (delivery.reviewerUserId) {
+      const reviewer = await this.prisma.user.findFirst({
+        where: {
+          id: delivery.reviewerUserId,
+          status: 'ACTIVE',
+          email: delivery.recipient,
+          role: {
+            rolePermissions: {
+              some: { permission: { key: 'reservations:review_requests' } },
+            },
+          },
+        },
+        select: { id: true },
+      });
+      if (!reviewer) {
+        await this.prisma.notificationEmailDelivery.updateMany({
+          where: {
+            id: delivery.id,
+            leaseId: delivery.leaseId,
+            status: 'SENDING',
+          },
+          data: { status: 'FAILED', leaseId: null, leaseUntil: null },
+        });
+        return;
+      }
+    }
     let accepted = false;
     let permanent = false;
     let retryAfterMs = 0;

@@ -8,6 +8,7 @@ describe('Notification outbox worker', () => {
   const originalFetch = global.fetch;
   const fetchMock = jest.fn();
   const db = {
+    user: { findFirst: jest.fn() },
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
     notificationEmailDelivery: {
@@ -223,5 +224,40 @@ describe('Notification outbox worker', () => {
     expect(result.data.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(
       started + 120000,
     );
+  });
+  it('suppresses a queued reviewer email after permission removal', async () => {
+    db.notificationEmailDelivery.update.mockResolvedValue({
+      ...record,
+      reviewerUserId: 'reviewer-id',
+    });
+    db.user.findFirst.mockResolvedValue(null);
+    await service.processOne();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(db.notificationEmailDelivery.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { status: 'FAILED', leaseId: null, leaseUntil: null },
+      }) as unknown,
+    );
+  });
+  it('requires live reviewer permission and the originally addressed email before sending', async () => {
+    db.notificationEmailDelivery.update.mockResolvedValue({
+      ...record,
+      reviewerUserId: 'reviewer-id',
+    });
+    db.user.findFirst.mockResolvedValue({ id: 'reviewer-id' });
+    await service.processOne();
+    expect(db.user.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          email: record.recipient,
+          role: {
+            rolePermissions: {
+              some: { permission: { key: 'reservations:review_requests' } },
+            },
+          },
+        }) as unknown,
+      }) as unknown,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
