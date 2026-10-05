@@ -1,3 +1,4 @@
+import { quoteBookingFee } from './booking-fees';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { BookingManagementService } from './booking-management.service';
@@ -67,6 +68,7 @@ function change(overrides: Partial<BookingChange> = {}): BookingChange {
     source: 'GUEST',
     bookingVersion: 0,
     proposal: {},
+    feeQuote: null,
     guestReason: 'Plans changed',
     internalReason: null,
     guestMessage: null,
@@ -142,9 +144,10 @@ describe('Booking management workflow', () => {
   const decision = () => ({
     internalReason: 'External agreement recorded',
     guestMessage: 'Your booking was updated.',
-    agreedRefundAmount: '500.00',
+    agreedRefundAmount: '1000.00',
     idempotencyKey: randomUUID(),
     previewToken: 'a'.repeat(64),
+    acknowledgeFees: true as const,
   });
   beforeEach(() => {
     jest.resetAllMocks();
@@ -294,11 +297,18 @@ describe('Booking management workflow', () => {
       bookingVersion: 0,
       kind: 'CANCELLATION',
       guest: true,
+      feeQuote: quoteBookingFee(
+        'CANCELLATION',
+        decimal('0'),
+        decimal('1000'),
+        decimal('0'),
+      ),
       expiresAt: new Date(Date.now() + 900000),
       proposal: {},
     });
     await service.submit(token, {
       previewToken: 'a'.repeat(64),
+      acknowledgeFees: true as const,
       reason: 'Change of plans',
       idempotencyKey: randomUUID(),
     });
@@ -324,13 +334,14 @@ describe('Booking management workflow', () => {
     await expect(
       service.submit(token, {
         previewToken: 'a'.repeat(64),
+        acknowledgeFees: true as const,
         reason: 'Change of plans',
         idempotencyKey: randomUUID(),
       }),
     ).rejects.toThrow('unresolved');
     expect(tx.bookingChange.create).not.toHaveBeenCalled();
   });
-  it('cancels atomically with a retained fee and refund obligation but no payout', async () => {
+  it('cancels a staff-initiated booking atomically with no fee and no payout', async () => {
     const result = await service.apply(
       id,
       null,
@@ -341,9 +352,9 @@ describe('Booking management workflow', () => {
     expect(result.status).toBe('APPROVED');
     expect(b.status).toBe('CANCELLED');
     expect(b.bookingVersion).toBe(1);
-    expect(b.settlements[0].agreedAmount.toFixed(2)).toBe('500.00');
-    expect(b.settlements[0].retainedFee.toFixed(2)).toBe('500.00');
-    expect(b.financialAdjustments[0].amount.toFixed(2)).toBe('-500.00');
+    expect(b.settlements[0].agreedAmount.toFixed(2)).toBe('1000.00');
+    expect(b.settlements[0].retainedFee.toFixed(2)).toBe('0.00');
+    expect(b.financialAdjustments[0].amount.toFixed(2)).toBe('-1000.00');
     expect(tx.bookingManagement.updateMany).toHaveBeenCalled();
     expect(tx.bookingRevision.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -404,6 +415,135 @@ describe('Booking management workflow', () => {
     ).rejects.toThrow('outbox unavailable');
     expect(b.status).toBe('CONFIRMED');
   });
+  it.each([
+    ['500.00', false, [], '500.00'],
+    ['1000.00', true, ['booking-fees:waive'], '0.00'],
+  ])(
+    'approves a saved guest cancellation refund %s with waiver %s',
+    async (refund, waive, permissions, fee) => {
+      cases = [
+        change({
+          feeQuote: quoteBookingFee(
+            'CANCELLATION',
+            decimal('500'),
+            decimal('1000'),
+            decimal('0'),
+          ),
+        }),
+      ];
+      await service.apply(
+        null,
+        changeId,
+        {
+          ...decision(),
+          agreedRefundAmount: refund,
+          waiveFee: waive,
+          ...(waive ? { waiverReason: 'Service recovery' } : {}),
+        },
+        staffId,
+        undefined,
+        permissions,
+      );
+      expect(b.settlements[0].retainedFee.toFixed(2)).toBe(fee);
+      expect(tx.bookingSettlement.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            appliedFee: decimal(fee),
+            configuredFee: decimal('500'),
+            waivedFee: decimal(waive ? '500' : '0'),
+          }) as unknown,
+        }),
+      );
+    },
+  );
+  it('rejects an unauthorized waiver and preserves the request', async () => {
+    cases = [
+      change({
+        feeQuote: quoteBookingFee(
+          'CANCELLATION',
+          decimal('500'),
+          decimal('1000'),
+          decimal('0'),
+        ),
+      }),
+    ];
+    await expect(
+      service.apply(
+        null,
+        changeId,
+        {
+          ...decision(),
+          agreedRefundAmount: '1000.00',
+          waiveFee: true,
+          waiverReason: 'Courtesy',
+        },
+        staffId,
+      ),
+    ).rejects.toThrow('waiver permission');
+    expect(b.settlements).toHaveLength(0);
+  });
+  it('rejects undisclosed reductions in the guest net refund', async () => {
+    cases = [
+      change({
+        feeQuote: quoteBookingFee(
+          'CANCELLATION',
+          decimal('200'),
+          decimal('1000'),
+          decimal('0'),
+        ),
+      }),
+    ];
+    await expect(
+      service.apply(
+        null,
+        changeId,
+        { ...decision(), agreedRefundAmount: '500.00' },
+        staffId,
+      ),
+    ).rejects.toThrow('server-calculated net refund');
+    expect(b.settlements).toHaveLength(0);
+  });
+  it('requires a fresh quote when payments change after guest submission', async () => {
+    cases = [
+      change({
+        feeQuote: quoteBookingFee(
+          'CANCELLATION',
+          decimal('500'),
+          decimal('1000'),
+          decimal('0'),
+        ),
+      }),
+    ];
+    b.payments[0].amount = decimal('1200');
+    await expect(
+      service.apply(null, changeId, decision(), staffId),
+    ).rejects.toThrow('Financial quote changed');
+    expect(b.status).toBe('CONFIRMED');
+  });
+  it('keeps direct staff cancellation fee-free with the new quoted workflow', async () => {
+    tx.bookingChangePreview.findUnique.mockResolvedValue({
+      reservationId: id,
+      bookingVersion: 0,
+      kind: 'CANCELLATION',
+      guest: false,
+      expiresAt: new Date(Date.now() + 900000),
+      proposal: {},
+      feeQuote: quoteBookingFee(
+        'CANCELLATION',
+        decimal('0'),
+        decimal('1000'),
+        decimal('0'),
+      ),
+    });
+    await service.apply(
+      id,
+      null,
+      { ...decision(), agreedRefundAmount: '1000.00' },
+      staffId,
+      'CANCELLATION',
+    );
+    expect(b.settlements[0].retainedFee.toFixed(2)).toBe('0.00');
+  });
   it('rejects stale guest approval without replacing its proposal', async () => {
     cases = [change()];
     b.bookingVersion = 1;
@@ -412,7 +552,7 @@ describe('Booking management workflow', () => {
     ).rejects.toThrow('after request');
     expect(cases[0].status).toBe('PENDING');
   });
-  it('honors a cheaper saved amendment and records the retained difference', async () => {
+  it('honors a cheaper staff amendment with no fee', async () => {
     const proposal = service.snapshot(b);
     proposal.pricing.totalAmount = '700.00';
     proposal.pricing.packageSubtotal = '700.00';
@@ -427,17 +567,61 @@ describe('Booking management workflow', () => {
     const result = await service.apply(
       id,
       null,
-      { ...decision(), agreedRefundAmount: '200.00' },
+      { ...decision(), agreedRefundAmount: '300.00' },
       staffId,
       'AMENDMENT',
     );
     expect(b.totalAmount.toFixed(2)).toBe('700.00');
     expect(result.status).toBe('APPROVED');
-    expect(b.settlements[0].retainedFee.toFixed(2)).toBe('100.00');
+    expect(b.settlements[0].retainedFee.toFixed(2)).toBe('0.00');
     expect(
       tx.reservationAccommodationRequirement.deleteMany,
     ).toHaveBeenCalled();
   });
+  it.each([
+    ['700.00', '200.00'],
+    ['1000.00', '0.00'],
+    ['1200.00', '0.00'],
+  ])(
+    'assesses the saved guest change fee for revised price %s',
+    async (price, refund) => {
+      const proposal = service.snapshot(b);
+      proposal.pricing.totalAmount = price;
+      proposal.pricing.packageSubtotal = price;
+      cases = [
+        change({
+          kind: 'AMENDMENT',
+          proposal,
+          feeQuote: quoteBookingFee(
+            'AMENDMENT',
+            decimal('100'),
+            decimal('1000'),
+            decimal(price),
+          ),
+        }),
+      ];
+      settings.get.mockResolvedValue({
+        dayTourDailyCapacity: 100,
+        bookingChangeFee: decimal('999'),
+      });
+      await service.apply(
+        null,
+        changeId,
+        { ...decision(), agreedRefundAmount: refund },
+        staffId,
+      );
+      expect(b.financialAdjustments[0].amount.toFixed(2)).toBe('100.00');
+      expect(b.settlements[0].retainedFee.toFixed(2)).toBe('0.00');
+      expect(tx.bookingSettlement.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            appliedFee: decimal('100'),
+            configuredFee: decimal('100'),
+          }) as unknown,
+        }),
+      );
+    },
+  );
   it('does not silently delete occupants for a smaller guest count', async () => {
     const proposal = service.snapshot(b);
     proposal.stay.guestCount = 1;

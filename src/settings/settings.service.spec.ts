@@ -1,3 +1,4 @@
+import { Prisma } from '../generated/prisma/client';
 import type { AuditService } from '../audit/audit.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from './settings.service';
@@ -5,6 +6,8 @@ import { SettingsService } from './settings.service';
 describe('SettingsService', () => {
   const record = {
     id: 1,
+    bookingChangeFee: new Prisma.Decimal(0),
+    bookingCancellationFee: new Prisma.Decimal(0),
     dayTourDailyCapacity: 100,
     overnightCheckInTime: '14:00',
     overnightCheckOutTime: '12:00',
@@ -53,6 +56,8 @@ describe('SettingsService', () => {
 
   it('returns the singleton settings record', async () => {
     await expect(service.findOne()).resolves.toEqual({
+      bookingChangeFee: '0.00',
+      bookingCancellationFee: '0.00',
       dayTourDailyCapacity: 100,
       overnightCheckInTime: '14:00',
       overnightCheckOutTime: '12:00',
@@ -82,6 +87,8 @@ describe('SettingsService', () => {
     expect(database.resortSetting.update).toHaveBeenCalledWith({
       where: { id: 1 },
       data: {
+        bookingChangeFee: undefined,
+        bookingCancellationFee: undefined,
         dayTourDailyCapacity: 150,
         overnightCheckInTime: undefined,
         overnightCheckOutTime: undefined,
@@ -100,6 +107,8 @@ describe('SettingsService', () => {
         targetId: '1',
         details: {
           before: {
+            bookingChangeFee: '0.00',
+            bookingCancellationFee: '0.00',
             dayTourDailyCapacity: 100,
             overnightCheckInTime: '14:00',
             overnightCheckOutTime: '12:00',
@@ -109,6 +118,8 @@ describe('SettingsService', () => {
             rentalCutoffTime: '17:00',
           },
           after: {
+            bookingChangeFee: '0.00',
+            bookingCancellationFee: '0.00',
             dayTourDailyCapacity: 150,
             overnightCheckInTime: '14:00',
             overnightCheckOutTime: '12:00',

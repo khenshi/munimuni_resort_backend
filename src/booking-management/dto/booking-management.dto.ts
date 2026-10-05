@@ -7,6 +7,25 @@ import { bookingPaymentPublicSnapshotSchema } from '../../reservations/booking-p
 const uuid = z.uuid();
 const reason = z.string().trim().min(1).max(1000);
 const money = z.string().regex(/^(?:0|[1-9]\d{0,9})\.\d{2}$/);
+export const feeQuoteSchema = z.object({
+  version: z.literal(1),
+  configuredFee: money,
+  appliedFee: money,
+  refundableBeforeFee: money,
+  revisedCharges: money,
+  revisedPayable: money,
+  netRefund: money,
+  balanceDue: money,
+  availablePayments: money,
+});
+export class BookingFeePolicyResponseDto extends createZodDto(
+  z.object({
+    currency: z.literal('PHP'),
+    bookingChangeFee: money,
+    bookingCancellationFee: money,
+    approvalRequired: z.literal(true),
+  }),
+) {}
 const token = z.string().regex(/^[a-f0-9]{64}$/);
 const identity = z
   .object({
@@ -76,7 +95,14 @@ export class BookingPreviewDto extends createZodDto(
     }),
 ) {}
 export class SubmitBookingChangeDto extends createZodDto(
-  z.object({ previewToken: token, reason, idempotencyKey: uuid }).strict(),
+  z
+    .object({
+      previewToken: token,
+      acknowledgeFees: z.literal(true),
+      reason,
+      idempotencyKey: uuid,
+    })
+    .strict(),
 ) {}
 export class BookingDecisionDto extends createZodDto(
   z
@@ -84,6 +110,8 @@ export class BookingDecisionDto extends createZodDto(
       internalReason: reason,
       guestMessage: reason,
       agreedRefundAmount: money,
+      waiveFee: z.boolean().optional(),
+      waiverReason: reason.optional(),
       idempotencyKey: uuid,
     })
     .strict(),
@@ -141,6 +169,7 @@ export const guestChangeSchema = z.object({
   proposal: bookingPaymentPublicSnapshotSchema
     .extend({ schedule: stayTimePolicySchema.optional() })
     .nullable(),
+  feeQuote: feeQuoteSchema.nullable().optional(),
   guestReason: z.string().nullable(),
   guestMessage: z.string().nullable(),
   createdAt: z.iso.datetime(),
@@ -150,6 +179,9 @@ export const guestChangeSchema = z.object({
       id: uuid,
       agreedAmount: money,
       retainedFee: money,
+      configuredFee: money.nullable().optional(),
+      appliedFee: money.nullable().optional(),
+      waivedFee: money.nullable().optional(),
       refundedAmount: money,
       remainingAmount: money,
     })
@@ -162,6 +194,7 @@ export class StaffBookingChangeResponseDto extends createZodDto(
   guestChangeSchema.extend({
     internalReason: z.string().nullable(),
     actorUserId: uuid.nullable(),
+    waiverReason: z.string().nullable().optional(),
   }),
 ) {}
 export class GuestBookingChangeListDto extends createZodDto(
@@ -189,6 +222,7 @@ export class BookingPreviewResponseDto extends createZodDto(
     proposal: bookingPaymentPublicSnapshotSchema
       .extend({ schedule: stayTimePolicySchema.optional() })
       .nullable(),
+    feeQuote: feeQuoteSchema,
     maximumRefund: money,
     balanceDue: money,
   }),

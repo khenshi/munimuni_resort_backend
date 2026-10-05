@@ -275,6 +275,8 @@ model Permission {
 }
 
 model ResortSetting {
+  bookingChangeFee Decimal @default(0) @map("booking_change_fee") @db.Decimal(12,2)
+  bookingCancellationFee Decimal @default(0) @map("booking_cancellation_fee") @db.Decimal(12,2)
   id                            Int      @id @default(1)
   dayTourDailyCapacity          Int      @default(100) @map("day_tour_daily_capacity")
   rentalOpeningTime             String   @default("06:00") @map("rental_opening_time") @db.VarChar(5)
@@ -530,6 +532,8 @@ model GuestProfile {
 }
 
 model Reservation {
+  completedBookingSales Decimal? @map("completed_booking_sales") @db.Decimal(12,2)
+  completedRentalSales Decimal? @map("completed_rental_sales") @db.Decimal(12,2)
   bookingType               BookingType                           @default(ADVANCE_RESERVATION) @map("booking_type")
   equipmentRentals          EquipmentRental[]
   bookingVersion Int @default(0) @map("booking_version")
@@ -1507,6 +1511,7 @@ model BookingManagement {
   @@map("booking_management")
 }
 model BookingChangePreview {
+  feeQuote Json? @map("fee_quote")
   id String @id @default(uuid()) @db.Uuid
   reservationId String @map("reservation_id") @db.Uuid
   reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
@@ -1519,6 +1524,7 @@ model BookingChangePreview {
   @@map("booking_change_previews")
 }
 model BookingChange {
+  feeQuote Json? @map("fee_quote")
   id String @id @default(uuid()) @db.Uuid
   reservationId String @map("reservation_id") @db.Uuid
   reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
@@ -1560,6 +1566,10 @@ model BookingRevision {
   @@map("booking_revisions")
 }
 model BookingSettlement {
+  configuredFee Decimal? @map("configured_fee") @db.Decimal(12,2)
+  appliedFee Decimal? @map("applied_fee") @db.Decimal(12,2)
+  waivedFee Decimal? @map("waived_fee") @db.Decimal(12,2)
+  waiverReason String? @map("waiver_reason") @db.VarChar(1000)
   id String @id @default(uuid()) @db.Uuid
   reservationId String @map("reservation_id") @db.Uuid
   reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)

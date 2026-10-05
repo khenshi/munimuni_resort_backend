@@ -190,9 +190,29 @@ export class ReservationStaysService {
           actor.sub,
           context,
         );
+        const rentalCharges = await tx.equipmentRentalCharge.aggregate({
+          where: { rental: { reservationId: id } },
+          _sum: { amount: true },
+        });
+        const bookingSales = record.totalAmount
+          .add(
+            record.additionalCharges.reduce(
+              (v, c) => v.add(c.subtotal),
+              new Prisma.Decimal(0),
+            ),
+          )
+          .add(
+            record.financialAdjustments.reduce(
+              (v, c) => v.add(c.amount),
+              new Prisma.Decimal(0),
+            ),
+          );
         await tx.reservation.update({
           where: { id },
           data: {
+            completedBookingSales: bookingSales,
+            completedRentalSales:
+              rentalCharges._sum.amount ?? new Prisma.Decimal(0),
             status: 'CHECKED_OUT',
             checkedOutAt: now,
             checkedOutByUserId: actor.sub,
@@ -288,6 +308,14 @@ export class ReservationStaysService {
       checkIn.push('PAYMENT_DUE');
       checkOut.push('PAYMENT_DUE');
     }
+    const promisedRefund = record.settlements?.some((s) =>
+      s.agreedAmount.greaterThan(
+        s.refunds
+          .filter((r) => !r.voidedAt)
+          .reduce((v, r) => v.add(r.amount), new Prisma.Decimal(0)),
+      ),
+    );
+    if (promisedRefund) checkOut.push('REFUND_PAYOUT_DUE');
     const rentals = await outstandingRentalBlockers(tx, record.id);
     if (rentals.unreturned) checkOut.push('RENTAL_ITEMS_OUTSTANDING');
     if (rentals.unpaid) checkOut.push('RENTAL_PAYMENT_DUE');

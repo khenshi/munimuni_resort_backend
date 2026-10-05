@@ -1,5 +1,13 @@
 export const permissions = [
   {
+    key: 'revenue:read',
+    description: 'View cash movement and completed sales reports',
+  },
+  {
+    key: 'booking-fees:waive',
+    description: 'Waive guest booking fees with a reason',
+  },
+  {
     key: 'reservations:review_requests',
     description: 'Review guest booking cancellation and amendment requests',
   },
@@ -230,6 +238,12 @@ export const permissions = [
 
 export const roles = [
   {
+    key: 'FINANCE',
+    name: 'Finance',
+    description: 'Revenue reporting only',
+    permissions: ['revenue:read'],
+  },
+  {
     key: 'HR',
     name: 'HR',
     description: 'Resort personnel administration',
@@ -260,6 +274,8 @@ export const roles = [
     name: 'Admin',
     description: 'Operational account administration',
     permissions: [
+      'revenue:read',
+      'booking-fees:waive',
       'reservations:review_requests',
       'reservations:amend',
       'reservations:cancel',

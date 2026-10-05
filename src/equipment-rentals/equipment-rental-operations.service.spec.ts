@@ -518,6 +518,18 @@ describe('Rental returns and financial operations (mocked persistence)', () => {
       ),
     ).rejects.toThrow('Idempotency');
   });
+  it('allows correction voids after checkout without reopening the stay', async () => {
+    db.reservation.findUnique.mockResolvedValue({ status: 'CHECKED_OUT' });
+    await service.voidPayment(
+      actor,
+      id,
+      row.payments[0].id,
+      { reason: 'Incorrect receipt', idempotencyKey: key },
+      {},
+    );
+    expect(row.payments[0].voidedAt).not.toBeNull();
+    expect(row.dueAt).toBeDefined();
+  });
   it('rejects new financial changes after stay checkout while permitting retries of recorded operations', async () => {
     const dto = AddEquipmentRentalChargeDto.schema.parse({
       amount: '20.00',

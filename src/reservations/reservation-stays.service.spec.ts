@@ -23,6 +23,12 @@ function baseRecord() {
     checkOutTime: '17:00',
     guestCount: 2,
     totalAmount: new Prisma.Decimal('1200.00'),
+    additionalCharges: [] as Array<{ subtotal: Prisma.Decimal }>,
+    financialAdjustments: [] as Array<{ amount: Prisma.Decimal }>,
+    settlements: [] as Array<{
+      agreedAmount: Prisma.Decimal;
+      refunds: Array<{ amount: Prisma.Decimal; voidedAt: Date | null }>;
+    }>,
     payments: [
       {
         amount: new Prisma.Decimal('1200.00'),
@@ -49,6 +55,7 @@ describe('Reservation stay actions (mocked persistence)', () => {
   let record = baseRecord();
   const tx = {
     equipmentRental: { findMany: jest.fn() },
+    equipmentRentalCharge: { aggregate: jest.fn() },
     reservation: { findUnique: jest.fn(), update: jest.fn() },
     reservationUnitOccupancy: {
       findFirst: jest.fn(),
@@ -128,6 +135,40 @@ describe('Reservation stay actions (mocked persistence)', () => {
     await service.checkOut(actor, id, {});
     expect(tx.reservationUnitOccupancy.deleteMany).toHaveBeenCalled();
   });
+  it('blocks checkout while an agreed refund is awaiting payout', async () => {
+    record.status = 'CHECKED_IN';
+    record.payments[0].amount = new Prisma.Decimal('1300');
+    record.settlements = [
+      { agreedAmount: new Prisma.Decimal('100'), refunds: [] },
+    ];
+    expect((await service.readiness(id)).checkOut.blockers).toContain(
+      'REFUND_PAYOUT_DUE',
+    );
+    await expect(service.checkOut(actor, id, {})).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(tx.reservation.update).not.toHaveBeenCalled();
+  });
+  it('snapshots booking adjustments and rental charges exactly once at checkout', async () => {
+    record.status = 'CHECKED_IN';
+    record.financialAdjustments = [{ amount: new Prisma.Decimal('200') }];
+    record.payments[0].amount = new Prisma.Decimal('1400');
+    tx.equipmentRentalCharge.aggregate.mockResolvedValue({
+      _sum: { amount: new Prisma.Decimal('300') },
+    });
+    await service.checkOut(actor, id, {});
+    expect(tx.reservation.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          completedBookingSales: new Prisma.Decimal('1400'),
+          completedRentalSales: new Prisma.Decimal('300'),
+        }) as unknown,
+      }),
+    );
+    record.payments[0].voidedAt = new Date();
+    await service.checkOut(actor, id, {});
+    expect(tx.reservation.update).toHaveBeenCalledTimes(1);
+  });
   function withRoom() {
     record.packageType = 'OVERNIGHT';
     record.checkInTime = '14:00';
@@ -157,6 +198,9 @@ describe('Reservation stay actions (mocked persistence)', () => {
     jest.useFakeTimers({ now: new Date('2026-09-05T00:00:00Z') });
     jest.resetAllMocks();
     record = baseRecord();
+    tx.equipmentRentalCharge.aggregate.mockResolvedValue({
+      _sum: { amount: null },
+    });
     tx.equipmentRental.findMany.mockResolvedValue([]);
     tx.reservation.findUnique.mockImplementation(() => Promise.resolve(record));
     tx.reservation.update.mockImplementation(
@@ -395,6 +439,8 @@ describe('Reservation stay actions (mocked persistence)', () => {
         where: { id },
         data: {
           status: 'CHECKED_OUT',
+          completedBookingSales: new Prisma.Decimal('1200'),
+          completedRentalSales: new Prisma.Decimal(0),
           checkedOutAt: new Date(),
           checkedOutByUserId: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
         },

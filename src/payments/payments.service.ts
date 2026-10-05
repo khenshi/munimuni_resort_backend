@@ -473,6 +473,10 @@ export class PaymentsService {
             transaction,
             reservationId,
           );
+          if (reservation.status === 'CHECKED_OUT')
+            throw new ConflictException(
+              'Refund payouts cannot be recorded after checkout',
+            );
           const payment = reservation.payments.find(
             ({ id }) => id === paymentId,
           );

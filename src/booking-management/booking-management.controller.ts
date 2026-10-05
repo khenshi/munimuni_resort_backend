@@ -44,6 +44,7 @@ import {
 } from '../common/http/swagger-error.decorators';
 import { BookingManagementService } from './booking-management.service';
 import {
+  BookingFeePolicyResponseDto,
   BookingChangeListQueryDto,
   BookingChangeParamsDto,
   BookingDecisionDto,
@@ -78,6 +79,27 @@ export class PublicBookingManagementController {
     if (!header?.startsWith('Bearer '))
       throw new UnauthorizedException('Booking management token required');
     return header.slice(7);
+  }
+  @Public()
+  @Get('fee-policy')
+  @ApiHeader({
+    name: 'Authorization',
+    description: 'Bearer booking management token',
+    required: true,
+  })
+  @ApiOperation({
+    summary:
+      'View guest booking fees before selecting a change or cancellation',
+  })
+  @ApiSuccessExample(BookingFeePolicyResponseDto, {
+    currency: 'PHP',
+    bookingChangeFee: '200.00',
+    bookingCancellationFee: '500.00',
+    approvalRequired: true,
+  })
+  @ZodResponse({ status: 200, type: BookingFeePolicyResponseDto })
+  policy(@Headers('authorization') header: string) {
+    return this.service.feePolicy(this.token(header));
   }
   @Public()
   @Post('otp')
@@ -120,6 +142,26 @@ export class PublicBookingManagementController {
   @ApiOperation({
     summary:
       'Preview a proposed booking amendment or cancellation without holding inventory',
+  })
+  @ApiSuccessExample(BookingPreviewResponseDto, {
+    previewToken: 'a'.repeat(64),
+    expiresAt: '2030-01-01T00:15:00.000Z',
+    bookingVersion: 0,
+    kind: 'CANCELLATION',
+    proposal: null,
+    maximumRefund: '4500.00',
+    balanceDue: '0.00',
+    feeQuote: {
+      version: 1,
+      configuredFee: '500.00',
+      appliedFee: '500.00',
+      refundableBeforeFee: '5000.00',
+      revisedCharges: '0.00',
+      revisedPayable: '0.00',
+      netRefund: '4500.00',
+      balanceDue: '0.00',
+      availablePayments: '5000.00',
+    },
   })
   @ZodResponse({ status: 200, type: BookingPreviewResponseDto })
   @ApiBody({
@@ -239,7 +281,7 @@ export class BookingRequestsController {
     @Body() d: BookingDecisionDto,
     @CurrentUser() a: AccessTokenPayload,
   ) {
-    return this.service.apply(null, p.id, d, a.sub);
+    return this.service.apply(null, p.id, d, a.sub, undefined, a.permissions);
   }
   @Post(':id/reject')
   @HttpCode(200)

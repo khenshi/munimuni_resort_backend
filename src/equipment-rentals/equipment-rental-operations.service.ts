@@ -348,7 +348,14 @@ export class EquipmentRentalOperationsService {
         if (!payment) throw new NotFoundException('Rental payment not found');
         if (payment.voidedAt)
           throw new ConflictException('Rental payment is already voided');
-        await this.activeStay(tx, row);
+        const stay = await tx.reservation.findUnique({
+          where: { id: row.reservationId },
+          select: { status: true },
+        });
+        if (!stay || !['CHECKED_IN', 'CHECKED_OUT'].includes(stay.status))
+          throw new ConflictException(
+            'Rental corrections require an active or completed stay',
+          );
         const now = new Date();
         await tx.equipmentRentalPayment.update({
           where: { id: paymentId },

@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { stayTimeSchema } from '../../reservations/stay-schedule';
 
 const settingsFields = z.object({
+  bookingChangeFee: z.string().regex(/^(?:0|[1-9]\d{0,9})\.\d{2}$/),
+  bookingCancellationFee: z.string().regex(/^(?:0|[1-9]\d{0,9})\.\d{2}$/),
   rentalOpeningTime: stayTimeSchema,
   rentalCutoffTime: stayTimeSchema,
   overnightCheckInTime: stayTimeSchema,

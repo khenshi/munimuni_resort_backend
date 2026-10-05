@@ -1,3 +1,5 @@
+import { quoteBookingFee } from '../src/booking-management/booking-fees';
+import { Prisma } from '../src/generated/prisma/client';
 import {
   INestApplication,
   ServiceUnavailableException,
@@ -58,6 +60,7 @@ describe('Booking management HTTP contracts', () => {
   let staffToken: string;
   const service = {
     requestOtp: jest.fn(),
+    feePolicy: jest.fn(),
     verifyOtp: jest.fn(),
     preview: jest.fn(),
     submit: jest.fn(),
@@ -94,12 +97,25 @@ describe('Booking management HTTP contracts', () => {
       internalReason: decision.internalReason,
     });
     service.close.mockResolvedValue({ ...response, status: 'WITHDRAWN' });
+    service.feePolicy.mockResolvedValue({
+      currency: 'PHP',
+      bookingChangeFee: '200.00',
+      bookingCancellationFee: '500.00',
+      approvalRequired: true,
+      internalReason: 'private',
+    });
     service.preview.mockResolvedValue({
       previewToken: managementToken,
       expiresAt: '2030-01-01T00:00:00.000Z',
       bookingVersion: 0,
       kind: 'CANCELLATION',
       proposal: null,
+      feeQuote: quoteBookingFee(
+        'CANCELLATION',
+        new Prisma.Decimal(0),
+        new Prisma.Decimal(1000),
+        new Prisma.Decimal(0),
+      ),
       maximumRefund: '1000.00',
       balanceDue: '0.00',
     });
@@ -119,6 +135,34 @@ describe('Booking management HTTP contracts', () => {
   });
   afterAll(async () => {
     await app.close();
+  });
+  it('discloses guest-safe rates only with management access', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/public/booking-management/fee-policy')
+      .expect(401);
+    const result = await request(app.getHttpServer())
+      .get('/api/v1/public/booking-management/fee-policy')
+      .set('Authorization', `Bearer ${managementToken}`)
+      .expect(200);
+    expect(result.body).toEqual({
+      currency: 'PHP',
+      bookingChangeFee: '200.00',
+      bookingCancellationFee: '500.00',
+      approvalRequired: true,
+    });
+    expect(service.feePolicy).toHaveBeenCalledWith(managementToken);
+  });
+  it('requires affirmative fee acknowledgement before accepting a new guest request', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/public/booking-management/requests')
+      .set('Authorization', `Bearer ${managementToken}`)
+      .send({
+        previewToken: managementToken,
+        reason: 'Plans changed',
+        idempotencyKey: key,
+      })
+      .expect(400);
+    expect(service.submit).not.toHaveBeenCalled();
   });
   it('normalizes OTP identity and returns generic 202 confirmation', async () => {
     await request(app.getHttpServer())
@@ -168,6 +212,7 @@ describe('Booking management HTTP contracts', () => {
       .post('/api/v1/public/booking-management/requests')
       .send({
         previewToken: managementToken,
+        acknowledgeFees: true,
         reason: 'Plans changed',
         idempotencyKey: key,
       })
@@ -180,6 +225,7 @@ describe('Booking management HTTP contracts', () => {
       .set('Authorization', `Bearer ${managementToken}`)
       .send({
         previewToken: managementToken,
+        acknowledgeFees: true,
         reason: 'Plans changed',
         idempotencyKey: key,
       })
@@ -197,6 +243,7 @@ describe('Booking management HTTP contracts', () => {
       .set('Authorization', `Bearer ${managementToken}`)
       .send({
         previewToken: managementToken,
+        acknowledgeFees: true,
         reason: 'Plans changed',
         idempotencyKey: key,
         totalAmount: '0.00',
@@ -281,6 +328,8 @@ describe('Booking management HTTP contracts', () => {
       changeId,
       expect.objectContaining({ agreedRefundAmount: '500.00' }),
       payload.sub,
+      undefined,
+      payload.permissions,
     );
   });
   it('returns a 409 for competing or stale decisions', async () => {

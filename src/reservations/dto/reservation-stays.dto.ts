@@ -13,6 +13,7 @@ export const stayBlockerSchema = z.enum([
   'CHECK_IN_WINDOW_ENDED',
   'INCOMPLETE_OCCUPANTS',
   'PAYMENT_DUE',
+  'REFUND_PAYOUT_DUE',
   'INVALID_ASSIGNMENTS',
   'UNIT_OCCUPIED',
   'UNIT_NOT_CLEAN',

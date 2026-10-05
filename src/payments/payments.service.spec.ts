@@ -641,6 +641,27 @@ describe('PaymentsService', () => {
     ).rejects.toThrow('idempotency');
     expect(media.uploadAuthenticatedImage).not.toHaveBeenCalled();
   });
+  it('rejects completed payouts recorded after checkout under the reservation lock', async () => {
+    database.payment.findUnique.mockResolvedValue(paymentRecord());
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({ status: 'CHECKED_OUT', payments: [paymentRecord()] }),
+    );
+    await expect(
+      service.recordRefund(
+        actor,
+        paymentRecord().id,
+        {
+          amount: '500.00',
+          method: 'CASH',
+          reason: 'Correction',
+          refundedAt: '2026-01-03T01:30:00.000Z',
+        },
+        {},
+      ),
+    ).rejects.toThrow('after checkout');
+    expect(database.paymentRefund.create).not.toHaveBeenCalled();
+    expect(database.$queryRaw).toHaveBeenCalled();
+  });
   it('requires linking manual refunds while an agreed obligation remains outstanding', async () => {
     const payment = paymentRecord();
     database.payment.findUnique.mockResolvedValue({ reservationId });

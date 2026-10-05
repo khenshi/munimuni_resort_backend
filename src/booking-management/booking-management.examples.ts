@@ -19,6 +19,7 @@ export const bookingPreviewExample = {
 };
 export const bookingRequestExample = {
   previewToken: 'a'.repeat(64),
+  acknowledgeFees: true,
   reason: 'We would like to move our stay.',
   idempotencyKey: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
 };

@@ -77,6 +77,8 @@ export class SettingsService {
       const after = await transaction.resortSetting.update({
         where: { id: 1 },
         data: {
+          bookingChangeFee: dto.bookingChangeFee,
+          bookingCancellationFee: dto.bookingCancellationFee,
           rentalOpeningTime: dto.rentalOpeningTime,
           rentalCutoffTime: dto.rentalCutoffTime,
           dayTourDailyCapacity: dto.dayTourDailyCapacity,
@@ -108,6 +110,9 @@ export class SettingsService {
 
   private values(settings: ResortSetting) {
     return {
+      bookingChangeFee: settings.bookingChangeFee?.toFixed(2) ?? '0.00',
+      bookingCancellationFee:
+        settings.bookingCancellationFee?.toFixed(2) ?? '0.00',
       rentalOpeningTime: settings.rentalOpeningTime,
       rentalCutoffTime: settings.rentalCutoffTime,
       dayTourDailyCapacity: settings.dayTourDailyCapacity,

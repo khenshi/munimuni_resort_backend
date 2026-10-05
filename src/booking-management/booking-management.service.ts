@@ -1,7 +1,10 @@
+import { quoteBookingFee } from './booking-fees';
+import { feeQuoteSchema } from './dto/booking-management.dto';
 import { GuestProfilesService } from '../guests/guest-profiles.service';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -530,6 +533,58 @@ export class BookingManagementService {
       }
     }
   }
+  async feePolicy(token: string) {
+    this.enabled();
+    return this.prisma.$transaction(async (tx) => {
+      await this.authorize(tx, token);
+      const settings = await this.settings.get(tx);
+      return {
+        currency: 'PHP' as const,
+        bookingChangeFee: settings.bookingChangeFee.toFixed(2),
+        bookingCancellationFee: settings.bookingCancellationFee.toFixed(2),
+        approvalRequired: true as const,
+      };
+    });
+  }
+  quoteFor(
+    b: Booking,
+    kind: string,
+    proposal: Prisma.JsonValue,
+    configured: Prisma.Decimal,
+  ) {
+    const snapshot =
+      kind === 'AMENDMENT'
+        ? bookingPaymentSnapshotSchema.parse(proposal)
+        : null;
+    const payable = snapshot
+      ? this.payable(b).sub(b.totalAmount).add(snapshot.pricing.totalAmount)
+      : new Prisma.Decimal(0);
+    return quoteBookingFee(
+      kind,
+      configured,
+      calculatePaymentSummary(b).netPaidAmount.sub(this.owed(b)),
+      payable,
+    );
+  }
+  validateQuote(
+    b: Booking,
+    kind: string,
+    proposal: Prisma.JsonValue,
+    saved: Prisma.JsonValue,
+  ) {
+    const quote = feeQuoteSchema.parse(saved);
+    const current = this.quoteFor(
+      b,
+      kind,
+      proposal,
+      new Prisma.Decimal(quote.configuredFee),
+    );
+    if (JSON.stringify(current) !== JSON.stringify(quote))
+      throw new ConflictException(
+        'Financial quote changed; obtain and acknowledge a fresh preview',
+      );
+    return quote;
+  }
   async preview(
     id: string | null,
     dto: BookingPreviewDto,
@@ -570,7 +625,13 @@ export class BookingManagementService {
         const payable = snapshot
           ? this.payable(b).sub(b.totalAmount).add(snapshot.pricing.totalAmount)
           : new Prisma.Decimal(0);
-        const excess = Prisma.Decimal.max(0, net.sub(payable));
+        const policy = managementToken ? await this.settings.get(tx) : null;
+        const configured = policy
+          ? dto.kind === 'AMENDMENT'
+            ? policy.bookingChangeFee
+            : policy.bookingCancellationFee
+          : new Prisma.Decimal(0);
+        const feeQuote = quoteBookingFee(dto.kind, configured, net, payable);
         const previewToken = randomBytes(32).toString('hex');
         const expiresAt = new Date(Date.now() + 900000);
         await tx.bookingChangePreview.create({
@@ -580,6 +641,7 @@ export class BookingManagementService {
             tokenHash: this.hash(previewToken),
             kind: dto.kind,
             proposal: snapshot ?? {},
+            feeQuote,
             guest: !!managementToken,
             expiresAt,
           },
@@ -590,8 +652,9 @@ export class BookingManagementService {
           bookingVersion: b.bookingVersion,
           kind: dto.kind,
           proposal: snapshot,
-          maximumRefund: excess.toFixed(2),
-          balanceDue: Prisma.Decimal.max(0, payable.sub(net)).toFixed(2),
+          feeQuote,
+          maximumRefund: feeQuote.netRefund,
+          balanceDue: feeQuote.balanceDue,
         };
       },
       { timeout: 10000 },
@@ -650,9 +713,15 @@ export class BookingManagementService {
           'Booking already has an unresolved request',
         );
       const p = await this.getPreview(tx, b, dto.previewToken, true);
+      if (dto.acknowledgeFees !== true || !p.feeQuote)
+        throw new BadRequestException(
+          'A fresh fee quote and explicit acknowledgement are required',
+        );
+      this.validateQuote(b, p.kind, p.proposal, p.feeQuote);
       const c = await tx.bookingChange.create({
         data: {
           reservationId: b.id,
+          feeQuote: p.feeQuote,
           kind: p.kind,
           status: 'PENDING',
           source: 'GUEST',
@@ -745,6 +814,7 @@ export class BookingManagementService {
         c.kind === 'AMENDMENT'
           ? bookingPaymentSnapshotSchema.parse(c.proposal)
           : null,
+      feeQuote: c.feeQuote ?? null,
       guestReason: c.guestReason,
       guestMessage: c.guestMessage,
       createdAt: c.createdAt.toISOString(),
@@ -754,10 +824,14 @@ export class BookingManagementService {
             id: settlement.id,
             agreedAmount: settlement.agreedAmount.toFixed(2),
             retainedFee: settlement.retainedFee.toFixed(2),
+            configuredFee: settlement.configuredFee?.toFixed(2) ?? null,
+            appliedFee: settlement.appliedFee?.toFixed(2) ?? null,
+            waivedFee: settlement.waivedFee?.toFixed(2) ?? null,
             refundedAmount: refunded.toFixed(2),
             remainingAmount: settlement.agreedAmount.sub(refunded).toFixed(2),
           }
         : null,
+      waiverReason: staff ? (settlement?.waiverReason ?? null) : null,
       internalReason: staff ? c.internalReason : null,
       actorUserId: staff ? c.actorUserId : null,
     });
@@ -873,6 +947,7 @@ export class BookingManagementService {
     dto: DirectBookingChangeDto | BookingDecisionDto,
     actor: string,
     expectedKind?: string,
+    actorPermissions: readonly string[] = [],
   ) {
     this.enabled();
     return this.prisma
@@ -942,6 +1017,9 @@ export class BookingManagementService {
                 source: 'STAFF',
                 bookingVersion: b.bookingVersion,
                 proposal: p.proposal as Prisma.InputJsonValue,
+                feeQuote:
+                  p.feeQuote ??
+                  this.quoteFor(b, p.kind, p.proposal, new Prisma.Decimal(0)),
                 idempotencyKey: dto.idempotencyKey,
                 fingerprint,
               },
@@ -975,7 +1053,42 @@ export class BookingManagementService {
             throw new ConflictException(
               'Agreed refund exceeds refundable excess',
             );
-          const fee = maximum.sub(agreed);
+          let fee = maximum.sub(agreed);
+          let configuredFee: Prisma.Decimal | undefined;
+          let waivedFee: Prisma.Decimal | undefined;
+          if (c.feeQuote) {
+            const quote = this.validateQuote(b, c.kind, c.proposal, c.feeQuote);
+            configuredFee = new Prisma.Decimal(quote.configuredFee);
+            if (dto.waiveFee) {
+              if (
+                c.source !== 'GUEST' ||
+                !actorPermissions.includes('booking-fees:waive')
+              )
+                throw new ForbiddenException(
+                  'Insufficient fee waiver permission',
+                );
+              if (!dto.waiverReason?.trim())
+                throw new BadRequestException('Fee waiver reason is required');
+            } else if (dto.waiverReason)
+              throw new BadRequestException('Waiver reason requires waiveFee');
+            const applied = new Prisma.Decimal(quote.appliedFee);
+            fee = dto.waiveFee ? new Prisma.Decimal(0) : applied;
+            waivedFee = dto.waiveFee ? applied : new Prisma.Decimal(0);
+            const expected = quoteBookingFee(
+              c.kind,
+              dto.waiveFee ? new Prisma.Decimal(0) : configuredFee,
+              net,
+              payable,
+            );
+            if (!agreed.equals(expected.netRefund))
+              throw new ConflictException(
+                'Agreed refund must match the server-calculated net refund',
+              );
+          } else if (dto.waiveFee || dto.waiverReason) {
+            throw new BadRequestException(
+              'Legacy requests have no configurable fee to waive',
+            );
+          }
           const unresolved = await tx.bookingChange.findMany({
             where: {
               reservationId: b.id,
@@ -1108,7 +1221,11 @@ export class BookingManagementService {
               reservationId: b.id,
               changeId: c.id,
               agreedAmount: agreed,
-              retainedFee: fee,
+              retainedFee: c.feeQuote && snapshot ? new Prisma.Decimal(0) : fee,
+              configuredFee,
+              appliedFee: configuredFee ? fee : undefined,
+              waivedFee,
+              waiverReason: dto.waiveFee ? dto.waiverReason : null,
               reason: dto.internalReason,
             },
           });

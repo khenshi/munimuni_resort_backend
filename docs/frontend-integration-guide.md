@@ -1,4 +1,4 @@
-# Frontend Integration Guide — Notifications, Authentication and Bookings
+# Frontend Integration Guide — Revenue, Guest Fees, Notifications and Bookings
 
 This guide covers staff notifications, guest transactional email, staff password
 recovery, walk-in bookings, shared payment evidence, and public reference-only lookup. Swagger at
@@ -10,6 +10,99 @@ use `YYYY-MM-DD`, and clock values use `HH:mm` in `Asia/Manila`. Send only
 fields documented by Swagger, and handle validation, authentication,
 permission, conflict, and throttling responses explicitly.
 
+## Revenue and completed sales
+
+All report routes require authenticated `revenue:read`. The built-in Finance role
+has only that feature permission; Admin and Superadmin also receive it. This does
+not grant payment details, proof access, recording, refunding, or fee waivers.
+
+| Route                       | Response                                                                      |
+| --------------------------- | ----------------------------------------------------------------------------- |
+| `GET /revenue/summary`      | Period `totals`, `bySource`, `byMethod`, and independent `cumulative` figures |
+| `GET /revenue/trends`       | Zero-filled daily or monthly cash movements                                   |
+| `GET /revenue/transactions` | Paginated payment/refund history, including voids by default                  |
+| `GET /revenue/sales`        | Fixed booking/rental/completed sales and separate retained cancellation fees  |
+
+Cash filters: inclusive Manila `from` and `to` together, or neither (current month
+through today), maximum 366 days; `source=ALL|BOOKING|EQUIPMENT_RENTAL`, optional
+`method=CASH|BANK_TRANSFER|E_WALLET|CARD|OTHER`. Trends add `groupBy=DAY|MONTH`
+(default DAY). Transactions add `direction=ALL|IN|OUT`, `status=ALL|ACTIVE|VOIDED`
+(default ALL), `page` (default 1) and `limit` (default 20, max 100). Sales accepts
+only the same date pair. All money is a PHP decimal string with two places.
+Responses echo dates, timezone and generation time. Transactions sort by movement
+time descending, direction ascending, then ID ascending. Each response uses a
+consistent database read snapshot; different requests remain live reads.
+
+`moneyReceived` uses recorded payment dates, `refundsPaid` uses completed payout
+dates, and `netRevenue` is their difference, which can be negative. Approved
+proofs count once at their saved payment date; pending proofs and unpaid charges
+count zero. Rentals use canonical payments once. Voids restate original periods;
+voided history keeps original dates/amounts, has `includedInTotals=false`, and is
+not another cash movement. Refund method filters use the payout method.
+
+`cumulative.netCollectedToDate` includes all active recorded receipts less paid
+refunds through `cumulative.asOf`, independent of period/source/method filters.
+`outstandingAgreedRefunds` is promised but unpaid money, not a cash deduction.
+Possible future refunds do not reduce cash yet. This excludes expenses, transfers,
+opening balances and unrecorded movements, so it is not a reconciled bank balance.
+
+Sales are recognized at server checkout, using final charges saved independently
+of later ledger voids. Rentals are recognized at their linked stay's checkout.
+Retained cancellation fees are reported separately at settlement approval and
+are never another receipt. `legacyCompletedStaysWithoutSnapshot` counts older
+completed bookings excluded from sales because their historical completion value
+cannot safely be inferred from today's ledger. Surface this limitation when nonzero.
+A `503` on reports indicates incomplete rental ledger backfill requiring staff
+rollout investigation. Do not display incomplete money totals as zero.
+
+## Guest fee policy and settlement
+
+Settings now expose editable `bookingChangeFee` and `bookingCancellationFee` as
+nonnegative fixed PHP decimal strings. Both default to `"0.00"`. Updating them
+requires existing `settings:update`. The guest fee-policy route exposes only
+these rates, currency and `approvalRequired=true` after booking-management access.
+The existing booking-change feature flag still controls the workflow.
+
+Each new preview includes `feeQuote`: `version`, `configuredFee`, `appliedFee`,
+`refundableBeforeFee`, `revisedCharges`, `revisedPayable`, `netRefund`, `balanceDue`,
+and `availablePayments`. Use server values, never calculate authoritative amounts
+in the frontend. Cancellation deducts a capped fee from the refundable amount;
+zero refund is possible and there is no cancellation fee debt. Every approved
+guest amendment adds its fixed fee to revised charges, even for a cheaper or
+unchanged booking. This can reduce a refund or create a balance due.
+
+Submission requires `acknowledgeFees: true` and a valid, unexpired preview token.
+The accepted policy/financial outcome is saved with the request. No fee is assessed
+until approval; rejection, withdrawal and supersession do not charge anything.
+Later settings edits do not change submitted quotes. Expired previews require a
+new preview and acknowledgement. Changed payments, obligations or booking details
+cause `409` instead of silently changing the accepted amounts; withdraw/reject the
+stale request and submit a freshly acknowledged quote.
+
+For new quoted approvals, send `agreedRefundAmount` equal to `feeQuote.netRefund`.
+Staff cannot retain additional undisclosed money. Full waiver additionally sends
+`waiveFee: true` and a nonempty `waiverReason`; it requires both request review and
+`booking-fees:waive` (Admin/Superadmin defaults). With a waiver, the refund equals
+`refundableBeforeFee`; amendment balance is calculated without the quoted fee.
+The waiver reason is private. Guest history shows the original quote and the
+settlement's `configuredFee`, `appliedFee` and `waivedFee`. A change fee is an
+assessed charge, not already retained money: its settlement `retainedFee` is zero.
+Cancellation `retainedFee` is the actual amount kept. Legacy requests without a
+quote retain their original agreed-refund workflow and gain no settings-based fee.
+
+Direct staff changes/cancellations use zero-fee previews and require the quoted
+net refund. Approving a guest request still applies the guest fee. Fee assessments
+and settlement promises create no cash movement. Staff pays refunds externally
+first, then records the completed payout with the existing settlement-linked
+refund endpoint. Additional balances use existing payment routes.
+
+Checkout now requires agreed refund obligations to be paid (`REFUND_PAYOUT_DUE`
+in readiness when outstanding). New refund records are blocked after checkout;
+replaying a previously recorded refund remains idempotent. Correction voids of
+booking payments/refunds and rental payments remain available after checkout,
+with their existing permissions and audit. They do not reopen the stay or change
+saved sales. Do not use refund voiding to promise a new post-checkout payout.
+
 ## Guest booking management and staff amendments
 
 This backend milestone adds verified guest requests and authorized staff changes;
@@ -19,19 +112,22 @@ OTP credentials and booking-management credentials are separate.
 ### Guest flow
 
 1. Collect the booking reference and its **current contact email**. `POST
-   /public/booking-management/otp` accepts `{bookingReference, email}` and returns
+/public/booking-management/otp` accepts `{bookingReference, email}` and returns
    a generic `202` confirmation even for unknown, limited or undeliverable bookings.
 2. `POST /public/booking-management/otp/verify` accepts the same fields plus a
    six-digit **string** `otp`. It returns `{managementToken, expiresAt}`. Keep this
    token in memory and send `Authorization: Bearer <managementToken>` on the
    remaining guest routes. Do not persist it in browser storage or URLs.
-3. `POST /public/booking-management/preview` accepts `{kind, details?}`. For
+3. First read `GET /public/booking-management/fee-policy` with the management token.
+   Show its fixed PHP change and cancellation rates before the guest chooses an action.
+   Then `POST /public/booking-management/preview` accepts `{kind, details?}`. For
    `CANCELLATION`, omit details. For `AMENDMENT`, send the complete proposed
    package, dates, guest count, first/last name, email, phone, special requests
    and selected extras. Swagger defines exact fields and extra quantities.
-4. Display the server's `proposal`, `balanceDue`, `maximumRefund`, booking version
-   and preview expiry. Submit `POST /public/booking-management/requests` with
-   `{previewToken, reason, idempotencyKey}`. Use a fresh UUID for each intended
+4. Display the server's `proposal`, `feeQuote`, `balanceDue`, `maximumRefund`, booking version
+   and preview expiry. `maximumRefund` is now the net refund after the quoted fee.
+   Obtain an explicit confirmation of these amounts; never preselect or infer acknowledgement. Submit `POST /public/booking-management/requests` with
+   `{previewToken, acknowledgeFees: true, reason, idempotencyKey}`. Use a fresh UUID for each intended
    submission and retain it during retries.
 5. Show `GET /public/booking-management/requests?page=1&limit=20` history.
    `POST /public/booking-management/requests/:id/withdraw` withdraws a pending
@@ -51,16 +147,16 @@ Previews reserve nothing. Requests are only applicable before check-in.
 
 ### Staff review and direct actions
 
-| Route | Permission |
-| --- | --- |
-| `GET /booking-change-requests`, `GET /booking-change-requests/:id` | `reservations:review_requests` |
-| `POST /booking-change-requests/:id/approve`, `POST .../:id/reject` | `reservations:review_requests` |
-| `POST /reservations/:id/change-preview` | `reservations:amend` or `reservations:cancel`, according to kind |
-| `POST /reservations/:id/amend` | `reservations:amend` |
-| `POST /reservations/:id/cancel` | `reservations:cancel` |
-| `POST /reservations/:id/revision-hold` | `reservations:amend` |
-| `POST /reservations/:id/revision-hold/:changeId/dismiss` | `reservations:amend` |
-| `GET /reservations/:id/revisions` | `reservations:amend` |
+| Route                                                              | Permission                                                       |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `GET /booking-change-requests`, `GET /booking-change-requests/:id` | `reservations:review_requests`                                   |
+| `POST /booking-change-requests/:id/approve`, `POST .../:id/reject` | `reservations:review_requests`                                   |
+| `POST /reservations/:id/change-preview`                            | `reservations:amend` or `reservations:cancel`, according to kind |
+| `POST /reservations/:id/amend`                                     | `reservations:amend`                                             |
+| `POST /reservations/:id/cancel`                                    | `reservations:cancel`                                            |
+| `POST /reservations/:id/revision-hold`                             | `reservations:amend`                                             |
+| `POST /reservations/:id/revision-hold/:changeId/dismiss`           | `reservations:amend`                                             |
+| `GET /reservations/:id/revisions`                                  | `reservations:amend`                                             |
 
 Approval accepts `{internalReason, guestMessage, agreedRefundAmount,
 idempotencyKey}`. Direct amendment/cancellation additionally requires a staff
@@ -155,17 +251,17 @@ Guests receive transactional emails through Resend at the booking/request contac
 email. Staff receive an in-app inbox. Guest booking amendment/cancellation submissions also email active request reviewers. Guests continue booking without
 accounts; walk-ins without an email remain valid and receive no email.
 
-| Event group | Guest emails | Staff inbox recipients |
-| --- | --- | --- |
-| Booking requests | Received/pending review, reconciliation required, rejected | Active users with `payments:review` |
-| Confirmed bookings, cancellation and expiration | Confirmation and status updates | Active users with `reservations:read` |
-| Check-in and checkout | Recorded arrival/departure | Active users with `reservations:read` |
-| Booking changes | Accommodation, occupant, payment-deadline and added-charge changes | Relevant reservation/payment permission holders |
-| Payments | Recorded/voided payments, proof decisions, refunds and refund corrections | Active payment readers or reviewers, according to the event |
-| Rental payments | Prepaid issuance/extension, recorded/voided payments and added rental charges | Active users with `rentals:read` |
-| Housekeeping assignment | None | New assignee and previous assignee when reassigned/cleared |
-| Published duties and schedules | None | Affected linked staff accounts, including changed shifts, day offs and removed duties |
-| Duties released for approved leave | None | The affected linked staff account |
+| Event group                                     | Guest emails                                                                  | Staff inbox recipients                                                                |
+| ----------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Booking requests                                | Received/pending review, reconciliation required, rejected                    | Active users with `payments:review`                                                   |
+| Confirmed bookings, cancellation and expiration | Confirmation and status updates                                               | Active users with `reservations:read`                                                 |
+| Check-in and checkout                           | Recorded arrival/departure                                                    | Active users with `reservations:read`                                                 |
+| Booking changes                                 | Accommodation, occupant, payment-deadline and added-charge changes            | Relevant reservation/payment permission holders                                       |
+| Payments                                        | Recorded/voided payments, proof decisions, refunds and refund corrections     | Active payment readers or reviewers, according to the event                           |
+| Rental payments                                 | Prepaid issuance/extension, recorded/voided payments and added rental charges | Active users with `rentals:read`                                                      |
+| Housekeeping assignment                         | None                                                                          | New assignee and previous assignee when reassigned/cleared                            |
+| Published duties and schedules                  | None                                                                          | Affected linked staff accounts, including changed shifts, day offs and removed duties |
+| Duties released for approved leave              | None                                                                          | The affected linked staff account                                                     |
 
 Staff profiles without a linked active login account have no inbox delivery.
 Draft roster edits and unchanged roster entries are silent. Publishing the same
@@ -182,12 +278,12 @@ permissions and the current linked staff profile filter each item's visibility.
 No route accepts another recipient's user ID. Forced-password-change accounts
 must change their password before accessing the inbox.
 
-| Route under `/api/v1` | Success |
-| --- | --- |
+| Route under `/api/v1`                                | Success                    |
+| ---------------------------------------------------- | -------------------------- |
 | `GET /notifications?page=1&limit=20&unreadOnly=true` | `200` `{data, pagination}` |
-| `GET /notifications/unread-count` | `200` `{unreadCount}` |
-| `PATCH /notifications/:id/read` | `204` |
-| `PATCH /notifications/read-all` | `204` |
+| `GET /notifications/unread-count`                    | `200` `{unreadCount}`      |
+| `PATCH /notifications/:id/read`                      | `204`                      |
+| `PATCH /notifications/read-all`                      | `204`                      |
 
 `page` defaults to 1, `limit` to 20 (maximum 100), and `unreadOnly` to false.
 Items are ordered by `createdAt` and ID descending and contain `id`, `type`,
@@ -265,11 +361,11 @@ suspended accounts cannot regain access through recovery.
 All three routes require an `Origin` header matching the configured staff
 frontend origin and JSON bodies. They are public and do not require a JWT.
 
-| Route under `/api/v1/auth` | Body | Success |
-| --- | --- | --- |
-| `POST /forgot-password` | `{email}` | `202` with `{message}` |
-| `POST /verify-password-reset-otp` | `{email, otp}` | `200` with `{resetToken, expiresAt}` |
-| `POST /reset-password` | `{resetToken, newPassword}` | `204`; refresh cookie cleared |
+| Route under `/api/v1/auth`        | Body                        | Success                              |
+| --------------------------------- | --------------------------- | ------------------------------------ |
+| `POST /forgot-password`           | `{email}`                   | `202` with `{message}`               |
+| `POST /verify-password-reset-otp` | `{email, otp}`              | `200` with `{resetToken, expiresAt}` |
+| `POST /reset-password`            | `{resetToken, newPassword}` | `204`; refresh cookie cleared        |
 
 1. Collect the staff account email, then call `/forgot-password`. Always show
    the returned generic confirmation: it does not confirm that an account
@@ -335,22 +431,22 @@ This route returns a staff reservation with `bookingType: WALK_IN` and
 
 Use multipart form data with the following fields:
 
-| Field | Requirement |
-| --- | --- |
-| `packageId` | Active package UUID; day tours and overnight are supported |
-| `startDate` | Today's `YYYY-MM-DD` in Asia/Manila |
-| `endDate` | Required for overnight and later than startDate; omit for day tours |
-| `guestCount` | Integer from 1 through 1000, subject to package capacity |
-| `firstName`, `lastName`, `phone` | Main guest's name and normalized phone |
-| `email` | Optional; omission or an empty value means no email |
-| `specialRequests` | Optional, at most 2000 characters |
-| `selectedExtras` | Optional JSON array of `{extraId, quantity?}`; defaults to `[]` |
-| `quotedTotalAmount` | Total from the existing reservation quote, as a decimal string |
-| `amount` | Exact full booking total, as a decimal string such as `1200.00` |
-| `method` | `CASH`, `BANK_TRANSFER`, `E_WALLET`, `CARD`, or `OTHER` |
-| `externalReference` | Required for every non-cash method; optional for cash |
-| `idempotencyKey` | UUID retained for retries of the same submission |
-| `file` | One optional non-cash screenshot: JPEG, PNG, or WebP, at most 5 MB |
+| Field                            | Requirement                                                         |
+| -------------------------------- | ------------------------------------------------------------------- |
+| `packageId`                      | Active package UUID; day tours and overnight are supported          |
+| `startDate`                      | Today's `YYYY-MM-DD` in Asia/Manila                                 |
+| `endDate`                        | Required for overnight and later than startDate; omit for day tours |
+| `guestCount`                     | Integer from 1 through 1000, subject to package capacity            |
+| `firstName`, `lastName`, `phone` | Main guest's name and normalized phone                              |
+| `email`                          | Optional; omission or an empty value means no email                 |
+| `specialRequests`                | Optional, at most 2000 characters                                   |
+| `selectedExtras`                 | Optional JSON array of `{extraId, quantity?}`; defaults to `[]`     |
+| `quotedTotalAmount`              | Total from the existing reservation quote, as a decimal string      |
+| `amount`                         | Exact full booking total, as a decimal string such as `1200.00`     |
+| `method`                         | `CASH`, `BANK_TRANSFER`, `E_WALLET`, `CARD`, or `OTHER`             |
+| `externalReference`              | Required for every non-cash method; optional for cash               |
+| `idempotencyKey`                 | UUID retained for retries of the same submission                    |
+| `file`                           | One optional non-cash screenshot: JPEG, PNG, or WebP, at most 5 MB  |
 
 Use the existing public quote route to show package and extras pricing before
 collecting payment. Walk-ins always require full payment regardless of online

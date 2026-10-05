@@ -4,6 +4,8 @@ This directory contains implemented milestone records and finished or
 historical planning documents. It is intentionally outside the active-plan
 path so agents can work from `../current.md` without loading old plans.
 
+- [Revenue, completed sales and guest booking fees](./2026-10-05-revenue-sales-guest-fees.md) — 2026-10-05 backend implementation, local verification and rollout notes
+
 ## Completed milestone records
 
 The numbered files are the final implementation records for Milestones 1–22:
@@ -42,8 +44,7 @@ Files prefixed with `plan-` preserve the original approved plans and decision
 logs for Milestones 10–16, including the payment-first prerequisite. The three
 frontend transition records are also retained here as historical rollout notes.
 The later combined non-production rollout/readiness plan was deferred while
-booking extras became the active backend milestone and resumed after Milestone
-17. Booking extras, housekeeping, and housekeeping materials now have their
+booking extras became the active backend milestone and resumed after Milestone 17. Booking extras, housekeeping, and housekeeping materials now have their
 current contracts documented in the frontend integration guide:
 
 - [Payment-first transition](./payment-first-frontend-transition.md)

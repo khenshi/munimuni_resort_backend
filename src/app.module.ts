@@ -1,3 +1,4 @@
+import { RevenueModule } from './revenue/revenue.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { HrisModule } from './hris/hris.module';
 import { Module } from '@nestjs/common';
@@ -86,6 +87,7 @@ import { HousekeepingInventoryModule } from './housekeeping-inventory/housekeepi
       }),
     }),
     PrismaModule,
+    RevenueModule,
     NotificationsModule,
     HrisModule,
     BookingExtrasModule,
