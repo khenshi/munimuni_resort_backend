@@ -34,6 +34,25 @@ DB migration, provider action, commit or push was performed.
 
 ## Next work
 
+Reservation-list rollout blocker: `20261004000000_booking_changes` rejected
+valid submission-only payment evidence when adding refund ownership. Its owner
+constraint now preserves `payment_submission_id` alongside payment/request
+ownership and keeps refund ownership exclusive. PostgreSQL regression coverage
+in `tests/payment-evidence-owner.test.mjs` reproduces the original failure,
+preserves existing evidence, and checks all 16 ownership combinations.
+The user-authorized development/test Neon database was inspected and recovered
+by completing only the missing migration statements under transaction locks,
+then resolving the failed migration as applied and deploying the remaining
+migration. All 45 migrations applied; all 12 evidence rows were unchanged and
+7 initial booking revision snapshots were created. A private recovery snapshot
+was saved outside the repository. The three reported reservation-list queries
+and pending payment-submission listing passed real service/database reads and
+response-schema validation. Expiration mutations and media signing were excluded
+from that read-only verification; authenticated frontend HTTP verification is
+still pending. Lint, build and all 729 unit tests passed; both PostgreSQL
+regression tests passed. This recovery does not establish production rollout.
+See [booking-changes recovery](../database-recovery/booking-changes-owner-check.md).
+
 Coordinate the frontend fee acknowledgement and report screens with the additive
 migration/backend release. Confirm rental backfill, effective Finance grants,
 and any historical completed-stay refund obligations before rollout. Keep

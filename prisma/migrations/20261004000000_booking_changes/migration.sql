@@ -178,7 +178,7 @@ ALTER TABLE "booking_financial_adjustments" ADD CONSTRAINT "booking_financial_ad
 ALTER TABLE payment_evidence DROP CONSTRAINT payment_evidence_owner_check;
 ALTER TABLE payment_evidence ADD CONSTRAINT payment_evidence_owner_check CHECK (
  (refund_id IS NOT NULL AND payment_id IS NULL AND booking_payment_request_id IS NULL AND payment_submission_id IS NULL)
- OR (refund_id IS NULL AND (payment_id IS NOT NULL OR booking_payment_request_id IS NOT NULL))
+ OR (refund_id IS NULL AND (payment_id IS NOT NULL OR booking_payment_request_id IS NOT NULL OR payment_submission_id IS NOT NULL))
 );
 CREATE UNIQUE INDEX booking_changes_one_open ON booking_changes (reservation_id) WHERE status IN ('PENDING','AWAITING_CONTACT');
 ALTER TABLE booking_changes ADD CONSTRAINT booking_changes_values CHECK (
