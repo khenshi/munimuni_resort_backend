@@ -1,4 +1,5 @@
-﻿import { AuditService } from '../audit/audit.service';
+import { CatalogCacheService } from '../common/cache/catalog-cache.service';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { UnitDeactivationService } from './unit-deactivation.service';
 import { assertUnitHasNoBlockingBookings } from './unit-booking-safety';
@@ -66,6 +67,16 @@ describe('Booking-safe unit deactivation', () => {
   const service = new UnitDeactivationService(
     db as unknown as PrismaService,
     audit as unknown as AuditService,
+    {
+      afterCommit: async (_families: unknown, work: () => Promise<unknown>) =>
+        work(),
+      read: async (
+        _family: unknown,
+        _inputs: unknown,
+        _schema: unknown,
+        loader: () => Promise<unknown>,
+      ) => loader(),
+    } as unknown as CatalogCacheService,
   );
   let affected: ReturnType<typeof row>[];
   let conflicts: { accommodationUnitId: string }[];

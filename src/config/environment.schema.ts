@@ -39,6 +39,27 @@ export const environmentSchema = z
     SWAGGER_ENABLED: booleanFromEnvironment.default(false),
     THROTTLE_TTL_MS: positiveInteger.default(60_000),
     THROTTLE_LIMIT: positiveInteger.default(100),
+    CACHE_ENABLED: booleanFromEnvironment.default(false),
+    CACHE_REDIS_URL: z
+      .url()
+      .refine(
+        (value) => ['redis:', 'rediss:'].includes(new URL(value).protocol),
+        { message: 'Must be a Redis connection URL' },
+      )
+      .optional(),
+    CACHE_NAMESPACE: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .default('munimuni'),
+    CACHE_TIMEOUT_MS: z.coerce.number().int().min(10).max(1000).default(200),
+    CACHE_MAX_ENTRIES: z.coerce.number().int().min(1).max(10000).default(1000),
+    CACHE_MAX_PAYLOAD_BYTES: z.coerce
+      .number()
+      .int()
+      .min(1024)
+      .max(1048576)
+      .default(262144),
+    CACHE_MAX_IN_FLIGHT: z.coerce.number().int().min(1).max(1000).default(100),
     CLOUDINARY_CLOUD_NAME: z.string().trim().min(1),
     CLOUDINARY_API_KEY: z.string().trim().min(1),
     CLOUDINARY_API_SECRET: z.string().trim().min(1),
@@ -66,6 +87,23 @@ export const environmentSchema = z
     AUTH_COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('lax'),
   })
   .superRefine((environment, context) => {
+    if (environment.CACHE_ENABLED) {
+      if (!environment.CACHE_REDIS_URL)
+        context.addIssue({
+          code: 'custom',
+          path: ['CACHE_REDIS_URL'],
+          message: 'Required when caching is enabled',
+        });
+      else if (
+        environment.NODE_ENV === 'production' &&
+        !environment.CACHE_REDIS_URL.startsWith('rediss://')
+      )
+        context.addIssue({
+          code: 'custom',
+          path: ['CACHE_REDIS_URL'],
+          message: 'Production caching requires TLS (rediss://)',
+        });
+    }
     if (environment.BOOKING_CHANGES_ENABLED) {
       for (const key of [
         'BOOKING_MANAGEMENT_SECRET',

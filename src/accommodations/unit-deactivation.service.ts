@@ -1,3 +1,4 @@
+import { CatalogCacheService } from '../common/cache/catalog-cache.service';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   Optional,
@@ -77,6 +78,7 @@ export class UnitDeactivationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly cache: CatalogCacheService,
     @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
@@ -97,153 +99,184 @@ export class UnitDeactivationService {
     context: SessionContext,
   ): Promise<UnitDeactivationResultDto> {
     try {
-      return await this.prisma.$transaction(
-        async (tx) => {
-          // Match owner -> availability/type -> sorted unit ordering in booking.
-          // Discover owners without locks, then reject any changed impact set after locking.
-          const initial = await this.load(tx, id);
-          const ownerKeys = initial.rows.flatMap((row) =>
-            row.reservationRequirement
-              ? [`reservation:${row.reservationRequirement.reservation.id}`]
-              : row.bookingPaymentRequest
-                ? [`booking-payment-request:${row.bookingPaymentRequest.id}`]
-                : [],
-          );
-          for (const key of [...new Set(ownerKeys)].sort())
-            await this.lock(tx, key);
-          await this.lock(
-            tx,
-            `accommodation-type:${initial.unit.accommodationTypeId}`,
-          );
-          const ids = [
-            id,
-            ...dto.replacements.map((row) => row.replacementUnitId),
-          ];
-          for (const unitId of [...new Set(ids)].sort())
-            await lockPhysicalUnit(tx, unitId);
-          const current = await this.load(tx, id);
-          if (
-            this.token(current) !== dto.previewToken ||
-            this.token(initial) !== this.token(current)
-          )
-            throw deactivationConflict(
-              'STALE_PREVIEW',
-              'Bookings or the unit changed. Refresh the deactivation preview',
+      return await this.cache.afterCommit(['accommodations'], () =>
+        this.prisma.$transaction(
+          async (tx) => {
+            // Match owner -> availability/type -> sorted unit ordering in booking.
+            // Discover owners without locks, then reject any changed impact set after locking.
+            const initial = await this.load(tx, id);
+            const ownerKeys = initial.rows.flatMap((row) =>
+              row.reservationRequirement
+                ? [`reservation:${row.reservationRequirement.reservation.id}`]
+                : row.bookingPaymentRequest
+                  ? [`booking-payment-request:${row.bookingPaymentRequest.id}`]
+                  : [],
             );
-          if (
-            current.occupancy ||
-            current.rows.some(
-              (row) =>
-                row.reservationRequirement?.reservation.status === 'CHECKED_IN',
-            )
-          )
-            throw deactivationConflict(
-              'CHECKED_IN',
-              'Record guest departure before deactivating an occupied unit',
-            );
-          if (
-            dto.replacements.length !== current.rows.length ||
-            current.rows.some(
-              (row) =>
-                !dto.replacements.some((item) => item.assignmentId === row.id),
-            )
-          )
-            throw deactivationConflict(
-              'UNRESOLVED_ASSIGNMENTS',
-              'Provide exactly one replacement for every affected assignment',
-              current.rows.map((row) => row.id),
-            );
-          try {
-            await assertRemainingActiveUnits(
+            for (const key of [...new Set(ownerKeys)].sort())
+              await this.lock(tx, key);
+            await this.lock(
               tx,
+              `accommodation-type:${initial.unit.accommodationTypeId}`,
+            );
+            const ids = [
               id,
-              current.unit.accommodationTypeId,
-              current.unit.accommodationType.status,
-            );
-          } catch (error) {
-            if (error instanceof BadRequestException)
-              throw deactivationConflict(
-                'CATALOG_CAPACITY_REQUIRED',
-                error.message,
-              );
-            throw error;
-          }
-          const replacements = await tx.accommodationUnit.findMany({
-            where: {
-              id: { in: dto.replacements.map((row) => row.replacementUnitId) },
-            },
-            select: unitSelect,
-          });
-          const approved: Array<{ row: Assignment; unitId: string }> = [];
-          for (const row of current.rows) {
-            const impact = this.impact(row, current.unit.accommodationTypeId);
-            if (impact.blocker)
-              throw deactivationConflict(
-                impact.blocker,
-                'This assignment needs manual resolution before deactivation',
-                [row.id],
-              );
-            const selected = dto.replacements.find(
-              (item) => item.assignmentId === row.id,
-            )!;
-            const replacement = replacements.find(
-              (item) => item.id === selected.replacementUnitId,
-            );
+              ...dto.replacements.map((row) => row.replacementUnitId),
+            ];
+            for (const unitId of [...new Set(ids)].sort())
+              await lockPhysicalUnit(tx, unitId);
+            const current = await this.load(tx, id);
             if (
-              !replacement ||
-              replacement.id === id ||
-              replacement.status !== 'ACTIVE' ||
-              replacement.accommodationTypeId !==
-                current.unit.accommodationTypeId ||
-              replacement.accommodationType.maxGuests < impact.requiredCapacity
+              this.token(current) !== dto.previewToken ||
+              this.token(initial) !== this.token(current)
             )
               throw deactivationConflict(
-                'INVALID_REPLACEMENT',
-                'Replacement must be active, have sufficient capacity and match the accommodation type',
-                [row.id],
+                'STALE_PREVIEW',
+                'Bookings or the unit changed. Refresh the deactivation preview',
               );
-            const unavailable = await unavailableReplacementIds(
-              tx,
-              current.unit.accommodationTypeId,
-              [replacement.id],
-              row.startDate,
-              row.endDate,
-            );
             if (
-              unavailable.has(replacement.id) ||
-              approved.some(
-                (item) =>
-                  item.unitId === replacement.id && overlaps(item.row, row),
+              current.occupancy ||
+              current.rows.some(
+                (row) =>
+                  row.reservationRequirement?.reservation.status ===
+                  'CHECKED_IN',
               )
             )
               throw deactivationConflict(
-                'REPLACEMENT_UNAVAILABLE',
-                'Replacement is occupied, held or assigned for overlapping dates',
-                [row.id],
+                'CHECKED_IN',
+                'Record guest departure before deactivating an occupied unit',
               );
-            approved.push({ row, unitId: replacement.id });
-          }
-          const result: UnitDeactivationResultDto = {
-            unitId: id,
-            status: 'INACTIVE',
-            replacements: [],
-          };
-          for (const { row, unitId } of approved) {
-            // Preserve assignment identity, ownership, range and blocking protection.
-            await tx.reservationUnitAssignment.update({
-              where: { id: row.id },
-              data: { accommodationUnitId: unitId },
+            if (
+              dto.replacements.length !== current.rows.length ||
+              current.rows.some(
+                (row) =>
+                  !dto.replacements.some(
+                    (item) => item.assignmentId === row.id,
+                  ),
+              )
+            )
+              throw deactivationConflict(
+                'UNRESOLVED_ASSIGNMENTS',
+                'Provide exactly one replacement for every affected assignment',
+                current.rows.map((row) => row.id),
+              );
+            try {
+              await assertRemainingActiveUnits(
+                tx,
+                id,
+                current.unit.accommodationTypeId,
+                current.unit.accommodationType.status,
+              );
+            } catch (error) {
+              if (error instanceof BadRequestException)
+                throw deactivationConflict(
+                  'CATALOG_CAPACITY_REQUIRED',
+                  error.message,
+                );
+              throw error;
+            }
+            const replacements = await tx.accommodationUnit.findMany({
+              where: {
+                id: {
+                  in: dto.replacements.map((row) => row.replacementUnitId),
+                },
+              },
+              select: unitSelect,
             });
-            const impact = this.impact(row, current.unit.accommodationTypeId);
-            result.replacements.push({
-              assignmentId: row.id,
-              originalUnitId: id,
-              replacementUnitId: unitId,
-              bookingReference: impact.bookingReference,
-              paymentRequestReference: impact.paymentRequestReference,
-            });
-            await this.audit.record(
-              {
+            const approved: Array<{ row: Assignment; unitId: string }> = [];
+            for (const row of current.rows) {
+              const impact = this.impact(row, current.unit.accommodationTypeId);
+              if (impact.blocker)
+                throw deactivationConflict(
+                  impact.blocker,
+                  'This assignment needs manual resolution before deactivation',
+                  [row.id],
+                );
+              const selected = dto.replacements.find(
+                (item) => item.assignmentId === row.id,
+              )!;
+              const replacement = replacements.find(
+                (item) => item.id === selected.replacementUnitId,
+              );
+              if (
+                !replacement ||
+                replacement.id === id ||
+                replacement.status !== 'ACTIVE' ||
+                replacement.accommodationTypeId !==
+                  current.unit.accommodationTypeId ||
+                replacement.accommodationType.maxGuests <
+                  impact.requiredCapacity
+              )
+                throw deactivationConflict(
+                  'INVALID_REPLACEMENT',
+                  'Replacement must be active, have sufficient capacity and match the accommodation type',
+                  [row.id],
+                );
+              const unavailable = await unavailableReplacementIds(
+                tx,
+                current.unit.accommodationTypeId,
+                [replacement.id],
+                row.startDate,
+                row.endDate,
+              );
+              if (
+                unavailable.has(replacement.id) ||
+                approved.some(
+                  (item) =>
+                    item.unitId === replacement.id && overlaps(item.row, row),
+                )
+              )
+                throw deactivationConflict(
+                  'REPLACEMENT_UNAVAILABLE',
+                  'Replacement is occupied, held or assigned for overlapping dates',
+                  [row.id],
+                );
+              approved.push({ row, unitId: replacement.id });
+            }
+            const result: UnitDeactivationResultDto = {
+              unitId: id,
+              status: 'INACTIVE',
+              replacements: [],
+            };
+            for (const { row, unitId } of approved) {
+              // Preserve assignment identity, ownership, range and blocking protection.
+              await tx.reservationUnitAssignment.update({
+                where: { id: row.id },
+                data: { accommodationUnitId: unitId },
+              });
+              const impact = this.impact(row, current.unit.accommodationTypeId);
+              result.replacements.push({
+                assignmentId: row.id,
+                originalUnitId: id,
+                replacementUnitId: unitId,
+                bookingReference: impact.bookingReference,
+                paymentRequestReference: impact.paymentRequestReference,
+              });
+              await this.audit.record(
+                {
+                  actorUserId: actor.sub,
+                  action: row.reservationRequirement
+                    ? 'RESERVATION_UNITS_ASSIGNED'
+                    : 'booking_payment_request.units_reassigned',
+                  targetType: row.reservationRequirement
+                    ? 'RESERVATION'
+                    : 'BOOKING_PAYMENT_REQUEST',
+                  targetId:
+                    impact.reservationId ??
+                    impact.paymentRequestId ??
+                    undefined,
+                  details: {
+                    originalUnitId: id,
+                    replacementUnitId: unitId,
+                    assignmentId: row.id,
+                    bookingReference: impact.bookingReference,
+                    paymentRequestReference: impact.paymentRequestReference,
+                    reason: 'UNIT_DEACTIVATION',
+                  },
+                  context,
+                },
+                tx,
+              );
+              await this.notifications?.publish(tx, {
                 actorUserId: actor.sub,
                 action: row.reservationRequirement
                   ? 'RESERVATION_UNITS_ASSIGNED'
@@ -261,52 +294,31 @@ export class UnitDeactivationService {
                   paymentRequestReference: impact.paymentRequestReference,
                   reason: 'UNIT_DEACTIVATION',
                 },
+              });
+            }
+            await tx.accommodationUnit.update({
+              where: { id },
+              data: { status: 'INACTIVE' },
+            });
+            await this.audit.record(
+              {
+                actorUserId: actor.sub,
+                action: 'ACCOMMODATION_UNIT_DEACTIVATED',
+                targetType: 'ACCOMMODATION_UNIT',
+                targetId: id,
+                details: {
+                  originalUnitId: id,
+                  beforeStatus: current.unit.status,
+                  replacements: result.replacements,
+                },
                 context,
               },
               tx,
             );
-            await this.notifications?.publish(tx, {
-              actorUserId: actor.sub,
-              action: row.reservationRequirement
-                ? 'RESERVATION_UNITS_ASSIGNED'
-                : 'booking_payment_request.units_reassigned',
-              targetType: row.reservationRequirement
-                ? 'RESERVATION'
-                : 'BOOKING_PAYMENT_REQUEST',
-              targetId:
-                impact.reservationId ?? impact.paymentRequestId ?? undefined,
-              details: {
-                originalUnitId: id,
-                replacementUnitId: unitId,
-                assignmentId: row.id,
-                bookingReference: impact.bookingReference,
-                paymentRequestReference: impact.paymentRequestReference,
-                reason: 'UNIT_DEACTIVATION',
-              },
-            });
-          }
-          await tx.accommodationUnit.update({
-            where: { id },
-            data: { status: 'INACTIVE' },
-          });
-          await this.audit.record(
-            {
-              actorUserId: actor.sub,
-              action: 'ACCOMMODATION_UNIT_DEACTIVATED',
-              targetType: 'ACCOMMODATION_UNIT',
-              targetId: id,
-              details: {
-                originalUnitId: id,
-                beforeStatus: current.unit.status,
-                replacements: result.replacements,
-              },
-              context,
-            },
-            tx,
-          );
-          return result;
-        },
-        { timeout: 15_000 },
+            return result;
+          },
+          { timeout: 15_000 },
+        ),
       );
     } catch (error: unknown) {
       if (

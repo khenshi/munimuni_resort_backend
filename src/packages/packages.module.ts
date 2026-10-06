@@ -1,3 +1,4 @@
+import { CatalogCacheModule } from '../common/cache/catalog-cache.module';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { AuditModule } from '../audit/audit.module';
@@ -11,7 +12,7 @@ import {
 import { PackagesService } from './packages.service';
 
 @Module({
-  imports: [AuthModule, AuditModule, MediaModule],
+  imports: [CatalogCacheModule, AuthModule, AuditModule, MediaModule],
   controllers: [
     PackagesController,
     PublicPackagesController,

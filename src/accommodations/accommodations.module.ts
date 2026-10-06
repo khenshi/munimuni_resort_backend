@@ -1,3 +1,4 @@
+import { CatalogCacheModule } from '../common/cache/catalog-cache.module';
 import { UnitDeactivationController } from './unit-deactivation.controller';
 import { UnitDeactivationService } from './unit-deactivation.service';
 import { Module } from '@nestjs/common';
@@ -15,7 +16,7 @@ import {
 import { AccommodationsService } from './accommodations.service';
 
 @Module({
-  imports: [AuthModule, AuditModule, MediaModule],
+  imports: [CatalogCacheModule, AuthModule, AuditModule, MediaModule],
   controllers: [
     UnitDeactivationController,
     AccommodationTypeImagesController,

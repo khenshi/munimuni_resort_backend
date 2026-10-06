@@ -1,3 +1,4 @@
+import { CatalogCacheModule } from '../common/cache/catalog-cache.module';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { AuditModule } from '../audit/audit.module';
@@ -8,7 +9,7 @@ import {
 import { BookingExtrasService } from './booking-extras.service';
 
 @Module({
-  imports: [AuthModule, AuditModule],
+  imports: [CatalogCacheModule, AuthModule, AuditModule],
   controllers: [BookingExtrasController, PublicBookingExtrasController],
   providers: [BookingExtrasService],
   exports: [BookingExtrasService],

@@ -14,3 +14,5 @@ process.env.CLOUDINARY_API_SECRET = 'test-api-secret';
 process.env.NOTIFICATIONS_ENABLED = 'false';
 process.env.NOTIFICATION_EMAIL_ENABLED = 'false';
 process.env.NOTIFICATION_WORKER_ENABLED = 'false';
+
+process.env.CACHE_ENABLED = 'false';

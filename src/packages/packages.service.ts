@@ -1,3 +1,4 @@
+import { CatalogCacheService } from '../common/cache/catalog-cache.service';
 import {
   BadRequestException,
   ConflictException,
@@ -107,6 +108,7 @@ export class PackagesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly cache: CatalogCacheService,
   ) {}
 
   async create(
@@ -115,57 +117,59 @@ export class PackagesService {
     context: SessionContext,
   ): Promise<PackageResponseDto> {
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        await this.assertConfiguration(transaction, {
-          type: dto.type,
-          pricingMode: dto.pricingMode,
-          basePrice: dto.basePrice ?? null,
-          weekdayPricePerGuest: dto.weekdayPricePerGuest ?? null,
-          weekendPricePerGuest: dto.weekendPricePerGuest ?? null,
-          includedGuests: dto.includedGuests ?? null,
-          maxGuests: dto.maxGuests ?? null,
-          status: dto.status,
-          requirements: dto.requirements,
-        });
-        const record = await transaction.package.create({
-          data: {
-            name: dto.name,
-            slug: dto.slug,
-            shortDescription: dto.shortDescription,
-            description: dto.description,
+      return await this.cache.afterCommit(['packages'], () =>
+        this.prisma.$transaction(async (transaction) => {
+          await this.assertConfiguration(transaction, {
             type: dto.type,
             pricingMode: dto.pricingMode,
-            basePrice: dto.basePrice,
-            weekdayPricePerGuest: dto.weekdayPricePerGuest,
-            weekendPricePerGuest: dto.weekendPricePerGuest,
-            includedGuests: dto.includedGuests,
-            maxGuests: dto.maxGuests,
+            basePrice: dto.basePrice ?? null,
+            weekdayPricePerGuest: dto.weekdayPricePerGuest ?? null,
+            weekendPricePerGuest: dto.weekendPricePerGuest ?? null,
+            includedGuests: dto.includedGuests ?? null,
+            maxGuests: dto.maxGuests ?? null,
             status: dto.status,
-            requirements: {
-              create: dto.requirements,
+            requirements: dto.requirements,
+          });
+          const record = await transaction.package.create({
+            data: {
+              name: dto.name,
+              slug: dto.slug,
+              shortDescription: dto.shortDescription,
+              description: dto.description,
+              type: dto.type,
+              pricingMode: dto.pricingMode,
+              basePrice: dto.basePrice,
+              weekdayPricePerGuest: dto.weekdayPricePerGuest,
+              weekendPricePerGuest: dto.weekendPricePerGuest,
+              includedGuests: dto.includedGuests,
+              maxGuests: dto.maxGuests,
+              status: dto.status,
+              requirements: {
+                create: dto.requirements,
+              },
+              inclusions: {
+                create: dto.inclusions.map((text, position) => ({
+                  text,
+                  position,
+                })),
+              },
             },
-            inclusions: {
-              create: dto.inclusions.map((text, position) => ({
-                text,
-                position,
-              })),
+            select: packageSelect,
+          });
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'PACKAGE_CREATED',
+              targetType: 'PACKAGE',
+              targetId: record.id,
+              details: { after: this.snapshot(record) },
+              context,
             },
-          },
-          select: packageSelect,
-        });
-        await this.audit.record(
-          {
-            actorUserId: actor.sub,
-            action: 'PACKAGE_CREATED',
-            targetType: 'PACKAGE',
-            targetId: record.id,
-            details: { after: this.snapshot(record) },
-            context,
-          },
-          transaction,
-        );
-        return this.toResponse(record);
-      });
+            transaction,
+          );
+          return this.toResponse(record);
+        }),
+      );
     } catch (error: unknown) {
       this.throwIfUniqueConflict(error);
       throw error;
@@ -216,35 +220,49 @@ export class PackagesService {
   async findPublic(
     query: ListPublicPackagesQueryDto,
   ): Promise<PublicPackageListResponseDto> {
-    const where = this.publicWhere(query.type);
-    const [records, total] = await this.prisma.$transaction([
-      this.prisma.package.findMany({
-        where,
-        select: packageSelect,
-        orderBy: [{ name: 'asc' }, { id: 'asc' }],
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
-      }),
-      this.prisma.package.count({ where }),
-    ]);
-    return {
-      data: records.map((record) => this.toPublicResponse(record)),
-      pagination: {
-        page: query.page,
-        limit: query.limit,
-        total,
-        totalPages: Math.ceil(total / query.limit),
+    return this.cache.read(
+      'packages',
+      [query.type ?? null, query.page, query.limit],
+      PublicPackageListResponseDto.schema,
+      async () => {
+        const where = this.publicWhere(query.type);
+        const [records, total] = await this.prisma.$transaction([
+          this.prisma.package.findMany({
+            where,
+            select: packageSelect,
+            orderBy: [{ name: 'asc' }, { id: 'asc' }],
+            skip: (query.page - 1) * query.limit,
+            take: query.limit,
+          }),
+          this.prisma.package.count({ where }),
+        ]);
+        return {
+          data: records.map((record) => this.toPublicResponse(record)),
+          pagination: {
+            page: query.page,
+            limit: query.limit,
+            total,
+            totalPages: Math.ceil(total / query.limit),
+          },
+        };
       },
-    };
+    );
   }
 
   async findPublicBySlug(slug: string): Promise<PublicPackageResponseDto> {
-    const record = await this.prisma.package.findFirst({
-      where: { ...this.publicWhere(), slug },
-      select: packageSelect,
-    });
-    if (!record) throw new NotFoundException('Package not found');
-    return this.toPublicResponse(record);
+    return this.cache.read(
+      'packages',
+      [slug],
+      PublicPackageResponseDto.schema,
+      async () => {
+        const record = await this.prisma.package.findFirst({
+          where: { ...this.publicWhere(), slug },
+          select: packageSelect,
+        });
+        if (!record) throw new NotFoundException('Package not found');
+        return this.toPublicResponse(record);
+      },
+    );
   }
 
   async update(
@@ -254,93 +272,95 @@ export class PackagesService {
     context: SessionContext,
   ): Promise<PackageResponseDto> {
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        const before = await transaction.package.findUnique({
-          where: { id },
-          select: packageSelect,
-        });
-        if (!before) throw new NotFoundException('Package not found');
+      return await this.cache.afterCommit(['packages'], () =>
+        this.prisma.$transaction(async (transaction) => {
+          const before = await transaction.package.findUnique({
+            where: { id },
+            select: packageSelect,
+          });
+          if (!before) throw new NotFoundException('Package not found');
 
-        const requirements =
-          dto.requirements ??
-          before.requirements.map(({ accommodationType, quantity }) => ({
-            accommodationTypeId: accommodationType.id,
-            quantity,
-          }));
-        await this.assertConfiguration(transaction, {
-          type: dto.type ?? before.type,
-          pricingMode: dto.pricingMode ?? before.pricingMode,
-          basePrice:
-            dto.basePrice === undefined
-              ? (before.basePrice?.toFixed(2) ?? null)
-              : dto.basePrice,
-          weekdayPricePerGuest:
-            dto.weekdayPricePerGuest === undefined
-              ? (before.weekdayPricePerGuest?.toFixed(2) ?? null)
-              : dto.weekdayPricePerGuest,
-          weekendPricePerGuest:
-            dto.weekendPricePerGuest === undefined
-              ? (before.weekendPricePerGuest?.toFixed(2) ?? null)
-              : dto.weekendPricePerGuest,
-          includedGuests:
-            dto.includedGuests === undefined
-              ? before.includedGuests
-              : dto.includedGuests,
-          maxGuests:
-            dto.maxGuests === undefined ? before.maxGuests : dto.maxGuests,
-          status: dto.status ?? before.status,
-          requirements,
-        });
+          const requirements =
+            dto.requirements ??
+            before.requirements.map(({ accommodationType, quantity }) => ({
+              accommodationTypeId: accommodationType.id,
+              quantity,
+            }));
+          await this.assertConfiguration(transaction, {
+            type: dto.type ?? before.type,
+            pricingMode: dto.pricingMode ?? before.pricingMode,
+            basePrice:
+              dto.basePrice === undefined
+                ? (before.basePrice?.toFixed(2) ?? null)
+                : dto.basePrice,
+            weekdayPricePerGuest:
+              dto.weekdayPricePerGuest === undefined
+                ? (before.weekdayPricePerGuest?.toFixed(2) ?? null)
+                : dto.weekdayPricePerGuest,
+            weekendPricePerGuest:
+              dto.weekendPricePerGuest === undefined
+                ? (before.weekendPricePerGuest?.toFixed(2) ?? null)
+                : dto.weekendPricePerGuest,
+            includedGuests:
+              dto.includedGuests === undefined
+                ? before.includedGuests
+                : dto.includedGuests,
+            maxGuests:
+              dto.maxGuests === undefined ? before.maxGuests : dto.maxGuests,
+            status: dto.status ?? before.status,
+            requirements,
+          });
 
-        const after = await transaction.package.update({
-          where: { id },
-          data: {
-            name: dto.name,
-            slug: dto.slug,
-            shortDescription: dto.shortDescription,
-            description: dto.description,
-            type: dto.type,
-            pricingMode: dto.pricingMode,
-            basePrice: dto.basePrice,
-            weekdayPricePerGuest: dto.weekdayPricePerGuest,
-            weekendPricePerGuest: dto.weekendPricePerGuest,
-            includedGuests: dto.includedGuests,
-            maxGuests: dto.maxGuests,
-            status: dto.status,
-            requirements: dto.requirements
-              ? {
-                  deleteMany: {},
-                  create: dto.requirements,
-                }
-              : undefined,
-            inclusions: dto.inclusions
-              ? {
-                  deleteMany: {},
-                  create: dto.inclusions.map((text, position) => ({
-                    text,
-                    position,
-                  })),
-                }
-              : undefined,
-          },
-          select: packageSelect,
-        });
-        await this.audit.record(
-          {
-            actorUserId: actor.sub,
-            action: 'PACKAGE_UPDATED',
-            targetType: 'PACKAGE',
-            targetId: id,
-            details: {
-              before: this.snapshot(before),
-              after: this.snapshot(after),
+          const after = await transaction.package.update({
+            where: { id },
+            data: {
+              name: dto.name,
+              slug: dto.slug,
+              shortDescription: dto.shortDescription,
+              description: dto.description,
+              type: dto.type,
+              pricingMode: dto.pricingMode,
+              basePrice: dto.basePrice,
+              weekdayPricePerGuest: dto.weekdayPricePerGuest,
+              weekendPricePerGuest: dto.weekendPricePerGuest,
+              includedGuests: dto.includedGuests,
+              maxGuests: dto.maxGuests,
+              status: dto.status,
+              requirements: dto.requirements
+                ? {
+                    deleteMany: {},
+                    create: dto.requirements,
+                  }
+                : undefined,
+              inclusions: dto.inclusions
+                ? {
+                    deleteMany: {},
+                    create: dto.inclusions.map((text, position) => ({
+                      text,
+                      position,
+                    })),
+                  }
+                : undefined,
             },
-            context,
-          },
-          transaction,
-        );
-        return this.toResponse(after);
-      });
+            select: packageSelect,
+          });
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'PACKAGE_UPDATED',
+              targetType: 'PACKAGE',
+              targetId: id,
+              details: {
+                before: this.snapshot(before),
+                after: this.snapshot(after),
+              },
+              context,
+            },
+            transaction,
+          );
+          return this.toResponse(after);
+        }),
+      );
     } catch (error: unknown) {
       this.throwIfUniqueConflict(error);
       throw error;

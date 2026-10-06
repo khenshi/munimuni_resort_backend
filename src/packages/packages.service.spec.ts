@@ -1,3 +1,4 @@
+import { CatalogCacheService } from '../common/cache/catalog-cache.service';
 import { BadRequestException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
@@ -34,6 +35,16 @@ describe('PackagesService', () => {
   const service = new PackagesService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
+    {
+      afterCommit: async (_families: unknown, work: () => Promise<unknown>) =>
+        work(),
+      read: async (
+        _family: unknown,
+        _inputs: unknown,
+        _schema: unknown,
+        loader: () => Promise<unknown>,
+      ) => loader(),
+    } as unknown as CatalogCacheService,
   );
 
   beforeEach(() => {

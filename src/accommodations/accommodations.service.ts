@@ -1,3 +1,4 @@
+import { CatalogCacheService } from '../common/cache/catalog-cache.service';
 import {
   assertUnitHasNoBlockingBookings,
   assertRemainingActiveUnits,
@@ -138,6 +139,7 @@ export class AccommodationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly cache: CatalogCacheService,
   ) {}
 
   async createAmenity(
@@ -146,24 +148,26 @@ export class AccommodationsService {
     context: SessionContext,
   ): Promise<AmenityResponseDto> {
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        const amenity = await transaction.amenity.create({
-          data: dto,
-          select: amenitySelect,
-        });
-        await this.audit.record(
-          {
-            actorUserId: actor.sub,
-            action: 'AMENITY_CREATED',
-            targetType: 'AMENITY',
-            targetId: amenity.id,
-            details: { after: this.amenitySnapshot(amenity) },
-            context,
-          },
-          transaction,
-        );
-        return this.toAmenityResponse(amenity);
-      });
+      return await this.cache.afterCommit(['accommodations'], () =>
+        this.prisma.$transaction(async (transaction) => {
+          const amenity = await transaction.amenity.create({
+            data: dto,
+            select: amenitySelect,
+          });
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'AMENITY_CREATED',
+              targetType: 'AMENITY',
+              targetId: amenity.id,
+              details: { after: this.amenitySnapshot(amenity) },
+              context,
+            },
+            transaction,
+          );
+          return this.toAmenityResponse(amenity);
+        }),
+      );
     } catch (error: unknown) {
       this.throwIfUniqueConflict(error, 'Amenity name is already in use');
       throw error;
@@ -203,33 +207,35 @@ export class AccommodationsService {
     context: SessionContext,
   ): Promise<AmenityResponseDto> {
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        const before = await transaction.amenity.findUnique({
-          where: { id },
-          select: amenitySelect,
-        });
-        if (!before) throw new NotFoundException('Amenity not found');
-        const after = await transaction.amenity.update({
-          where: { id },
-          data: dto,
-          select: amenitySelect,
-        });
-        await this.audit.record(
-          {
-            actorUserId: actor.sub,
-            action: 'AMENITY_UPDATED',
-            targetType: 'AMENITY',
-            targetId: id,
-            details: {
-              before: this.amenitySnapshot(before),
-              after: this.amenitySnapshot(after),
+      return await this.cache.afterCommit(['accommodations'], () =>
+        this.prisma.$transaction(async (transaction) => {
+          const before = await transaction.amenity.findUnique({
+            where: { id },
+            select: amenitySelect,
+          });
+          if (!before) throw new NotFoundException('Amenity not found');
+          const after = await transaction.amenity.update({
+            where: { id },
+            data: dto,
+            select: amenitySelect,
+          });
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'AMENITY_UPDATED',
+              targetType: 'AMENITY',
+              targetId: id,
+              details: {
+                before: this.amenitySnapshot(before),
+                after: this.amenitySnapshot(after),
+              },
+              context,
             },
-            context,
-          },
-          transaction,
-        );
-        return this.toAmenityResponse(after);
-      });
+            transaction,
+          );
+          return this.toAmenityResponse(after);
+        }),
+      );
     } catch (error: unknown) {
       this.throwIfUniqueConflict(error, 'Amenity name is already in use');
       throw error;
@@ -247,77 +253,79 @@ export class AccommodationsService {
       );
     }
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        await this.assertActiveAmenities(transaction, dto.amenityIds);
-        const type = await transaction.accommodationType.create({
-          data: {
-            name: dto.name,
-            description: dto.description,
-            maxGuests: dto.maxGuests,
-            status: dto.status,
-            amenities: {
-              create: dto.amenityIds.map((amenityId) => ({ amenityId })),
+      return await this.cache.afterCommit(['accommodations', 'packages'], () =>
+        this.prisma.$transaction(async (transaction) => {
+          await this.assertActiveAmenities(transaction, dto.amenityIds);
+          const type = await transaction.accommodationType.create({
+            data: {
+              name: dto.name,
+              description: dto.description,
+              maxGuests: dto.maxGuests,
+              status: dto.status,
+              amenities: {
+                create: dto.amenityIds.map((amenityId) => ({ amenityId })),
+              },
             },
-          },
-          select: typeSelect,
-        });
-        await this.audit.record(
-          {
-            actorUserId: actor.sub,
-            action: 'ACCOMMODATION_TYPE_CREATED',
-            targetType: 'ACCOMMODATION_TYPE',
-            targetId: type.id,
-            details: { after: this.typeSnapshot(type) },
-            context,
-          },
-          transaction,
-        );
-        const generatedUnits = [];
-        if (dto.unitGeneration) {
-          for (
-            let sequence = 1;
-            sequence <= dto.unitGeneration.count;
-            sequence += 1
-          ) {
-            const unit = await transaction.accommodationUnit.create({
-              data: {
-                accommodationTypeId: type.id,
-                code: `${dto.unitGeneration.codePrefix}-${String(sequence).padStart(2, '0')}`,
-                name: `${dto.name} ${sequence}`,
-                status: AccommodationUnitStatus.ACTIVE,
-              },
-              select: unitSelect,
-            });
-            generatedUnits.push({
-              id: unit.id,
-              code: unit.code,
-              name: unit.name,
-              status: unit.status,
-            });
-            await this.audit.record(
-              {
-                actorUserId: actor.sub,
-                action: 'ACCOMMODATION_UNIT_CREATED',
-                targetType: 'ACCOMMODATION_UNIT',
-                targetId: unit.id,
-                details: { after: this.unitSnapshot(unit) },
-                context,
-              },
-              transaction,
-            );
+            select: typeSelect,
+          });
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'ACCOMMODATION_TYPE_CREATED',
+              targetType: 'ACCOMMODATION_TYPE',
+              targetId: type.id,
+              details: { after: this.typeSnapshot(type) },
+              context,
+            },
+            transaction,
+          );
+          const generatedUnits = [];
+          if (dto.unitGeneration) {
+            for (
+              let sequence = 1;
+              sequence <= dto.unitGeneration.count;
+              sequence += 1
+            ) {
+              const unit = await transaction.accommodationUnit.create({
+                data: {
+                  accommodationTypeId: type.id,
+                  code: `${dto.unitGeneration.codePrefix}-${String(sequence).padStart(2, '0')}`,
+                  name: `${dto.name} ${sequence}`,
+                  status: AccommodationUnitStatus.ACTIVE,
+                },
+                select: unitSelect,
+              });
+              generatedUnits.push({
+                id: unit.id,
+                code: unit.code,
+                name: unit.name,
+                status: unit.status,
+              });
+              await this.audit.record(
+                {
+                  actorUserId: actor.sub,
+                  action: 'ACCOMMODATION_UNIT_CREATED',
+                  targetType: 'ACCOMMODATION_UNIT',
+                  targetId: unit.id,
+                  details: { after: this.unitSnapshot(unit) },
+                  context,
+                },
+                transaction,
+              );
+            }
           }
-        }
-        const after = dto.unitGeneration
-          ? await transaction.accommodationType.findUniqueOrThrow({
-              where: { id: type.id },
-              select: typeSelect,
-            })
-          : type;
-        return {
-          ...this.toTypeResponse(after),
-          generatedUnits,
-        };
-      });
+          const after = dto.unitGeneration
+            ? await transaction.accommodationType.findUniqueOrThrow({
+                where: { id: type.id },
+                select: typeSelect,
+              })
+            : type;
+          return {
+            ...this.toTypeResponse(after),
+            generatedUnits,
+          };
+        }),
+      );
     } catch (error: unknown) {
       if (
         dto.unitGeneration &&
@@ -363,22 +371,29 @@ export class AccommodationsService {
   }
 
   async listPublicTypes(): Promise<PublicAccommodationTypeListResponseDto> {
-    const records = await this.prisma.accommodationType.findMany({
-      where: {
-        status: AccommodationTypeStatus.ACTIVE,
-        units: { some: { status: AccommodationUnitStatus.ACTIVE } },
+    return this.cache.read(
+      'accommodations',
+      [],
+      PublicAccommodationTypeListResponseDto.schema,
+      async () => {
+        const records = await this.prisma.accommodationType.findMany({
+          where: {
+            status: AccommodationTypeStatus.ACTIVE,
+            units: { some: { status: AccommodationUnitStatus.ACTIVE } },
+          },
+          select: typeSelect,
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        });
+        return {
+          data: records.map((record) => ({
+            ...this.toTypeResponse(record),
+            amenities: record.amenities
+              .filter(({ amenity }) => amenity.isActive)
+              .map(({ amenity }) => this.toAmenityResponse(amenity)),
+          })),
+        };
       },
-      select: typeSelect,
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    });
-    return {
-      data: records.map((record) => ({
-        ...this.toTypeResponse(record),
-        amenities: record.amenities
-          .filter(({ amenity }) => amenity.isActive)
-          .map(({ amenity }) => this.toAmenityResponse(amenity)),
-      })),
-    };
+    );
   }
 
   async getType(id: string): Promise<AccommodationTypeResponseDto> {
@@ -397,151 +412,153 @@ export class AccommodationsService {
     context: SessionContext,
   ): Promise<UpdateAccommodationTypeResponseDto> {
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        await transaction.$queryRaw(
-          Prisma.sql`SELECT id FROM accommodation_types WHERE id = ${id}::uuid FOR UPDATE`,
-        );
-        const before = await transaction.accommodationType.findUnique({
-          where: { id },
-          select: typeSelect,
-        });
-        if (!before)
-          throw new NotFoundException('Accommodation type not found');
-        const existingUnits = dto.unitProvisioning
-          ? await transaction.accommodationUnit.findMany({
-              where: { accommodationTypeId: id },
-              select: { code: true, name: true },
-              orderBy: [{ code: 'asc' }, { id: 'asc' }],
-            })
-          : [];
-        const currentUnitCount = dto.unitProvisioning
-          ? existingUnits.length
-          : before._count.units;
-        const unitsToCreate = dto.unitProvisioning
-          ? dto.unitProvisioning.targetCount - currentUnitCount
-          : 0;
-        if (unitsToCreate < 0) {
-          throw new ConflictException(
-            'Number of physical units cannot be reduced automatically. Deactivate excess units manually because they may have booking, availability, maintenance, or audit history.',
+      return await this.cache.afterCommit(['accommodations', 'packages'], () =>
+        this.prisma.$transaction(async (transaction) => {
+          await transaction.$queryRaw(
+            Prisma.sql`SELECT id FROM accommodation_types WHERE id = ${id}::uuid FOR UPDATE`,
           );
-        }
-        if (
-          dto.status === AccommodationTypeStatus.INACTIVE &&
-          before.status === AccommodationTypeStatus.ACTIVE
-        ) {
-          const activePackageCount = await transaction.package.count({
-            where: {
-              status: 'ACTIVE',
-              requirements: { some: { accommodationTypeId: id } },
-            },
+          const before = await transaction.accommodationType.findUnique({
+            where: { id },
+            select: typeSelect,
           });
-          if (activePackageCount > 0) {
+          if (!before)
+            throw new NotFoundException('Accommodation type not found');
+          const existingUnits = dto.unitProvisioning
+            ? await transaction.accommodationUnit.findMany({
+                where: { accommodationTypeId: id },
+                select: { code: true, name: true },
+                orderBy: [{ code: 'asc' }, { id: 'asc' }],
+              })
+            : [];
+          const currentUnitCount = dto.unitProvisioning
+            ? existingUnits.length
+            : before._count.units;
+          const unitsToCreate = dto.unitProvisioning
+            ? dto.unitProvisioning.targetCount - currentUnitCount
+            : 0;
+          if (unitsToCreate < 0) {
+            throw new ConflictException(
+              'Number of physical units cannot be reduced automatically. Deactivate excess units manually because they may have booking, availability, maintenance, or audit history.',
+            );
+          }
+          if (
+            dto.status === AccommodationTypeStatus.INACTIVE &&
+            before.status === AccommodationTypeStatus.ACTIVE
+          ) {
+            const activePackageCount = await transaction.package.count({
+              where: {
+                status: 'ACTIVE',
+                requirements: { some: { accommodationTypeId: id } },
+              },
+            });
+            if (activePackageCount > 0) {
+              throw new BadRequestException(
+                'Deactivate dependent packages before this accommodation type',
+              );
+            }
+          }
+          if (
+            dto.status === AccommodationTypeStatus.ACTIVE &&
+            before.units.length === 0 &&
+            unitsToCreate === 0
+          ) {
             throw new BadRequestException(
-              'Deactivate dependent packages before this accommodation type',
+              'An accommodation type requires an active unit before activation',
             );
           }
-        }
-        if (
-          dto.status === AccommodationTypeStatus.ACTIVE &&
-          before.units.length === 0 &&
-          unitsToCreate === 0
-        ) {
-          throw new BadRequestException(
-            'An accommodation type requires an active unit before activation',
-          );
-        }
-        if (dto.amenityIds) {
-          await this.assertActiveAmenities(transaction, dto.amenityIds);
-        }
-        await transaction.accommodationType.update({
-          where: { id },
-          data: {
-            name: dto.name,
-            description: dto.description,
-            maxGuests: dto.maxGuests,
-            status: dto.status,
-            amenities: dto.amenityIds
-              ? {
-                  deleteMany: {},
-                  create: dto.amenityIds.map((amenityId) => ({ amenityId })),
-                }
-              : undefined,
-          },
-          select: typeSelect,
-        });
-        const generatedUnits = [];
-        if (dto.unitProvisioning && unitsToCreate > 0) {
-          const effectiveName = dto.name ?? before.name;
-          let sequence = this.nextGeneratedUnitSequence(
-            existingUnits,
-            effectiveName,
-            dto.unitProvisioning.codePrefix,
-          );
-          for (let offset = 0; offset < unitsToCreate; offset += 1) {
-            const code = `${dto.unitProvisioning.codePrefix}-${String(sequence).padStart(2, '0')}`;
-            const name = `${effectiveName} ${sequence}`;
-            if (code.length > 50) {
-              throw new BadRequestException(
-                'Generated unit codes must be at most 50 characters',
-              );
-            }
-            if (name.length > 100) {
-              throw new BadRequestException(
-                'Generated unit names must be at most 100 characters',
-              );
-            }
-            const unit = await transaction.accommodationUnit.create({
-              data: {
-                accommodationTypeId: id,
-                code,
-                name,
-                status: AccommodationUnitStatus.ACTIVE,
-              },
-              select: unitSelect,
-            });
-            generatedUnits.push({
-              id: unit.id,
-              code: unit.code,
-              name: unit.name,
-              status: unit.status,
-            });
-            await this.audit.record(
-              {
-                actorUserId: actor.sub,
-                action: 'ACCOMMODATION_UNIT_CREATED',
-                targetType: 'ACCOMMODATION_UNIT',
-                targetId: unit.id,
-                details: { after: this.unitSnapshot(unit) },
-                context,
-              },
-              transaction,
-            );
-            sequence += 1;
+          if (dto.amenityIds) {
+            await this.assertActiveAmenities(transaction, dto.amenityIds);
           }
-        }
-        const after = await transaction.accommodationType.findUniqueOrThrow({
-          where: { id },
-          select: typeSelect,
-        });
-        await this.audit.record(
-          {
-            actorUserId: actor.sub,
-            action: 'ACCOMMODATION_TYPE_UPDATED',
-            targetType: 'ACCOMMODATION_TYPE',
-            targetId: id,
-            details: {
-              before: this.typeSnapshot(before),
-              after: this.typeSnapshot(after),
+          await transaction.accommodationType.update({
+            where: { id },
+            data: {
+              name: dto.name,
+              description: dto.description,
+              maxGuests: dto.maxGuests,
+              status: dto.status,
+              amenities: dto.amenityIds
+                ? {
+                    deleteMany: {},
+                    create: dto.amenityIds.map((amenityId) => ({ amenityId })),
+                  }
+                : undefined,
             },
-            context,
-          },
-          transaction,
-        );
-        return {
-          ...this.toTypeResponse(after),
-          generatedUnits,
-        };
-      });
+            select: typeSelect,
+          });
+          const generatedUnits = [];
+          if (dto.unitProvisioning && unitsToCreate > 0) {
+            const effectiveName = dto.name ?? before.name;
+            let sequence = this.nextGeneratedUnitSequence(
+              existingUnits,
+              effectiveName,
+              dto.unitProvisioning.codePrefix,
+            );
+            for (let offset = 0; offset < unitsToCreate; offset += 1) {
+              const code = `${dto.unitProvisioning.codePrefix}-${String(sequence).padStart(2, '0')}`;
+              const name = `${effectiveName} ${sequence}`;
+              if (code.length > 50) {
+                throw new BadRequestException(
+                  'Generated unit codes must be at most 50 characters',
+                );
+              }
+              if (name.length > 100) {
+                throw new BadRequestException(
+                  'Generated unit names must be at most 100 characters',
+                );
+              }
+              const unit = await transaction.accommodationUnit.create({
+                data: {
+                  accommodationTypeId: id,
+                  code,
+                  name,
+                  status: AccommodationUnitStatus.ACTIVE,
+                },
+                select: unitSelect,
+              });
+              generatedUnits.push({
+                id: unit.id,
+                code: unit.code,
+                name: unit.name,
+                status: unit.status,
+              });
+              await this.audit.record(
+                {
+                  actorUserId: actor.sub,
+                  action: 'ACCOMMODATION_UNIT_CREATED',
+                  targetType: 'ACCOMMODATION_UNIT',
+                  targetId: unit.id,
+                  details: { after: this.unitSnapshot(unit) },
+                  context,
+                },
+                transaction,
+              );
+              sequence += 1;
+            }
+          }
+          const after = await transaction.accommodationType.findUniqueOrThrow({
+            where: { id },
+            select: typeSelect,
+          });
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'ACCOMMODATION_TYPE_UPDATED',
+              targetType: 'ACCOMMODATION_TYPE',
+              targetId: id,
+              details: {
+                before: this.typeSnapshot(before),
+                after: this.typeSnapshot(after),
+              },
+              context,
+            },
+            transaction,
+          );
+          return {
+            ...this.toTypeResponse(after),
+            generatedUnits,
+          };
+        }),
+      );
     } catch (error: unknown) {
       if (
         dto.unitProvisioning &&
@@ -584,25 +601,27 @@ export class AccommodationsService {
     context: SessionContext,
   ): Promise<AccommodationUnitResponseDto> {
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        await this.assertTypeExists(transaction, dto.accommodationTypeId);
-        const unit = await transaction.accommodationUnit.create({
-          data: dto,
-          select: unitSelect,
-        });
-        await this.audit.record(
-          {
-            actorUserId: actor.sub,
-            action: 'ACCOMMODATION_UNIT_CREATED',
-            targetType: 'ACCOMMODATION_UNIT',
-            targetId: unit.id,
-            details: { after: this.unitSnapshot(unit) },
-            context,
-          },
-          transaction,
-        );
-        return this.toUnitResponse(unit);
-      });
+      return await this.cache.afterCommit(['accommodations'], () =>
+        this.prisma.$transaction(async (transaction) => {
+          await this.assertTypeExists(transaction, dto.accommodationTypeId);
+          const unit = await transaction.accommodationUnit.create({
+            data: dto,
+            select: unitSelect,
+          });
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'ACCOMMODATION_UNIT_CREATED',
+              targetType: 'ACCOMMODATION_UNIT',
+              targetId: unit.id,
+              details: { after: this.unitSnapshot(unit) },
+              context,
+            },
+            transaction,
+          );
+          return this.toUnitResponse(unit);
+        }),
+      );
     } catch (error: unknown) {
       this.throwIfUniqueConflict(
         error,
@@ -658,68 +677,70 @@ export class AccommodationsService {
     context: SessionContext,
   ): Promise<AccommodationUnitResponseDto> {
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        const initial = await transaction.accommodationUnit.findUnique({
-          where: { id },
-          select: { accommodationTypeId: true },
-        });
-        if (!initial)
-          throw new NotFoundException('Accommodation unit not found');
-        await transaction.$queryRaw(
-          Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-type:${initial.accommodationTypeId}`}, 0))::text AS lock`,
-        );
-        await lockPhysicalUnit(transaction, id);
-        const before = await transaction.accommodationUnit.findUnique({
-          where: { id },
-          select: unitSelect,
-        });
-        if (!before)
-          throw new NotFoundException('Accommodation unit not found');
-        if (dto.accommodationTypeId) {
-          await this.assertTypeExists(transaction, dto.accommodationTypeId);
-        }
-        const removesActiveUnit =
-          before.status === AccommodationUnitStatus.ACTIVE &&
-          ((dto.status !== undefined &&
-            dto.status !== AccommodationUnitStatus.ACTIVE) ||
-            (dto.accommodationTypeId !== undefined &&
-              dto.accommodationTypeId !== before.accommodationType.id));
-        if (
-          (dto.status !== undefined &&
-            dto.status !== AccommodationUnitStatus.ACTIVE) ||
-          (dto.accommodationTypeId !== undefined &&
-            dto.accommodationTypeId !== before.accommodationType.id)
-        ) {
-          await assertUnitHasNoBlockingBookings(transaction, id);
-        }
-        if (removesActiveUnit)
-          await assertRemainingActiveUnits(
-            transaction,
-            id,
-            before.accommodationType.id,
-            before.accommodationType.status,
+      return await this.cache.afterCommit(['accommodations'], () =>
+        this.prisma.$transaction(async (transaction) => {
+          const initial = await transaction.accommodationUnit.findUnique({
+            where: { id },
+            select: { accommodationTypeId: true },
+          });
+          if (!initial)
+            throw new NotFoundException('Accommodation unit not found');
+          await transaction.$queryRaw(
+            Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-type:${initial.accommodationTypeId}`}, 0))::text AS lock`,
           );
-        const after = await transaction.accommodationUnit.update({
-          where: { id },
-          data: dto,
-          select: unitSelect,
-        });
-        await this.audit.record(
-          {
-            actorUserId: actor.sub,
-            action: 'ACCOMMODATION_UNIT_UPDATED',
-            targetType: 'ACCOMMODATION_UNIT',
-            targetId: id,
-            details: {
-              before: this.unitSnapshot(before),
-              after: this.unitSnapshot(after),
+          await lockPhysicalUnit(transaction, id);
+          const before = await transaction.accommodationUnit.findUnique({
+            where: { id },
+            select: unitSelect,
+          });
+          if (!before)
+            throw new NotFoundException('Accommodation unit not found');
+          if (dto.accommodationTypeId) {
+            await this.assertTypeExists(transaction, dto.accommodationTypeId);
+          }
+          const removesActiveUnit =
+            before.status === AccommodationUnitStatus.ACTIVE &&
+            ((dto.status !== undefined &&
+              dto.status !== AccommodationUnitStatus.ACTIVE) ||
+              (dto.accommodationTypeId !== undefined &&
+                dto.accommodationTypeId !== before.accommodationType.id));
+          if (
+            (dto.status !== undefined &&
+              dto.status !== AccommodationUnitStatus.ACTIVE) ||
+            (dto.accommodationTypeId !== undefined &&
+              dto.accommodationTypeId !== before.accommodationType.id)
+          ) {
+            await assertUnitHasNoBlockingBookings(transaction, id);
+          }
+          if (removesActiveUnit)
+            await assertRemainingActiveUnits(
+              transaction,
+              id,
+              before.accommodationType.id,
+              before.accommodationType.status,
+            );
+          const after = await transaction.accommodationUnit.update({
+            where: { id },
+            data: dto,
+            select: unitSelect,
+          });
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'ACCOMMODATION_UNIT_UPDATED',
+              targetType: 'ACCOMMODATION_UNIT',
+              targetId: id,
+              details: {
+                before: this.unitSnapshot(before),
+                after: this.unitSnapshot(after),
+              },
+              context,
             },
-            context,
-          },
-          transaction,
-        );
-        return this.toUnitResponse(after);
-      });
+            transaction,
+          );
+          return this.toUnitResponse(after);
+        }),
+      );
     } catch (error: unknown) {
       this.throwIfUniqueConflict(
         error,
@@ -734,45 +755,48 @@ export class AccommodationsService {
     id: string,
     context: SessionContext,
   ): Promise<void> {
-    await this.prisma.$transaction(async (transaction) => {
-      const before = await transaction.accommodationUnit.findUnique({
-        where: { id },
-        select: unitSelect,
-      });
-      if (!before) throw new NotFoundException('Accommodation unit not found');
-      if (before.status === AccommodationUnitStatus.ACTIVE) {
-        throw new BadRequestException(
-          'Deactivate the accommodation unit before permanently deleting it',
-        );
-      }
+    await this.cache.afterCommit(['accommodations'], () =>
+      this.prisma.$transaction(async (transaction) => {
+        const before = await transaction.accommodationUnit.findUnique({
+          where: { id },
+          select: unitSelect,
+        });
+        if (!before)
+          throw new NotFoundException('Accommodation unit not found');
+        if (before.status === AccommodationUnitStatus.ACTIVE) {
+          throw new BadRequestException(
+            'Deactivate the accommodation unit before permanently deleting it',
+          );
+        }
 
-      const [assignmentCount, occupancyCount] = await Promise.all([
-        transaction.reservationUnitAssignment.count({
-          where: { accommodationUnitId: id },
-        }),
-        transaction.reservationUnitOccupancy.count({
-          where: { accommodationUnitId: id },
-        }),
-      ]);
-      if (assignmentCount > 0 || occupancyCount > 0) {
-        throw new ConflictException(
-          'This accommodation unit cannot be deleted because it has reservation history or is currently occupied',
-        );
-      }
+        const [assignmentCount, occupancyCount] = await Promise.all([
+          transaction.reservationUnitAssignment.count({
+            where: { accommodationUnitId: id },
+          }),
+          transaction.reservationUnitOccupancy.count({
+            where: { accommodationUnitId: id },
+          }),
+        ]);
+        if (assignmentCount > 0 || occupancyCount > 0) {
+          throw new ConflictException(
+            'This accommodation unit cannot be deleted because it has reservation history or is currently occupied',
+          );
+        }
 
-      await transaction.accommodationUnit.delete({ where: { id } });
-      await this.audit.record(
-        {
-          actorUserId: actor.sub,
-          action: 'ACCOMMODATION_UNIT_DELETED',
-          targetType: 'ACCOMMODATION_UNIT',
-          targetId: id,
-          details: { before: this.unitSnapshot(before) },
-          context,
-        },
-        transaction,
-      );
-    });
+        await transaction.accommodationUnit.delete({ where: { id } });
+        await this.audit.record(
+          {
+            actorUserId: actor.sub,
+            action: 'ACCOMMODATION_UNIT_DELETED',
+            targetType: 'ACCOMMODATION_UNIT',
+            targetId: id,
+            details: { before: this.unitSnapshot(before) },
+            context,
+          },
+          transaction,
+        );
+      }),
+    );
   }
 
   private async assertActiveAmenities(

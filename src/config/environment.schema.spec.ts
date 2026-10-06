@@ -190,3 +190,51 @@ describe('notification configuration', () => {
     ).toThrow();
   });
 });
+
+describe('catalog cache configuration', () => {
+  it('defaults to disabled with bounded cache limits', () => {
+    const config = validateEnvironment(validEnvironment);
+    expect(config.CACHE_ENABLED).toBe(false);
+    expect(config.CACHE_MAX_ENTRIES).toBe(1000);
+    expect(config.CACHE_TIMEOUT_MS).toBe(200);
+  });
+  it('requires a valid Redis URL when enabled and TLS in production', () => {
+    expect(() =>
+      validateEnvironment({ ...validEnvironment, CACHE_ENABLED: 'true' }),
+    ).toThrow('CACHE_REDIS_URL');
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        CACHE_REDIS_URL: 'https://example.com',
+      }),
+    ).toThrow('Redis connection URL');
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        NODE_ENV: 'production',
+        CACHE_ENABLED: 'true',
+        CACHE_REDIS_URL: 'redis://localhost:6379',
+      }),
+    ).toThrow('TLS');
+    expect(
+      validateEnvironment({
+        ...validEnvironment,
+        NODE_ENV: 'production',
+        CACHE_ENABLED: 'true',
+        CACHE_REDIS_URL: 'rediss://example.com:6379',
+      }).CACHE_ENABLED,
+    ).toBe(true);
+  });
+  it.each([
+    { CACHE_TIMEOUT_MS: 0 },
+    { CACHE_TIMEOUT_MS: 1001 },
+    { CACHE_MAX_ENTRIES: 10001 },
+    { CACHE_MAX_IN_FLIGHT: 0 },
+    { CACHE_MAX_PAYLOAD_BYTES: 1048577 },
+    { CACHE_NAMESPACE: 'bad:{namespace}' },
+  ])('rejects unsafe limits or namespace %j', (override) => {
+    expect(() =>
+      validateEnvironment({ ...validEnvironment, ...override }),
+    ).toThrow('Invalid environment');
+  });
+});

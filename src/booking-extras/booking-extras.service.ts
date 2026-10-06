@@ -1,3 +1,4 @@
+import { CatalogCacheService } from '../common/cache/catalog-cache.service';
 import {
   BadRequestException,
   ConflictException,
@@ -52,6 +53,7 @@ export class BookingExtrasService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly cache: CatalogCacheService,
   ) {}
 
   async create(
@@ -60,25 +62,27 @@ export class BookingExtrasService {
     context: SessionContext,
   ): Promise<BookingExtraResponseDto> {
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        await this.assertConfiguration(transaction, dto);
-        const record = await transaction.bookingExtra.create({
-          data: dto,
-          select,
-        });
-        await this.audit.record(
-          {
-            actorUserId: actor.sub,
-            action: 'BOOKING_EXTRA_CREATED',
-            targetType: 'BOOKING_EXTRA',
-            targetId: record.id,
-            details: { after: this.snapshot(record) },
-            context,
-          },
-          transaction,
-        );
-        return this.toResponse(record);
-      });
+      return await this.cache.afterCommit(['extras'], () =>
+        this.prisma.$transaction(async (transaction) => {
+          await this.assertConfiguration(transaction, dto);
+          const record = await transaction.bookingExtra.create({
+            data: dto,
+            select,
+          });
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'BOOKING_EXTRA_CREATED',
+              targetType: 'BOOKING_EXTRA',
+              targetId: record.id,
+              details: { after: this.snapshot(record) },
+              context,
+            },
+            transaction,
+          );
+          return this.toResponse(record);
+        }),
+      );
     } catch (error: unknown) {
       this.throwIfUniqueConflict(error);
       throw error;
@@ -133,28 +137,35 @@ export class BookingExtrasService {
   async findPublic(
     packageType: PackageType,
   ): Promise<PublicBookingExtraListResponseDto> {
-    const records = await this.prisma.bookingExtra.findMany({
-      where: {
-        status: BookingExtraStatus.ACTIVE,
-        applicablePackageTypes: { has: packageType },
+    return this.cache.read(
+      'extras',
+      [packageType],
+      PublicBookingExtraListResponseDto.schema,
+      async () => {
+        const records = await this.prisma.bookingExtra.findMany({
+          where: {
+            status: BookingExtraStatus.ACTIVE,
+            applicablePackageTypes: { has: packageType },
+          },
+          select,
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        });
+        return {
+          data: records.map((record) => ({
+            id: record.id,
+            name: record.name,
+            slug: record.slug,
+            description: record.description,
+            applicablePackageTypes: record.applicablePackageTypes,
+            pricingMode: record.pricingMode,
+            price: record.price.toFixed(2),
+            maxQuantity: record.maxQuantity,
+            effect: record.effect,
+            earlyCheckInTime: record.earlyCheckInTime,
+          })),
+        };
       },
-      select,
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    });
-    return {
-      data: records.map((record) => ({
-        id: record.id,
-        name: record.name,
-        slug: record.slug,
-        description: record.description,
-        applicablePackageTypes: record.applicablePackageTypes,
-        pricingMode: record.pricingMode,
-        price: record.price.toFixed(2),
-        maxQuantity: record.maxQuantity,
-        effect: record.effect,
-        earlyCheckInTime: record.earlyCheckInTime,
-      })),
-    };
+    );
   }
 
   async update(
@@ -164,34 +175,36 @@ export class BookingExtrasService {
     context: SessionContext,
   ): Promise<BookingExtraResponseDto> {
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        const before = await transaction.bookingExtra.findUnique({
-          where: { id },
-          select,
-        });
-        if (!before) throw new NotFoundException('Booking extra not found');
-        await this.assertConfiguration(transaction, { ...before, ...dto });
-        const after = await transaction.bookingExtra.update({
-          where: { id },
-          data: dto,
-          select,
-        });
-        await this.audit.record(
-          {
-            actorUserId: actor.sub,
-            action: 'BOOKING_EXTRA_UPDATED',
-            targetType: 'BOOKING_EXTRA',
-            targetId: id,
-            details: {
-              before: this.snapshot(before),
-              after: this.snapshot(after),
+      return await this.cache.afterCommit(['extras'], () =>
+        this.prisma.$transaction(async (transaction) => {
+          const before = await transaction.bookingExtra.findUnique({
+            where: { id },
+            select,
+          });
+          if (!before) throw new NotFoundException('Booking extra not found');
+          await this.assertConfiguration(transaction, { ...before, ...dto });
+          const after = await transaction.bookingExtra.update({
+            where: { id },
+            data: dto,
+            select,
+          });
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'BOOKING_EXTRA_UPDATED',
+              targetType: 'BOOKING_EXTRA',
+              targetId: id,
+              details: {
+                before: this.snapshot(before),
+                after: this.snapshot(after),
+              },
+              context,
             },
-            context,
-          },
-          transaction,
-        );
-        return this.toResponse(after);
-      });
+            transaction,
+          );
+          return this.toResponse(after);
+        }),
+      );
     } catch (error: unknown) {
       this.throwIfUniqueConflict(error);
       throw error;

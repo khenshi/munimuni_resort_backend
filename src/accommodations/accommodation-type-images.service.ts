@@ -1,3 +1,4 @@
+import { CatalogCacheService } from '../common/cache/catalog-cache.service';
 import {
   BadGatewayException,
   BadRequestException,
@@ -52,6 +53,7 @@ export class AccommodationTypeImagesService {
     private readonly audit: AuditService,
     @InjectPinoLogger(AccommodationTypeImagesService.name)
     private readonly logger: PinoLogger,
+    private readonly cache: CatalogCacheService,
   ) {}
 
   async upload(
@@ -75,62 +77,64 @@ export class AccommodationTypeImagesService {
     const uploaded = await this.uploadToProvider(accommodationTypeId, file);
 
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        const images = await transaction.accommodationTypeImage.findMany({
-          where: { accommodationTypeId },
-          select: { id: true, position: true, isCover: true },
-          orderBy: [{ position: 'asc' }, { id: 'asc' }],
-        });
-        if (images.length >= ACCOMMODATION_TYPE_IMAGE_LIMIT) {
-          throw new ConflictException(
-            'Accommodation type image gallery changed; retry the upload',
-          );
-        }
-
-        const isCover = dto.isCover ?? images.length === 0;
-        if (isCover) {
-          await transaction.accommodationTypeImage.updateMany({
-            where: { accommodationTypeId, isCover: true },
-            data: { isCover: false },
+      return await this.cache.afterCommit(['accommodations', 'packages'], () =>
+        this.prisma.$transaction(async (transaction) => {
+          const images = await transaction.accommodationTypeImage.findMany({
+            where: { accommodationTypeId },
+            select: { id: true, position: true, isCover: true },
+            orderBy: [{ position: 'asc' }, { id: 'asc' }],
           });
-        }
+          if (images.length >= ACCOMMODATION_TYPE_IMAGE_LIMIT) {
+            throw new ConflictException(
+              'Accommodation type image gallery changed; retry the upload',
+            );
+          }
 
-        const image = await transaction.accommodationTypeImage.create({
-          data: {
-            accommodationTypeId,
-            providerAssetId: uploaded.providerAssetId,
-            publicId: uploaded.publicId,
-            secureUrl: uploaded.secureUrl,
-            format: uploaded.format,
-            mimeType: uploaded.mimeType,
-            width: uploaded.width,
-            height: uploaded.height,
-            sizeBytes: uploaded.sizeBytes,
-            altText: dto.altText ?? null,
-            position: images.length,
-            isCover,
-          },
-          select: accommodationTypeImageSelect,
-        });
-        await this.audit.record(
-          {
-            actorUserId: actor.sub,
-            action: 'accommodation_type.image_uploaded',
-            targetType: 'ACCOMMODATION_TYPE',
-            targetId: accommodationTypeId,
-            details: {
-              imageId: image.id,
-              position: image.position,
-              isCover: image.isCover,
-              altText: image.altText,
+          const isCover = dto.isCover ?? images.length === 0;
+          if (isCover) {
+            await transaction.accommodationTypeImage.updateMany({
+              where: { accommodationTypeId, isCover: true },
+              data: { isCover: false },
+            });
+          }
+
+          const image = await transaction.accommodationTypeImage.create({
+            data: {
+              accommodationTypeId,
+              providerAssetId: uploaded.providerAssetId,
+              publicId: uploaded.publicId,
+              secureUrl: uploaded.secureUrl,
+              format: uploaded.format,
+              mimeType: uploaded.mimeType,
+              width: uploaded.width,
+              height: uploaded.height,
+              sizeBytes: uploaded.sizeBytes,
+              altText: dto.altText ?? null,
+              position: images.length,
+              isCover,
             },
-            context,
-          },
-          transaction,
-        );
+            select: accommodationTypeImageSelect,
+          });
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'accommodation_type.image_uploaded',
+              targetType: 'ACCOMMODATION_TYPE',
+              targetId: accommodationTypeId,
+              details: {
+                imageId: image.id,
+                position: image.position,
+                isCover: image.isCover,
+                altText: image.altText,
+              },
+              context,
+            },
+            transaction,
+          );
 
-        return this.toResponse(image);
-      });
+          return this.toResponse(image);
+        }),
+      );
     } catch (error: unknown) {
       await this.cleanupUpload(uploaded.publicId, accommodationTypeId);
       this.throwIfImageConflict(error);
@@ -144,52 +148,54 @@ export class AccommodationTypeImagesService {
     dto: ReorderAccommodationTypeImagesDto,
     context: SessionContext,
   ): Promise<AccommodationTypeImageListResponseDto> {
-    return this.prisma.$transaction(async (transaction) => {
-      const owner = await transaction.accommodationType.findUnique({
-        where: { id: accommodationTypeId },
-        select: { id: true },
-      });
-      if (!owner) throw new NotFoundException('Accommodation type not found');
-
-      const current = await transaction.accommodationTypeImage.findMany({
-        where: { accommodationTypeId },
-        select: accommodationTypeImageSelect,
-        orderBy: [{ position: 'asc' }, { id: 'asc' }],
-      });
-      this.assertCompleteOrder(current, dto.imageIds);
-
-      if (current.length > 0) {
-        await transaction.accommodationTypeImage.updateMany({
-          where: { accommodationTypeId },
-          data: { position: { increment: ACCOMMODATION_TYPE_IMAGE_LIMIT } },
+    return this.cache.afterCommit(['accommodations', 'packages'], () =>
+      this.prisma.$transaction(async (transaction) => {
+        const owner = await transaction.accommodationType.findUnique({
+          where: { id: accommodationTypeId },
+          select: { id: true },
         });
-        for (const [position, imageId] of dto.imageIds.entries()) {
-          await transaction.accommodationTypeImage.update({
-            where: { id: imageId },
-            data: { position },
+        if (!owner) throw new NotFoundException('Accommodation type not found');
+
+        const current = await transaction.accommodationTypeImage.findMany({
+          where: { accommodationTypeId },
+          select: accommodationTypeImageSelect,
+          orderBy: [{ position: 'asc' }, { id: 'asc' }],
+        });
+        this.assertCompleteOrder(current, dto.imageIds);
+
+        if (current.length > 0) {
+          await transaction.accommodationTypeImage.updateMany({
+            where: { accommodationTypeId },
+            data: { position: { increment: ACCOMMODATION_TYPE_IMAGE_LIMIT } },
           });
+          for (const [position, imageId] of dto.imageIds.entries()) {
+            await transaction.accommodationTypeImage.update({
+              where: { id: imageId },
+              data: { position },
+            });
+          }
         }
-      }
 
-      const images = await transaction.accommodationTypeImage.findMany({
-        where: { accommodationTypeId },
-        select: accommodationTypeImageSelect,
-        orderBy: [{ position: 'asc' }, { id: 'asc' }],
-      });
-      await this.audit.record(
-        {
-          actorUserId: actor.sub,
-          action: 'accommodation_type.images_reordered',
-          targetType: 'ACCOMMODATION_TYPE',
-          targetId: accommodationTypeId,
-          details: { imageIds: dto.imageIds },
-          context,
-        },
-        transaction,
-      );
+        const images = await transaction.accommodationTypeImage.findMany({
+          where: { accommodationTypeId },
+          select: accommodationTypeImageSelect,
+          orderBy: [{ position: 'asc' }, { id: 'asc' }],
+        });
+        await this.audit.record(
+          {
+            actorUserId: actor.sub,
+            action: 'accommodation_type.images_reordered',
+            targetType: 'ACCOMMODATION_TYPE',
+            targetId: accommodationTypeId,
+            details: { imageIds: dto.imageIds },
+            context,
+          },
+          transaction,
+        );
 
-      return { images: images.map((image) => this.toResponse(image)) };
-    });
+        return { images: images.map((image) => this.toResponse(image)) };
+      }),
+    );
   }
 
   async update(
@@ -200,52 +206,54 @@ export class AccommodationTypeImagesService {
     context: SessionContext,
   ): Promise<MediaImageResponseDto> {
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        const before = await transaction.accommodationTypeImage.findFirst({
-          where: { id: imageId, accommodationTypeId },
-          select: accommodationTypeImageSelect,
-        });
-        if (!before) {
-          throw new NotFoundException('Accommodation type image not found');
-        }
-
-        if (dto.isCover === true) {
-          await transaction.accommodationTypeImage.updateMany({
-            where: {
-              accommodationTypeId,
-              isCover: true,
-              id: { not: imageId },
-            },
-            data: { isCover: false },
+      return await this.cache.afterCommit(['accommodations', 'packages'], () =>
+        this.prisma.$transaction(async (transaction) => {
+          const before = await transaction.accommodationTypeImage.findFirst({
+            where: { id: imageId, accommodationTypeId },
+            select: accommodationTypeImageSelect,
           });
-        }
+          if (!before) {
+            throw new NotFoundException('Accommodation type image not found');
+          }
 
-        const after = await transaction.accommodationTypeImage.update({
-          where: { id: imageId },
-          data: {
-            altText: dto.altText,
-            isCover: dto.isCover,
-          },
-          select: accommodationTypeImageSelect,
-        });
-        await this.audit.record(
-          {
-            actorUserId: actor.sub,
-            action: 'accommodation_type.image_updated',
-            targetType: 'ACCOMMODATION_TYPE',
-            targetId: accommodationTypeId,
-            details: {
-              imageId,
-              before: { altText: before.altText, isCover: before.isCover },
-              after: { altText: after.altText, isCover: after.isCover },
+          if (dto.isCover === true) {
+            await transaction.accommodationTypeImage.updateMany({
+              where: {
+                accommodationTypeId,
+                isCover: true,
+                id: { not: imageId },
+              },
+              data: { isCover: false },
+            });
+          }
+
+          const after = await transaction.accommodationTypeImage.update({
+            where: { id: imageId },
+            data: {
+              altText: dto.altText,
+              isCover: dto.isCover,
             },
-            context,
-          },
-          transaction,
-        );
+            select: accommodationTypeImageSelect,
+          });
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'accommodation_type.image_updated',
+              targetType: 'ACCOMMODATION_TYPE',
+              targetId: accommodationTypeId,
+              details: {
+                imageId,
+                before: { altText: before.altText, isCover: before.isCover },
+                after: { altText: after.altText, isCover: after.isCover },
+              },
+              context,
+            },
+            transaction,
+          );
 
-        return this.toResponse(after);
-      });
+          return this.toResponse(after);
+        }),
+      );
     } catch (error: unknown) {
       this.throwIfImageConflict(error);
       throw error;
@@ -269,54 +277,56 @@ export class AccommodationTypeImagesService {
     const providerResult = await this.deleteFromProvider(stored.publicId);
 
     try {
-      await this.prisma.$transaction(async (transaction) => {
-        const current = await transaction.accommodationTypeImage.findFirst({
-          where: { id: imageId, accommodationTypeId },
-          select: accommodationTypeImageSelect,
-        });
-        if (!current) {
-          throw new NotFoundException('Accommodation type image not found');
-        }
+      await this.cache.afterCommit(['accommodations', 'packages'], () =>
+        this.prisma.$transaction(async (transaction) => {
+          const current = await transaction.accommodationTypeImage.findFirst({
+            where: { id: imageId, accommodationTypeId },
+            select: accommodationTypeImageSelect,
+          });
+          if (!current) {
+            throw new NotFoundException('Accommodation type image not found');
+          }
 
-        await transaction.accommodationTypeImage.delete({
-          where: { id: imageId },
-        });
-        const remaining = await transaction.accommodationTypeImage.findMany({
-          where: { accommodationTypeId },
-          select: accommodationTypeImageSelect,
-          orderBy: [{ position: 'asc' }, { id: 'asc' }],
-        });
-        for (const [position, image] of remaining.entries()) {
-          if (image.position !== position) {
+          await transaction.accommodationTypeImage.delete({
+            where: { id: imageId },
+          });
+          const remaining = await transaction.accommodationTypeImage.findMany({
+            where: { accommodationTypeId },
+            select: accommodationTypeImageSelect,
+            orderBy: [{ position: 'asc' }, { id: 'asc' }],
+          });
+          for (const [position, image] of remaining.entries()) {
+            if (image.position !== position) {
+              await transaction.accommodationTypeImage.update({
+                where: { id: image.id },
+                data: { position },
+              });
+            }
+          }
+          if (current.isCover && remaining.length > 0) {
             await transaction.accommodationTypeImage.update({
-              where: { id: image.id },
-              data: { position },
+              where: { id: remaining[0].id },
+              data: { isCover: true },
             });
           }
-        }
-        if (current.isCover && remaining.length > 0) {
-          await transaction.accommodationTypeImage.update({
-            where: { id: remaining[0].id },
-            data: { isCover: true },
-          });
-        }
 
-        await this.audit.record(
-          {
-            actorUserId: actor.sub,
-            action: 'accommodation_type.image_deleted',
-            targetType: 'ACCOMMODATION_TYPE',
-            targetId: accommodationTypeId,
-            details: {
-              imageId,
-              position: current.position,
-              wasCover: current.isCover,
+          await this.audit.record(
+            {
+              actorUserId: actor.sub,
+              action: 'accommodation_type.image_deleted',
+              targetType: 'ACCOMMODATION_TYPE',
+              targetId: accommodationTypeId,
+              details: {
+                imageId,
+                position: current.position,
+                wasCover: current.isCover,
+              },
+              context,
             },
-            context,
-          },
-          transaction,
-        );
-      });
+            transaction,
+          );
+        }),
+      );
     } catch (error: unknown) {
       this.logger.error(
         {
