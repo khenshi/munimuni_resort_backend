@@ -532,3 +532,21 @@ an image. These fixtures are development-only.
 ## Reference-only lookup (2026-10-03)
 
 Public reservation, occupant, and payment-submission lookup endpoints require only `bookingReference`; booking-payment-request lookup requires only `reference`. Email is no longer required for reads. This supersedes the email requirements in older lookup examples. Reference format validation, throttling, generic not-found responses, and short-lived proof links remain enforced. Keep references private: they grant access to the existing public details and proof history. Occupant replacement and payment-proof upload retain their email fields; the SPA supplies the contact email from the reservation lookup response. Checkout still collects contact email. No migration is required. Deploy frontend and backend together; live deployment has not been verified.
+
+
+## Public catalog freshness
+
+The backend can cache public package lists/details, accommodation types and
+booking extras in Redis. Successful related staff edits invalidate these
+responses after commit; missed invalidation can leave browsing data stale for
+up to 60 seconds. API routes, query parameters, decimal-string money and
+response schemas are unchanged. Package details also refresh after related
+accommodation/gallery edits, and accommodation counts refresh after physical
+unit lifecycle changes.
+
+Catalog prices and active-unit counts describe browsing choices. Continue to
+use the existing quote/submission flows for authoritative price, eligibility
+and availability; cached catalogs do not reserve inventory. Redis outages fall
+back to PostgreSQL. No cache-control/CDN integration or frontend cache layer
+was added. Existing permission guards, serialization and throttling still run.
+See [cache operations and configuration](./guides/catalog-cache.md).
