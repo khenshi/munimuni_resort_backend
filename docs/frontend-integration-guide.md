@@ -1,6 +1,6 @@
 # Frontend Integration Guide — Revenue, Guest Fees, Notifications and Bookings
 
-This guide covers staff notifications, guest transactional email, staff password
+This guide covers receiving payment accounts, staff classification, staff notifications, guest transactional email, staff password
 recovery, walk-in bookings, shared payment evidence, and public reference-only lookup. Swagger at
 `<backend-base-url>/api/v1/docs` defines the generated request and response
 schemas; this guide describes the workflow rules the frontend must preserve.
@@ -9,6 +9,146 @@ Use the configured backend base URL and API prefix (`/api/v1` by default). Dates
 use `YYYY-MM-DD`, and clock values use `HH:mm` in `Asia/Manila`. Send only
 fields documented by Swagger, and handle validation, authentication,
 permission, conflict, and throttling responses explicitly.
+
+## Online payment accounts and staff classification (2026-10-09)
+
+Implemented in the backend locally; database migration, customer/admin frontend
+updates and deployment must be coordinated before release.
+
+### Customer payment instructions
+
+Fetch `GET /api/v1/public/payment-accounts` without authentication. Response:
+
+```json
+{
+  "data": [
+    {
+      "id": "6f4341e9-66bf-4e6a-b49f-579c2d4d0368",
+      "institution": "Example Bank",
+      "method": "BANK_TRANSFER",
+      "accountName": "Example Resort",
+      "accountNumber": "0001234567",
+      "instructions": "Include your transaction reference with the proof.",
+      "position": 0,
+      "qr": { "url": "https://example.com/qr.png", "width": 256, "height": 256 }
+    }
+  ]
+}
+```
+
+These are example details only. Account numbers are strings so leading zeroes
+are preserved. `qr` can be null; show the text instructions when no QR exists.
+Display the QR using its supplied public URL without cropping or lossy resizing.
+Institution, holder, account number and QR are intentionally public payment
+instructions. Private customer proof images retain short-lived signed access.
+
+Only active accounts appear, ordered by position, institution, then ID. Do not
+cache this endpoint; it returns `Cache-Control: no-store`. An empty list means
+payment instructions are unavailable. Show that state and retain access to
+proof submission for customers who already paid; backend intake does not depend
+on account-list availability. No ownership/provider verification is involved.
+
+### Customer proof submission
+
+Both existing multipart routes now omit guest classification:
+
+- `POST /api/v1/public/booking-payment-requests`: booking/checkout details and
+  initial proof, including existing full/downpayment options.
+- `POST /api/v1/public/reservations/payment-submissions`: remaining-balance proof.
+
+Do not send `method`, `paymentMethod` or `paymentAccountId` in either submission.
+The strict request schemas reject these fields. A nonblank `externalReference`
+(up to 150 characters), decimal-string `amount` and private proof `file` are
+required. Other existing contact, quote, extras, email and idempotency rules
+remain in force. Each new balance proof must settle the entire current balance;
+refresh the authoritative balance rather than calculate it from cached catalog data.
+New submissions return `method: null` until staff approves; handle that nullable
+field in public and staff queues. Submission/reconciliation does not mean money
+has been verified or a reservation has been created.
+
+Preserve the same idempotency key and identical booking/amount/reference/file
+when retrying. Legacy online submission fingerprints can still be matched when
+the old method input is omitted, including after staff classification. Historical
+cash claims without online references remain in staff history; the new public
+schema requires a reference and does not create new cash claims.
+
+### Resort Settings account management
+
+| Route | Permission | Purpose |
+| --- | --- | --- |
+| `GET /api/v1/settings/payment-accounts` | `settings:read` | All accounts, including inactive history |
+| `POST /api/v1/settings/payment-accounts` | `settings:update` | Create an account |
+| `PATCH /api/v1/settings/payment-accounts/:id` | `settings:update` | Edit details, display order or active status |
+| `POST /api/v1/settings/payment-accounts/:id/qr` | `settings:update` | Upload or replace the optional public QR |
+| `DELETE /api/v1/settings/payment-accounts/:id/qr` | `settings:update` | Remove the QR while retaining the account |
+
+Create accepts `institution`, `method` (`BANK_TRANSFER` or `E_WALLET`),
+`accountName`, `accountNumber`, optional nullable `instructions`, optional
+`position` (integer 0–10000, default 0), and optional `isActive` (default true).
+PATCH requires at least one field and changes only supplied values. Staff
+responses add `isActive`, `createdAt` and `updatedAt` to the public account shape.
+Multiple accounts may share an institution. Use `isActive: false` to retire an
+account; account deletion is not exposed. Inactive accounts remain in settings
+and financial history but disappear from customer instructions and new review
+choices. Staff can reactivate an account through the same PATCH route.
+
+QR upload uses multipart `file`, one JPEG/PNG/WebP up to 5 MB. Provider upload
+failure returns `502`; invalid input returns `400`. A replacement/removal commits
+before old-image cleanup. Failed cleanup is logged without undoing the saved
+account state. No provider asset identifiers are returned or included in audits.
+
+### Staff payment approval and financial history
+
+Both existing approval routes now require a JSON body:
+
+```json
+{ "paymentAccountId": "6f4341e9-66bf-4e6a-b49f-579c2d4d0368" }
+```
+
+The routes are `POST /api/v1/booking-payment-requests/:id/approve` and
+`POST /api/v1/payment-submissions/:id/approve`, protected by `payments:review`.
+Reviewers can obtain active choices from the public account endpoint; management
+of the collection still requires the settings permissions above. Staff reviews
+proof and selects the resort's receiving bank/wallet. The server derives the
+financial method from the selected account; no guest account selection or bank
+verification workflow is added.
+
+Missing/malformed selection returns `400`, nonexistent account returns `404`,
+and an inactive account returns `409`. Refresh choices on an inactive-account
+conflict. Account status is rechecked transactionally, so a stale dropdown cannot
+approve to an inactive account. Existing price, inventory-hold, proof and balance
+rules still apply. Older pending proofs also need an active account on approval.
+
+Staff review responses, payment history/mutations and incoming revenue transaction
+rows add nullable `receivingAccountId` and `receivingAccountSnapshot` containing
+`institution`, `method`, `accountName` and `accountNumber`. Display the saved
+snapshot for historical payments; later account edits/deactivation do not change
+it. Older payments have null account details. Refund report rows return null
+receiving details because an original receiving account is not a refund destination.
+Existing method-based report filters and totals are unchanged.
+
+An identical completed approval retry returns its original result even after
+account deactivation. A different account on a classified approval retry returns
+`409` and cannot rewrite the ledger. Legacy approved rows with no account remain
+unchanged on retry. Account management status is independent of payment status.
+
+### Release coordination
+
+Apply `20261009000000_receiving_payment_accounts` to an explicitly approved target
+before releasing the backend. It preserves historical methods and adds nullable
+submission methods plus receiving-account records/snapshots. It also aligns the
+existing booking-request amount and reservation deadline checks with saved
+downpayment terms; full-payment constraints remain enforced. Coordinate customer
+forms, nullable-method displays and both staff approval bodies with this backend
+release. The contract uses a coordinated cutover, without an old-input API window.
+Pause intake during deployment if old/new application instances could overlap.
+Enter actual resort account details and QR images through authorized staff controls.
+No real accounts or media assets are seeded by this change.
+
+Old backend versions assume non-null submission methods and cannot safely read
+new unclassified submissions. Roll back with a compatible corrective release;
+do not guess historical methods or delete receiving-account snapshots. Deployed
+verification and actual Cloudinary QR readability remain separate rollout checks.
 
 ## Revenue and completed sales
 
