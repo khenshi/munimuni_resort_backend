@@ -752,7 +752,7 @@ model BookingPaymentRequest {
   downpaymentPercentage  Int                            @map("downpayment_percentage") @db.SmallInt
   requiredInitialAmount  Decimal                        @map("required_initial_amount") @db.Decimal(12, 2)
   amount                 Decimal                        @db.Decimal(12, 2)
-  method                 PaymentMethod
+  method                 PaymentMethod?
   externalReference      String?                        @map("external_reference") @db.VarChar(150)
   conflict               BookingPaymentRequestConflict?
   submittedAt            DateTime                       @default(now()) @map("submitted_at") @db.Timestamptz(3)
@@ -787,6 +787,9 @@ model Payment {
   rentalPaymentLegacy    EquipmentRentalPayment?    @relation("EquipmentRentalLedgerPayment")
   amount                 Decimal                @db.Decimal(12, 2)
   purpose                PaymentPurpose        @default(RESERVATION_INITIAL)
+  receivingAccountId     String? @map("receiving_account_id") @db.Uuid
+  receivingAccount       ResortPaymentAccount? @relation(fields: [receivingAccountId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  receivingAccountSnapshot Json? @map("receiving_account_snapshot")
   method                 PaymentMethod
   externalReference      String?                @map("external_reference") @db.VarChar(150)
   note                   String?                @db.VarChar(500)
@@ -811,6 +814,7 @@ model Payment {
   @@index([recordedByUserId, createdAt])
   @@index([voidedByUserId])
   @@map("payments")
+  @@index([receivingAccountId])
 }
 
 // Post-arrival additions are recorded only after staff validates them in
@@ -844,7 +848,7 @@ model PaymentSubmission {
   reservation            Reservation             @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   amount                 Decimal                 @db.Decimal(12, 2)
   purpose                PaymentPurpose          @default(RESERVATION_BALANCE)
-  method                 PaymentMethod
+  method                 PaymentMethod?
   externalReference      String?                 @map("external_reference") @db.VarChar(150)
   status                 PaymentSubmissionStatus @default(PENDING)
   submittedAt            DateTime                @default(now()) @map("submitted_at") @db.Timestamptz(3)
@@ -1593,4 +1597,39 @@ model BookingFinancialAdjustment {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   @@index([reservationId])
   @@map("booking_financial_adjustments")
+}
+
+model ResortPaymentAccount {
+  id            String                  @id @default(uuid()) @db.Uuid
+  institution   String                  @db.VarChar(100)
+  method        PaymentMethod
+  accountName   String                  @map("account_name") @db.VarChar(150)
+  accountNumber String                  @map("account_number") @db.VarChar(100)
+  instructions  String?                 @db.VarChar(2000)
+  position      Int                     @default(0)
+  isActive      Boolean                 @default(true) @map("is_active")
+  qr            ResortPaymentAccountQr?
+  payments      Payment[]
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([isActive, position])
+  @@map("resort_payment_accounts")
+}
+
+model ResortPaymentAccountQr {
+  accountId       String               @id @map("account_id") @db.Uuid
+  account         ResortPaymentAccount @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  providerAssetId String               @map("provider_asset_id") @db.VarChar(255)
+  publicId        String               @unique @map("public_id") @db.VarChar(255)
+  secureUrl       String               @map("secure_url") @db.VarChar(2048)
+  format          String               @db.VarChar(20)
+  mimeType        String               @map("mime_type") @db.VarChar(100)
+  width           Int
+  height          Int
+  sizeBytes       Int                  @map("size_bytes")
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("resort_payment_account_qrs")
 }

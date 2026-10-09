@@ -1,4 +1,8 @@
 export const AUDIT_ACTIONS = [
+  'payment_account.created',
+  'payment_account.updated',
+  'payment_account.qr_updated',
+  'payment_account.qr_removed',
   'BOOKING_CHANGE_RECORDED',
   'HRIS_CHANGED',
   'AUTH_LOGIN_SUCCEEDED',
@@ -90,6 +94,7 @@ export const AUDIT_ACTIONS = [
 ] as const;
 
 export const AUDIT_TARGET_TYPES = [
+  'PAYMENT_ACCOUNT',
   'HRIS',
   'ACCOMMODATION_TYPE',
   'ACCOMMODATION_UNIT',
