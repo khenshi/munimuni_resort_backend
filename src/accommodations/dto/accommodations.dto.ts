@@ -188,6 +188,11 @@ export class UpdateAccommodationTypeDto extends createZodDto(
       status: accommodationTypeStatus.optional(),
       amenityIds: z.array(id).max(100).optional(),
       unitProvisioning: unitProvisioningSchema.optional(),
+      reason: z.string().trim().min(1).max(1000).optional(),
+    })
+    .refine((data) => data.status !== 'INACTIVE' || !!data.reason, {
+      message: 'A reason is required for deactivation',
+      path: ['reason'],
     })
     .refine(
       (data) => Object.values(data).some((value) => value !== undefined),
@@ -250,6 +255,11 @@ export class UpdateAccommodationUnitDto extends createZodDto(
       name: z.string().trim().min(1).max(100).optional(),
       description: optionalDescription(1000),
       status: accommodationUnitStatus.optional(),
+      reason: z.string().trim().min(1).max(1000).optional(),
+    })
+    .refine((data) => data.status !== 'INACTIVE' || !!data.reason, {
+      message: 'A reason is required for deactivation',
+      path: ['reason'],
     })
     .refine(
       (data) => Object.values(data).some((value) => value !== undefined),

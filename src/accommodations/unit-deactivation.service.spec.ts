@@ -105,6 +105,7 @@ describe('Booking-safe unit deactivation', () => {
     const preview = await service.preview(sourceId);
     return {
       previewToken: preview.previewToken,
+      reason: 'Repairs required',
       replacements: affected.map((item) => ({
         assignmentId: item.id,
         replacementUnitId: replacementId,
@@ -135,6 +136,15 @@ describe('Booking-safe unit deactivation', () => {
       where: { id: sourceId },
       data: { status: 'INACTIVE' },
     });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'ACCOMMODATION_UNIT_DEACTIVATED',
+        details: expect.objectContaining({
+          reason: 'Repairs required',
+        }) as unknown,
+      }),
+      expect.anything(),
+    );
   });
   it.each(['PENDING', 'CONFIRMED'])(
     'moves a %s assignment in place and records actor and reference',
@@ -384,6 +394,7 @@ describe('Booking-safe unit deactivation', () => {
         sourceId,
         {
           previewToken: preview.previewToken,
+          reason: 'Repairs required',
           replacements: [{ assignmentId, replacementUnitId: replacementId }],
         },
         {},

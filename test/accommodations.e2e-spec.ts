@@ -81,6 +81,38 @@ describe('Accommodation inventory routes (e2e)', () => {
       .expect(401);
   });
 
+  it.each(['accommodation-types', 'accommodation-units'])(
+    'requires and normalizes the deactivation reason for %s',
+    async (resource) => {
+      const token = await accessToken(tokens, ['accommodations:update']);
+      const id = ACCOMMODATION_TYPE_EXAMPLE.id;
+      accommodations.updateUnit.mockResolvedValue(ACCOMMODATION_UNIT_EXAMPLE);
+      for (const reason of [undefined, '   ']) {
+        await request(app.getHttpServer())
+          .patch(`/api/v1/${resource}/${id}`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({ status: 'INACTIVE', reason })
+          .expect(400);
+      }
+      const update =
+        resource === 'accommodation-types'
+          ? accommodations.updateType
+          : accommodations.updateUnit;
+      expect(update).not.toHaveBeenCalled();
+      await request(app.getHttpServer())
+        .patch(`/api/v1/${resource}/${id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ status: 'INACTIVE', reason: '  Scheduled repairs  ' })
+        .expect(200);
+      expect(update).toHaveBeenCalledWith(
+        expect.anything(),
+        id,
+        { status: 'INACTIVE', reason: 'Scheduled repairs' },
+        expect.anything(),
+      );
+    },
+  );
+
   it('enforces accommodation permissions', async () => {
     const token = await accessToken(tokens, []);
     await request(app.getHttpServer())

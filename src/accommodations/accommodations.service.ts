@@ -548,6 +548,7 @@ export class AccommodationsService {
               details: {
                 before: this.typeSnapshot(before),
                 after: this.typeSnapshot(after),
+                ...(dto.status === 'INACTIVE' ? { reason: dto.reason } : {}),
               },
               context,
             },
@@ -721,7 +722,13 @@ export class AccommodationsService {
             );
           const after = await transaction.accommodationUnit.update({
             where: { id },
-            data: dto,
+            data: {
+              accommodationTypeId: dto.accommodationTypeId,
+              code: dto.code,
+              name: dto.name,
+              description: dto.description,
+              status: dto.status,
+            },
             select: unitSelect,
           });
           await this.audit.record(
@@ -733,6 +740,7 @@ export class AccommodationsService {
               details: {
                 before: this.unitSnapshot(before),
                 after: this.unitSnapshot(after),
+                ...(dto.status === 'INACTIVE' ? { reason: dto.reason } : {}),
               },
               context,
             },

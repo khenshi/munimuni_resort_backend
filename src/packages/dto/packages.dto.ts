@@ -198,6 +198,11 @@ export class CreatePackageDto extends createZodDto(
 export class UpdatePackageDto extends createZodDto(
   packageFields
     .partial()
+    .extend({ reason: z.string().trim().min(1).max(1000).optional() })
+    .refine((data) => data.status !== 'INACTIVE' || !!data.reason, {
+      message: 'A reason is required for deactivation',
+      path: ['reason'],
+    })
     .refine(
       (data) => Object.values(data).some((value) => value !== undefined),
       {

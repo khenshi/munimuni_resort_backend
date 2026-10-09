@@ -89,6 +89,29 @@ describe('Staff package routes (e2e)', () => {
       .expect(PACKAGE_LIST_EXAMPLE);
   });
 
+  it('requires and normalizes the package deactivation reason', async () => {
+    const token = await accessToken(tokens, ['packages:update']);
+    for (const reason of [undefined, '   ']) {
+      await request(app.getHttpServer())
+        .patch(`/api/v1/packages/${PACKAGE_EXAMPLE.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ status: 'INACTIVE', reason })
+        .expect(400);
+    }
+    expect(packages.update).not.toHaveBeenCalled();
+    await request(app.getHttpServer())
+      .patch(`/api/v1/packages/${PACKAGE_EXAMPLE.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'INACTIVE', reason: '  Seasonal closure  ' })
+      .expect(200);
+    expect(packages.update).toHaveBeenCalledWith(
+      expect.anything(),
+      PACKAGE_EXAMPLE.id,
+      { status: 'INACTIVE', reason: 'Seasonal closure' },
+      expect.anything(),
+    );
+  });
+
   it('creates a normalized entrance-only day tour', async () => {
     const token = await accessToken(tokens, ['packages:create']);
     await request(app.getHttpServer())

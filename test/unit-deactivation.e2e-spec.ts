@@ -17,6 +17,7 @@ const read = ['accommodations:read', 'reservations:read'];
 const write = ['accommodations:update', 'reservations:assign'];
 const dto = {
   previewToken: 'a'.repeat(64),
+  reason: 'Repairs required',
   replacements: [{ assignmentId, replacementUnitId: replacementId }],
 };
 const preview = {
@@ -221,6 +222,8 @@ describe('Unit deactivation HTTP contract', () => {
   });
   it.each([
     { replacements: [] },
+    { ...dto, reason: undefined },
+    { ...dto, reason: '   ' },
     { ...dto, previewToken: 'invalid' },
     { ...dto, replacements: [dto.replacements[0], dto.replacements[0]] },
     { ...dto, cancelReservations: true },

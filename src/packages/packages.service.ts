@@ -353,6 +353,7 @@ export class PackagesService {
               details: {
                 before: this.snapshot(before),
                 after: this.snapshot(after),
+                ...(dto.status === 'INACTIVE' ? { reason: dto.reason } : {}),
               },
               context,
             },

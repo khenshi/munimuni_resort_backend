@@ -309,6 +309,7 @@ export class UnitDeactivationService {
                 details: {
                   originalUnitId: id,
                   beforeStatus: current.unit.status,
+                  reason: dto.reason,
                   replacements: result.replacements,
                 },
                 context,

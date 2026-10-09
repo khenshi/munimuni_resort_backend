@@ -43,6 +43,7 @@ export class ConfirmUnitDeactivationDto extends createZodDto(
   z
     .object({
       previewToken: z.string().regex(/^[a-f0-9]{64}$/),
+      reason: z.string().trim().min(1).max(1000),
       replacements: z
         .array(
           z.object({ assignmentId: z.uuid(), replacementUnitId: z.uuid() }),
