@@ -1,8 +1,27 @@
+# Package and Accommodation Deactivation Reasons
+
+**Updated:** 2026-10-09 (Asia/Manila)
+**Status:** Implemented and locally verified; awaiting review.
+
+Require a trimmed reason of 1–1,000 characters whenever a package,
+accommodation type or physical unit update requests `INACTIVE`, including the
+dedicated unit deactivation workflow. Save the reason in the existing audit
+record. Activation and ordinary edits retain their existing contracts. No schema
+migration or dependency addition is required. Frontend dialogs must collect the
+reason; implementation remains uncommitted for review.
+
+Verification: lint and build passed; 72 unit suites (785 tests) and 34 HTTP E2E
+suites (256 tests) passed. Focused reason validation and unit audit checks also
+passed after the final test edits. Missing/blank/overlong reasons are rejected,
+valid reasons are trimmed, and activation/ordinary edits still accept no reason.
+
+---
+
 # Customer Online Payments and Receiving Accounts — Implementation Plan
 
 **Updated:** 2026-10-09 (Asia/Manila)
-**Status:** Backend implemented and locally verified; awaiting user review before
-committing by logical parts. Frontend implementation and deployment remain pending.
+**Status:** Backend implemented, locally verified and committed in four logical
+parts. Frontend implementation and deployment remain pending.
 The earlier caching plan and its outstanding rollout gates are retained below.
 
 ## Objective

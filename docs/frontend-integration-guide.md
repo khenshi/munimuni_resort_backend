@@ -10,6 +10,20 @@ use `YYYY-MM-DD`, and clock values use `HH:mm` in `Asia/Manila`. Send only
 fields documented by Swagger, and handle validation, authentication,
 permission, conflict, and throttling responses explicitly.
 
+## Package and accommodation deactivation reasons (2026-10-09)
+
+Require a reason before submitting `status: "INACTIVE"` to
+`PATCH /api/v1/packages/:id`, `PATCH /api/v1/accommodation-types/:id`, or
+`PATCH /api/v1/accommodation-units/:id`. Send `{ "status": "INACTIVE",
+"reason": "Scheduled repairs" }`. The reason is trimmed and must contain
+1–1,000 characters; missing, blank or excessive values return `400`.
+
+`POST /api/v1/accommodation-units/:id/deactivate` also requires `reason` alongside
+`previewToken` and `replacements`. Existing booking, occupancy and dependency
+protections still apply. Reasons are stored in the corresponding audit record.
+Activation and ordinary edits do not require a reason. Frontend deactivation
+dialogs must collect it before adopting this backend contract.
+
 ## Online payment accounts and staff classification (2026-10-09)
 
 Implemented in the backend locally; database migration, customer/admin frontend
