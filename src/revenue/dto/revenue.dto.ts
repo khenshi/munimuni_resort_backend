@@ -1,3 +1,4 @@
+import { receivingAccountSnapshotSchema } from '../../settings/dto/payment-accounts.dto';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { PaymentMethod } from '../../generated/prisma/enums';
@@ -101,6 +102,8 @@ export const movementSchema = z.object({
   movementAt: z.iso.datetime(),
   source,
   method: z.enum(PaymentMethod),
+  receivingAccountId: z.uuid().nullable(),
+  receivingAccountSnapshot: receivingAccountSnapshotSchema.nullable(),
   status: z.enum(['ACTIVE', 'VOIDED']),
   voidedAt: z.iso.datetime().nullable(),
   includedInTotals: z.boolean(),

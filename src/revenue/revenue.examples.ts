@@ -57,6 +57,8 @@ export const revenueTransactionsExample = {
       movementAt: '2026-10-01T00:00:00.000Z',
       source: 'BOOKING',
       method: 'CASH',
+      receivingAccountId: null,
+      receivingAccountSnapshot: null,
       status: 'VOIDED',
       voidedAt: '2026-10-02T00:00:00.000Z',
       includedInTotals: false,

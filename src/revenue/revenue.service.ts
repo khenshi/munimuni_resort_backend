@@ -1,3 +1,4 @@
+import { receivingAccountSnapshotSchema } from '../settings/dto/payment-accounts.dto';
 import type { PaymentMethod } from '../generated/prisma/enums';
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
@@ -26,6 +27,8 @@ type Movement = {
   movementAt: Date;
   source: 'BOOKING' | 'EQUIPMENT_RENTAL';
   method: PaymentMethod;
+  receivingAccountId: string | null;
+  receivingAccountSnapshot: Prisma.JsonValue | null;
   voidedAt: Date | null;
   paymentId: string;
   paymentReference: string;
@@ -53,14 +56,14 @@ SELECT p.id, p.reference, 'IN'::text AS direction, p.amount, p.received_at AS "m
  CASE WHEN p.purpose = 'EQUIPMENT_RENTAL' THEN 'EQUIPMENT_RENTAL' ELSE 'BOOKING' END AS source,
  p.method::text AS method, p.voided_at AS "voidedAt", p.id AS "paymentId", p.reference AS "paymentReference",
  COALESCE(p.reservation_id, e.reservation_id) AS "reservationId", r.booking_reference AS "bookingReference",
- p.equipment_rental_id AS "equipmentRentalId", e.reference AS "rentalReference"
+ p.equipment_rental_id AS "equipmentRentalId", e.reference AS "rentalReference", p.receiving_account_id AS "receivingAccountId", p.receiving_account_snapshot AS "receivingAccountSnapshot"
 FROM payments p LEFT JOIN equipment_rentals e ON e.id = p.equipment_rental_id
 LEFT JOIN reservations r ON r.id = COALESCE(p.reservation_id, e.reservation_id)
 UNION ALL
 SELECT f.id, f.reference, 'OUT', f.amount, f.refunded_at,
  CASE WHEN p.purpose = 'EQUIPMENT_RENTAL' THEN 'EQUIPMENT_RENTAL' ELSE 'BOOKING' END,
  f.method::text, f.voided_at, p.id, p.reference, COALESCE(p.reservation_id, e.reservation_id), r.booking_reference,
- p.equipment_rental_id, e.reference
+ p.equipment_rental_id, e.reference, NULL::uuid, NULL::jsonb
 FROM payment_refunds f JOIN payments p ON p.id = f.payment_id
 LEFT JOIN equipment_rentals e ON e.id = p.equipment_rental_id
 LEFT JOIN reservations r ON r.id = COALESCE(p.reservation_id, e.reservation_id)`;
@@ -209,7 +212,7 @@ export class RevenueService {
         Prisma.sql`WITH movements AS (${movements}) SELECT count(*)::int AS total FROM movements WHERE ${where}`,
       );
       const rows = await tx.$queryRaw<Movement[]>(
-        Prisma.sql`WITH movements AS (${movements}) SELECT id, reference, direction, amount::text, "movementAt", source, method, "voidedAt", "paymentId", "paymentReference", "reservationId", "bookingReference", "equipmentRentalId", "rentalReference" FROM movements WHERE ${where} ORDER BY "movementAt" DESC, direction ASC, id ASC LIMIT ${query.limit} OFFSET ${(query.page - 1) * query.limit}`,
+        Prisma.sql`WITH movements AS (${movements}) SELECT id, reference, direction, amount::text, "movementAt", source, method, "voidedAt", "paymentId", "paymentReference", "reservationId", "bookingReference", "equipmentRentalId", "rentalReference", "receivingAccountId", "receivingAccountSnapshot" FROM movements WHERE ${where} ORDER BY "movementAt" DESC, direction ASC, id ASC LIMIT ${query.limit} OFFSET ${(query.page - 1) * query.limit}`,
       );
       return {
         ...this.metadata(query, now),
@@ -217,6 +220,10 @@ export class RevenueService {
         status: query.status,
         data: rows.map((r) => ({
           ...r,
+          receivingAccountId: r.receivingAccountId ?? null,
+          receivingAccountSnapshot: r.receivingAccountSnapshot
+            ? receivingAccountSnapshotSchema.parse(r.receivingAccountSnapshot)
+            : null,
           amount: new Prisma.Decimal(r.amount).toFixed(2),
           movementAt: r.movementAt.toISOString(),
           voidedAt: r.voidedAt?.toISOString() ?? null,

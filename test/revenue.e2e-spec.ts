@@ -83,6 +83,8 @@ describe('Revenue HTTP contracts', () => {
           movementAt: metadata.generatedAt,
           source: 'BOOKING',
           method: 'CASH',
+          receivingAccountId: null,
+          receivingAccountSnapshot: null,
           status: 'VOIDED',
           voidedAt: metadata.generatedAt,
           includedInTotals: false,
