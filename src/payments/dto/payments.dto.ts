@@ -1,3 +1,4 @@
+import { receivingAccountSnapshotSchema } from '../../settings/dto/payment-accounts.dto';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
@@ -70,6 +71,8 @@ const paymentResponse = z
     reference: z.string(),
     amount: money,
     method: paymentMethod,
+    receivingAccountId: z.uuid().nullable(),
+    receivingAccountSnapshot: receivingAccountSnapshotSchema.nullable(),
     externalReference: z.string().nullable(),
     note: z.string().nullable(),
     receivedAt: z.iso.datetime(),

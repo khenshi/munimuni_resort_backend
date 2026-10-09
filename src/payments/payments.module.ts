@@ -1,3 +1,4 @@
+import { SettingsModule } from '../settings/settings.module';
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
 import { MediaModule } from '../media/media.module';
@@ -20,7 +21,7 @@ import { AdditionalChargesController } from './additional-charges.controller';
 import { AdditionalChargesService } from './additional-charges.service';
 
 @Module({
-  imports: [AuditModule, MediaModule, ReservationsModule],
+  imports: [AuditModule, MediaModule, ReservationsModule, SettingsModule],
   controllers: [
     PaymentsController,
     PaymentActionsController,

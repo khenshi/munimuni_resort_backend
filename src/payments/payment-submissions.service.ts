@@ -1,3 +1,4 @@
+import { PaymentMethod } from '../generated/prisma/enums';
 import { bookingFinancialSelect } from './payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
@@ -80,20 +81,26 @@ export class PaymentSubmissionsService {
   ): Promise<PaymentSubmissionResponseDto> {
     const reservation = await this.findReservation(dto);
     if (!reservation) throw new NotFoundException('Reservation not found');
-    this.assertAcceptingSubmissions(
-      reservation.status,
-      reservation.paymentDeadline,
-    );
-
     const fingerprint = this.fingerprint(dto, file);
+    const fingerprints = [
+      fingerprint,
+      ...Object.values(PaymentMethod).map((method) =>
+        this.fingerprint(dto, file, method),
+      ),
+    ];
     if (dto.idempotencyKey) {
       const existing = await this.prisma.paymentSubmission.findUnique({
         where: { idempotencyKey: dto.idempotencyKey },
         select: submissionSelect,
       });
       if (existing)
-        return this.resolveExisting(existing, reservation.id, fingerprint);
+        return this.resolveExisting(existing, reservation.id, fingerprints);
     }
+
+    this.assertAcceptingSubmissions(
+      reservation.status,
+      reservation.paymentDeadline,
+    );
 
     const uploaded = await this.media.uploadAuthenticatedImage({
       file,
@@ -103,11 +110,24 @@ export class PaymentSubmissionsService {
       },
     });
 
+    let reused = false;
+    let created: SubmissionRecord;
     try {
-      const created = await this.prisma.$transaction(async (transaction) => {
+      created = await this.prisma.$transaction(async (transaction) => {
         await transaction.$queryRaw(
           Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation:${reservation.id}`}, 0))::text AS lock`,
         );
+        if (dto.idempotencyKey) {
+          const existing = await transaction.paymentSubmission.findUnique({
+            where: { idempotencyKey: dto.idempotencyKey },
+            select: submissionSelect,
+          });
+          if (existing) {
+            this.assertExisting(existing, reservation.id, fingerprints);
+            reused = true;
+            return existing;
+          }
+        }
         const current = await transaction.reservation.findUnique({
           where: { id: reservation.id },
           select: reservationSelect,
@@ -124,7 +144,7 @@ export class PaymentSubmissionsService {
         );
         const balanceDue = calculatePaymentSummary(current).balanceDue;
         const amount = new Prisma.Decimal(dto.amount);
-        if (dto.method !== 'CASH' && !amount.equals(balanceDue)) {
+        if (!amount.equals(balanceDue)) {
           throw new ConflictException(
             'Online balance payment proof must settle the entire outstanding balance',
           );
@@ -140,7 +160,7 @@ export class PaymentSubmissionsService {
             reservationId: reservation.id,
             amount,
             purpose: 'RESERVATION_BALANCE',
-            method: dto.method,
+            method: null,
             externalReference: dto.externalReference ?? null,
             evidence: {
               create: {
@@ -186,7 +206,6 @@ export class PaymentSubmissionsService {
         });
         return submission;
       });
-      return this.toResponse(created);
     } catch (error: unknown) {
       await this.cleanup(uploaded.publicId, reservation.id);
       if (this.isUniqueConflict(error) && dto.idempotencyKey) {
@@ -195,10 +214,12 @@ export class PaymentSubmissionsService {
           select: submissionSelect,
         });
         if (existing)
-          return this.resolveExisting(existing, reservation.id, fingerprint);
+          return this.resolveExisting(existing, reservation.id, fingerprints);
       }
       throw error;
     }
+    if (reused) await this.cleanup(uploaded.publicId, reservation.id);
+    return this.toResponse(created);
   }
 
   async lookup(
@@ -254,22 +275,32 @@ export class PaymentSubmissionsService {
   private resolveExisting(
     existing: SubmissionRecord,
     reservationId: string,
-    fingerprint: string,
+    fingerprints: string[],
   ): PaymentSubmissionResponseDto {
+    this.assertExisting(existing, reservationId, fingerprints);
+    return this.toResponse(existing);
+  }
+
+  private assertExisting(
+    existing: SubmissionRecord,
+    reservationId: string,
+    fingerprints: string[],
+  ): void {
     if (
       existing.reservationId !== reservationId ||
-      existing.idempotencyFingerprint !== fingerprint
+      !existing.idempotencyFingerprint ||
+      !fingerprints.includes(existing.idempotencyFingerprint)
     ) {
       throw new ConflictException(
         'Idempotency key was already used for a different payment submission',
       );
     }
-    return this.toResponse(existing);
   }
 
   private fingerprint(
     dto: SubmitPaymentProofDto,
     file: Express.Multer.File | undefined,
+    method: PaymentMethod | null = null,
   ): string {
     const proofHash = createHash('sha256')
       .update(file?.buffer ?? Buffer.alloc(0))
@@ -278,7 +309,7 @@ export class PaymentSubmissionsService {
       .update(
         JSON.stringify({
           amount: dto.amount,
-          method: dto.method,
+          method,
           externalReference: dto.externalReference ?? null,
           proofHash,
         }),

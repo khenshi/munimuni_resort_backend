@@ -14,7 +14,6 @@ const checkout = {
   phone: '+63 917 123 4567',
   quotedTotalAmount: '1200.00',
   amount: '1200.00',
-  method: 'E_WALLET',
   externalReference: 'GCASH-123',
   idempotencyKey: '7df3616b-17ce-453b-8754-405011f62f5e',
 };
@@ -88,6 +87,32 @@ describe('combined booking/payment request DTOs', () => {
     expect(
       LookupBookingPaymentRequestDto.schema.safeParse({
         reference: 'MUNI-A1B2C3D4E5F60708',
+      }).success,
+    ).toBe(false);
+  });
+  it.each([undefined, null, '', '   '])(
+    'requires an online transaction reference: %j',
+    (externalReference) => {
+      expect(
+        SubmitBookingPaymentRequestDto.schema.safeParse({
+          ...checkout,
+          externalReference,
+        }).success,
+      ).toBe(false);
+    },
+  );
+
+  it('rejects guest method and destination selection', () => {
+    expect(
+      SubmitBookingPaymentRequestDto.schema.safeParse({
+        ...checkout,
+        method: 'CASH',
+      }).success,
+    ).toBe(false);
+    expect(
+      SubmitBookingPaymentRequestDto.schema.safeParse({
+        ...checkout,
+        paymentAccountId: '6f4341e9-66bf-4e6a-b49f-579c2d4d0368',
       }).success,
     ).toBe(false);
   });

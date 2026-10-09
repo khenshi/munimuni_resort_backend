@@ -1,7 +1,7 @@
 export const PAYMENT_SUBMISSION_REVIEW_EXAMPLE = {
   id: '5de96d08-acde-49c1-9656-c585871da645',
   amount: '2500.00',
-  method: 'E_WALLET',
+  method: null,
   externalReference: 'GCASH-123456',
   status: 'PENDING',
   submittedAt: '2026-08-28T02:00:00.000Z',
@@ -22,6 +22,8 @@ export const PAYMENT_SUBMISSION_REVIEW_EXAMPLE = {
   },
   reviewedBy: null,
   paymentId: null,
+  receivingAccountId: null,
+  receivingAccountSnapshot: null,
 };
 
 export const PAYMENT_SUBMISSION_QUEUE_EXAMPLE = {
@@ -32,6 +34,14 @@ export const PAYMENT_SUBMISSION_QUEUE_EXAMPLE = {
 export const APPROVED_PAYMENT_SUBMISSION_EXAMPLE = {
   ...PAYMENT_SUBMISSION_REVIEW_EXAMPLE,
   status: 'APPROVED',
+  method: 'E_WALLET',
+  receivingAccountId: '6f4341e9-66bf-4e6a-b49f-579c2d4d0368',
+  receivingAccountSnapshot: {
+    institution: 'Example Wallet',
+    method: 'E_WALLET',
+    accountName: 'Example Resort',
+    accountNumber: 'EXAMPLE-ONLY',
+  },
   reviewedAt: '2026-08-28T02:03:00.000Z',
   reviewedBy: {
     id: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',

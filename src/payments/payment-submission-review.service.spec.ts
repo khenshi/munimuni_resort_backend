@@ -1,3 +1,4 @@
+import type { PaymentAccountsService } from '../settings/payment-accounts.service';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { MediaService } from '../media/media.service';
@@ -38,6 +39,18 @@ const reviewRecord = {
   },
 };
 
+const accountId = '6f4341e9-66bf-4e6a-b49f-579c2d4d0368';
+const approval = { paymentAccountId: accountId };
+const classification = {
+  method: 'E_WALLET' as const,
+  receivingAccountId: accountId,
+  receivingAccountSnapshot: {
+    institution: 'Example Wallet',
+    method: 'E_WALLET' as const,
+    accountName: 'Example Resort',
+    accountNumber: 'EXAMPLE-ONLY',
+  },
+};
 describe('PaymentSubmissionReviewService', () => {
   const database = {
     paymentSubmission: {
@@ -55,11 +68,13 @@ describe('PaymentSubmissionReviewService', () => {
   const media = { createAuthenticatedImageUrl: jest.fn() };
   const audit = { record: jest.fn() };
   const confirmation = { evaluate: jest.fn() };
+  const accounts = { resolveForApproval: jest.fn() };
   const service = new PaymentSubmissionReviewService(
     database as unknown as PrismaService,
     media as unknown as MediaService,
     audit as unknown as AuditService,
     confirmation as unknown as ReservationConfirmationService,
+    accounts as unknown as PaymentAccountsService,
   );
   const actor = {
     sub: reviewerId,
@@ -72,6 +87,7 @@ describe('PaymentSubmissionReviewService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    accounts.resolveForApproval.mockResolvedValue(classification);
     confirmation.evaluate.mockResolvedValue({ state: 'CONFIRMED' });
     database.$transaction.mockImplementation(
       (operation: (transaction: typeof database) => unknown) =>
@@ -107,7 +123,7 @@ describe('PaymentSubmissionReviewService', () => {
       reference: 'PAY-A1B2C3D4E5F60708',
     });
 
-    const result = await service.approve(actor, submissionId, {
+    const result = await service.approve(actor, submissionId, approval, {
       ipAddress: '127.0.0.1',
     });
 
@@ -205,10 +221,90 @@ describe('PaymentSubmissionReviewService', () => {
     database.paymentSubmission.findUnique
       .mockResolvedValueOnce({ reservationId })
       .mockResolvedValueOnce({ status: 'PENDING', evidence: null });
-    await expect(service.approve(actor, submissionId, {})).rejects.toThrow(
-      'evidence is missing',
-    );
+    await expect(
+      service.approve(actor, submissionId, approval, {}),
+    ).rejects.toThrow('evidence is missing');
     expect(database.payment.create).not.toHaveBeenCalled();
     expect(database.paymentEvidence.update).not.toHaveBeenCalled();
+  });
+  it('rejects an inactive account before creating a balance payment', async () => {
+    database.paymentSubmission.findUnique
+      .mockResolvedValueOnce({ reservationId })
+      .mockResolvedValueOnce({
+        status: 'PENDING',
+        reservationId,
+        evidence: { id: 'proof' },
+        purpose: 'RESERVATION_BALANCE',
+        method: null,
+        amount: new Prisma.Decimal('1200.00'),
+        reservation: {
+          status: 'CONFIRMED',
+          totalAmount: new Prisma.Decimal('1200.00'),
+          payments: [],
+        },
+      });
+    accounts.resolveForApproval.mockRejectedValueOnce(
+      new Error('Receiving account is inactive'),
+    );
+    await expect(
+      service.approve(actor, submissionId, approval, {}),
+    ).rejects.toThrow('inactive');
+    expect(database.payment.create).not.toHaveBeenCalled();
+    expect(database.paymentSubmission.update).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the entire balance for an unclassified submission at approval', async () => {
+    database.paymentSubmission.findUnique
+      .mockResolvedValueOnce({ reservationId })
+      .mockResolvedValueOnce({
+        status: 'PENDING',
+        evidence: { id: 'proof' },
+        purpose: 'RESERVATION_BALANCE',
+        method: null,
+        amount: new Prisma.Decimal('600.00'),
+        reservation: {
+          status: 'CONFIRMED',
+          totalAmount: new Prisma.Decimal('1200.00'),
+          payments: [],
+        },
+      });
+    await expect(
+      service.approve(actor, submissionId, approval, {}),
+    ).rejects.toThrow('entire outstanding balance');
+    expect(database.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('retries an approved balance payment after account deactivation without creating money', async () => {
+    database.paymentSubmission.findUnique
+      .mockResolvedValueOnce({ reservationId })
+      .mockResolvedValueOnce({
+        status: 'APPROVED',
+        payment: { receivingAccountId: accountId },
+      })
+      .mockResolvedValueOnce({ ...reviewRecord, payment: classification });
+    await expect(
+      service.approve(actor, submissionId, approval, {}),
+    ).resolves.toMatchObject({ receivingAccountId: accountId });
+    expect(accounts.resolveForApproval).not.toHaveBeenCalled();
+    expect(database.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects an attempt to change an approved balance payment classification', async () => {
+    database.paymentSubmission.findUnique
+      .mockResolvedValueOnce({ reservationId })
+      .mockResolvedValueOnce({
+        status: 'APPROVED',
+        payment: { receivingAccountId: accountId },
+      });
+    await expect(
+      service.approve(
+        actor,
+        submissionId,
+        { paymentAccountId: 'c988deee-f15f-43d7-857c-345f6e2015b4' },
+        {},
+      ),
+    ).rejects.toThrow('classification cannot be changed');
+    expect(accounts.resolveForApproval).not.toHaveBeenCalled();
+    expect(database.payment.create).not.toHaveBeenCalled();
   });
 });

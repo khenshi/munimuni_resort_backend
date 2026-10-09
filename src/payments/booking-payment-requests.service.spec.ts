@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   BadRequestException,
   BadGatewayException,
@@ -33,7 +34,6 @@ const input = SubmitBookingPaymentRequestDto.schema.parse({
   lastName: 'Santos',
   quotedTotalAmount: '1200.00',
   amount: '1200.00',
-  method: 'E_WALLET',
   externalReference: 'GCASH-123',
   idempotencyKey: '7df3616b-17ce-453b-8754-405011f62f5e',
 });
@@ -419,5 +419,47 @@ describe('BookingPaymentRequestsService', () => {
         },
       }),
     );
+  });
+  it('replays legacy fingerprints without guest method input after staff classification changes it', async () => {
+    await service.submit(file, input, {});
+    const saved = await (database.bookingPaymentRequest.create.mock.results[0]
+      .value as Promise<RequestRecord>);
+    const legacyHash = createHash('sha256')
+      .update(
+        JSON.stringify([
+          input.packageId,
+          input.startDate,
+          input.endDate ?? null,
+          input.guestCount,
+          input.firstName,
+          input.lastName,
+          input.email,
+          input.phone,
+          input.specialRequests ?? null,
+          input.selectedExtras,
+          input.quotedTotalAmount,
+          input.paymentOption ?? 'FULL',
+          input.amount,
+          'E_WALLET',
+          input.externalReference,
+          createHash('sha256').update(file.buffer).digest('hex'),
+        ]),
+      )
+      .digest('hex');
+    database.bookingPaymentRequest.findUnique.mockResolvedValue({
+      ...saved,
+      method: 'BANK_TRANSFER',
+      status: 'APPROVED',
+      idempotencyFingerprint: legacyHash,
+    });
+    await expect(service.submit(file, input, {})).resolves.toMatchObject({
+      status: 'APPROVED',
+      method: 'BANK_TRANSFER',
+    });
+    expect(database.bookingPaymentRequest.create).toHaveBeenCalledTimes(1);
+    expect(media.uploadAuthenticatedImage).toHaveBeenCalledTimes(1);
+    await expect(
+      service.submit({ ...file, buffer: Buffer.from('changed') }, input, {}),
+    ).rejects.toThrow('different checkout submission');
   });
 });

@@ -1,3 +1,4 @@
+import { receivingAccountSnapshotSchema } from '../../settings/dto/payment-accounts.dto';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { CreatePublicReservationDto } from '../../reservations/dto/reservations.dto';
@@ -20,25 +21,10 @@ export class SubmitBookingPaymentRequestDto extends createZodDto(
       quotedTotalAmount: positiveMoney,
       paymentOption: z.enum(['FULL', 'DOWNPAYMENT']).optional(),
       amount: positiveMoney,
-      method: z.enum(['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER']),
-      externalReference: z
-        .string()
-        .trim()
-        .max(150)
-        .transform((value) => value || null)
-        .nullable()
-        .optional(),
+      externalReference: z.string().trim().min(1).max(150),
       idempotencyKey: z.uuid(),
     })
-    .strict()
-    .refine(
-      ({ method, externalReference }) =>
-        method === 'CASH' || Boolean(externalReference),
-      {
-        path: ['externalReference'],
-        message: 'Online payments require a reference',
-      },
-    ),
+    .strict(),
 ) {}
 
 export class LookupBookingPaymentRequestDto extends createZodDto(
@@ -70,7 +56,9 @@ export class BookingPaymentRequestResponseDto extends createZodDto(
     downpaymentPercentage: z.number().int().min(1).max(99),
     requiredInitialAmount: positiveMoney,
     amount: positiveMoney,
-    method: z.enum(['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER']),
+    method: z
+      .enum(['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER'])
+      .nullable(),
     booking: bookingPaymentPublicSnapshotSchema.extend({
       schedule: stayScheduleSchema,
     }),
@@ -110,6 +98,8 @@ const staffRequest = BookingPaymentRequestResponseDto.schema.extend({
   externalReference: z.string().nullable(),
   reservationId: z.uuid().nullable(),
   paymentId: z.uuid().nullable(),
+  receivingAccountId: z.uuid().nullable(),
+  receivingAccountSnapshot: receivingAccountSnapshotSchema.nullable(),
   reviewedBy: z
     .object({
       id: z.uuid(),

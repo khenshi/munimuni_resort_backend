@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
@@ -10,7 +11,7 @@ const submissionRecord = {
   id: '24fd28c6-cb3f-42f3-a5cc-40a565d139b2',
   reservationId,
   amount: new Prisma.Decimal('1200.00'),
-  method: 'E_WALLET',
+  method: null,
   externalReference: 'GCASH-123',
   evidence: { publicId: 'private-proof-id', format: 'jpg' },
   status: 'PENDING',
@@ -49,7 +50,7 @@ describe('PaymentSubmissionsService', () => {
 
   beforeEach(() => {
     jest.useFakeTimers({ now: new Date('2026-08-28T12:00:00.000Z') });
-    jest.clearAllMocks();
+    jest.resetAllMocks();
     database.$transaction.mockImplementation(
       (operation: (transaction: typeof database) => unknown) =>
         Promise.resolve(operation(database)),
@@ -92,7 +93,6 @@ describe('PaymentSubmissionsService', () => {
         bookingReference: 'MUNI-A1B2C3D4E5F60708',
         email: 'maria@example.com',
         amount: '1200.00',
-        method: 'E_WALLET',
         externalReference: 'GCASH-123',
       },
       { ipAddress: '127.0.0.1' },
@@ -131,7 +131,6 @@ describe('PaymentSubmissionsService', () => {
           bookingReference: 'MUNI-A1B2C3D4E5F60708',
           email: 'maria@example.com',
           amount: '600.00',
-          method: 'E_WALLET',
           externalReference: 'GCASH-PARTIAL',
         },
         {},
@@ -157,7 +156,6 @@ describe('PaymentSubmissionsService', () => {
           bookingReference: 'MUNI-A1B2C3D4E5F60708',
           email: 'maria@example.com',
           amount: '600.00',
-          method: 'E_WALLET',
         },
         {},
       ),
@@ -175,7 +173,7 @@ describe('PaymentSubmissionsService', () => {
           bookingReference: 'MUNI-A1B2C3D4E5F60708',
           email: 'maria@example.com',
           amount: '1200.00',
-          method: 'E_WALLET',
+          externalReference: 'TX-123',
         },
         {},
       ),
@@ -183,5 +181,97 @@ describe('PaymentSubmissionsService', () => {
     expect(media.deleteAuthenticatedImage).toHaveBeenCalledWith(
       'private-proof-id',
     );
+  });
+  it('accepts a legacy retry after approval and departure without trusting a guest method', async () => {
+    const dto = {
+      bookingReference: 'MUNI-A1B2C3D4E5F60708',
+      email: 'maria@example.com',
+      amount: '1200.00',
+      externalReference: 'GCASH-123',
+      idempotencyKey: '7df3616b-17ce-453b-8754-405011f62f5e',
+    };
+    const legacyHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          amount: dto.amount,
+          method: 'E_WALLET',
+          externalReference: dto.externalReference,
+          proofHash: createHash('sha256').update(file.buffer).digest('hex'),
+        }),
+      )
+      .digest('hex');
+    database.reservation.findFirst.mockResolvedValue({
+      id: reservationId,
+      status: 'CHECKED_OUT',
+      paymentDeadline: null,
+    });
+    database.paymentSubmission.findUnique.mockResolvedValue({
+      ...submissionRecord,
+      status: 'APPROVED',
+      method: 'BANK_TRANSFER',
+      idempotencyFingerprint: legacyHash,
+    });
+    await expect(service.submit(file, dto, {})).resolves.toMatchObject({
+      status: 'APPROVED',
+      method: 'BANK_TRANSFER',
+    });
+    expect(media.uploadAuthenticatedImage).not.toHaveBeenCalled();
+    expect(database.paymentSubmission.create).not.toHaveBeenCalled();
+    await expect(
+      service.submit(file, { ...dto, externalReference: 'DIFFERENT' }, {}),
+    ).rejects.toThrow('different payment submission');
+  });
+
+  it('reuses an identical submission found under the reservation lock and removes its redundant upload', async () => {
+    const dto = {
+      bookingReference: 'MUNI-A1B2C3D4E5F60708',
+      email: 'maria@example.com',
+      amount: '1200.00',
+      externalReference: 'GCASH-123',
+      idempotencyKey: '7df3616b-17ce-453b-8754-405011f62f5e',
+    };
+    const fingerprint = createHash('sha256')
+      .update(
+        JSON.stringify({
+          amount: dto.amount,
+          method: null,
+          externalReference: dto.externalReference,
+          proofHash: createHash('sha256').update(file.buffer).digest('hex'),
+        }),
+      )
+      .digest('hex');
+    database.paymentSubmission.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        ...submissionRecord,
+        idempotencyFingerprint: fingerprint,
+      });
+    await expect(service.submit(file, dto, {})).resolves.toMatchObject({
+      id: submissionRecord.id,
+    });
+    expect(database.paymentSubmission.create).not.toHaveBeenCalled();
+    expect(media.deleteAuthenticatedImage).toHaveBeenCalledWith(
+      'private-proof-id',
+    );
+  });
+
+  it('preserves committed proof when response signing fails after submission', async () => {
+    media.createAuthenticatedImageUrl.mockImplementationOnce(() => {
+      throw new Error('Signing unavailable');
+    });
+    await expect(
+      service.submit(
+        file,
+        {
+          bookingReference: 'MUNI-A1B2C3D4E5F60708',
+          email: 'maria@example.com',
+          amount: '1200.00',
+          externalReference: 'GCASH-123',
+        },
+        {},
+      ),
+    ).rejects.toThrow('Signing unavailable');
+    expect(database.paymentSubmission.create).toHaveBeenCalledTimes(1);
+    expect(media.deleteAuthenticatedImage).not.toHaveBeenCalled();
   });
 });

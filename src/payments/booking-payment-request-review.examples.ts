@@ -20,6 +20,8 @@ export const BOOKING_PAYMENT_REVIEW_EXAMPLE: StaffBookingPaymentRequestResponseD
     externalReference: 'GCASH-123456789',
     reservationId: null,
     paymentId: null,
+    receivingAccountId: null,
+    receivingAccountSnapshot: null,
     reviewedBy: null,
     heldUnits: [],
   };
@@ -27,6 +29,14 @@ export const BOOKING_PAYMENT_APPROVED_EXAMPLE: StaffBookingPaymentRequestRespons
   {
     ...BOOKING_PAYMENT_REVIEW_EXAMPLE,
     status: 'APPROVED',
+    method: 'E_WALLET',
+    receivingAccountId: '6f4341e9-66bf-4e6a-b49f-579c2d4d0368',
+    receivingAccountSnapshot: {
+      institution: 'Example Wallet',
+      method: 'E_WALLET',
+      accountName: 'Example Resort',
+      accountNumber: 'EXAMPLE-ONLY',
+    },
     inventoryHeld: false,
     reviewedAt: '2026-09-12T02:30:00.000Z',
     reviewedBy: reviewer,

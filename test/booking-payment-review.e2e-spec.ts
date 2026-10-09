@@ -124,14 +124,28 @@ describe('Booking payment review routes (e2e)', () => {
     await request(app.getHttpServer())
       .post(`/api/v1/booking-payment-requests/${id}/approve`)
       .set('Authorization', `Bearer ${reviewToken}`)
+      .send({ paymentAccountId: '6f4341e9-66bf-4e6a-b49f-579c2d4d0368' })
       .expect(200)
       .expect(BOOKING_PAYMENT_APPROVED_EXAMPLE);
     expect(reviews.approve).toHaveBeenCalledWith(
       expect.objectContaining({ permissions: ['payments:review'] }),
       id,
+      { paymentAccountId: '6f4341e9-66bf-4e6a-b49f-579c2d4d0368' },
       expect.any(Object),
     );
   });
+
+  it.each([{}, { paymentAccountId: 'invalid' }])(
+    'requires receiving account classification before approval: %j',
+    async (body) => {
+      await request(app.getHttpServer())
+        .post(`/api/v1/booking-payment-requests/${id}/approve`)
+        .set('Authorization', `Bearer ${reviewToken}`)
+        .send(body)
+        .expect(400);
+      expect(reviews.approve).not.toHaveBeenCalled();
+    },
+  );
 
   it('requires a nonempty trimmed rejection reason and UUID identifier', async () => {
     await request(app.getHttpServer())

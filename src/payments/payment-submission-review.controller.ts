@@ -1,3 +1,4 @@
+import { ApproveOnlinePaymentDto } from '../settings/dto/payment-accounts.dto';
 import {
   Body,
   Controller,
@@ -97,9 +98,10 @@ export class PaymentSubmissionReviewController {
   approve(
     @CurrentUser() actor: AccessTokenPayload,
     @Param() params: PaymentSubmissionIdParamsDto,
+    @Body() dto: ApproveOnlinePaymentDto,
     @Req() request: Request,
   ): Promise<StaffPaymentSubmissionResponseDto> {
-    return this.reviews.approve(actor, params.id, this.context(request));
+    return this.reviews.approve(actor, params.id, dto, this.context(request));
   }
 
   @Post(':id/reject')

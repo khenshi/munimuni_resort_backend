@@ -94,10 +94,23 @@ describe('Payment submission review routes (e2e)', () => {
       .expect(PAYMENT_SUBMISSION_QUEUE_EXAMPLE);
   });
 
+  it.each([{}, { paymentAccountId: 'invalid' }])(
+    'requires a receiving account for approval: %j',
+    async (body) => {
+      await request(app.getHttpServer())
+        .post(`/api/v1/payment-submissions/${id}/approve`)
+        .set('Authorization', `Bearer ${reviewToken}`)
+        .send(body)
+        .expect(400);
+      expect(reviews.approve).not.toHaveBeenCalled();
+    },
+  );
+
   it('approves or rejects through explicit review actions', async () => {
     await request(app.getHttpServer())
       .post(`/api/v1/payment-submissions/${id}/approve`)
       .set('Authorization', `Bearer ${reviewToken}`)
+      .send({ paymentAccountId: '6f4341e9-66bf-4e6a-b49f-579c2d4d0368' })
       .expect(201);
 
     await request(app.getHttpServer())

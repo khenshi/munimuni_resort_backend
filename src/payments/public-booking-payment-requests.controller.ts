@@ -68,7 +68,7 @@ export class PublicBookingPaymentRequestsController {
         'phone',
         'quotedTotalAmount',
         'amount',
-        'method',
+        'externalReference',
         'idempotencyKey',
         'file',
       ],
@@ -108,11 +108,7 @@ export class PublicBookingPaymentRequestsController {
           pattern: '^(?:0|[1-9]\\d{0,9})\\.\\d{2}$',
           example: '1200.00',
         },
-        method: {
-          type: 'string',
-          enum: ['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER'],
-        },
-        externalReference: { type: 'string', maxLength: 150 },
+        externalReference: { type: 'string', minLength: 1, maxLength: 150 },
         idempotencyKey: { type: 'string', format: 'uuid' },
         file: {
           type: 'string',

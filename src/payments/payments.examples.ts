@@ -13,6 +13,8 @@ export const PAYMENT_EXAMPLE = {
   method: 'E_WALLET',
   externalReference: 'GCASH-123456789',
   note: null,
+  receivingAccountId: null,
+  receivingAccountSnapshot: null,
   receivedAt: '2026-08-28T01:30:00.000Z',
   recordedBy: {
     id: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',

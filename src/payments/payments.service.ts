@@ -1,3 +1,4 @@
+import { receivingAccountSnapshotSchema } from '../settings/dto/payment-accounts.dto';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { MediaService } from '../media/media.service';
 import { ImageFileValidator } from '../media/image-file.validator';
@@ -66,6 +67,8 @@ const paymentSelect = {
   equipmentRentalId: true,
   amount: true,
   method: true,
+  receivingAccountId: true,
+  receivingAccountSnapshot: true,
   externalReference: true,
   note: true,
   receivedAt: true,
@@ -915,6 +918,10 @@ export class PaymentsService {
       additionalChargeId: payment.additionalChargeId,
       equipmentRentalId: payment.equipmentRentalId,
       method: payment.method,
+      receivingAccountId: payment.receivingAccountId ?? null,
+      receivingAccountSnapshot: payment.receivingAccountSnapshot
+        ? receivingAccountSnapshotSchema.parse(payment.receivingAccountSnapshot)
+        : null,
       externalReference: payment.externalReference,
       note: payment.note,
       receivedAt: payment.receivedAt.toISOString(),

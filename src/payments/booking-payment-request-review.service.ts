@@ -1,3 +1,8 @@
+import { PaymentAccountsService } from '../settings/payment-accounts.service';
+import {
+  ApproveOnlinePaymentDto,
+  receivingAccountSnapshotSchema,
+} from '../settings/dto/payment-accounts.dto';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   ConflictException,
@@ -32,6 +37,9 @@ const reviewSelect = {
   externalReference: true,
   reservationId: true,
   paymentId: true,
+  payment: {
+    select: { receivingAccountId: true, receivingAccountSnapshot: true },
+  },
   packageId: true,
   packageType: true,
   startDate: true,
@@ -62,6 +70,7 @@ export class BookingPaymentRequestReviewService {
     private readonly audit: AuditService,
     private readonly reservations: ReservationsService,
     private readonly requests: BookingPaymentRequestsService,
+    private readonly accounts: PaymentAccountsService,
     @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
@@ -102,12 +111,22 @@ export class BookingPaymentRequestReviewService {
   async approve(
     actor: AccessTokenPayload,
     id: string,
+    dto: ApproveOnlinePaymentDto,
     context: SessionContext,
   ): Promise<StaffBookingPaymentRequestResponseDto> {
     await this.prisma.$transaction(
       async (transaction) => {
         const request = await this.lockRequest(transaction, id);
-        if (request.status === 'APPROVED') return;
+        if (request.status === 'APPROVED') {
+          if (
+            request.payment?.receivingAccountId &&
+            request.payment.receivingAccountId !== dto.paymentAccountId
+          )
+            throw new ConflictException(
+              'Approved payment classification cannot be changed',
+            );
+          return;
+        }
         if (request.status !== 'PENDING_REVIEW' || request.conflict) {
           throw new ConflictException(
             'Only a pending request with a valid inventory hold can be approved',
@@ -129,6 +148,10 @@ export class BookingPaymentRequestReviewService {
             'The required initial booking payment must be verified',
           );
         }
+        const classification = await this.accounts.resolveForApproval(
+          transaction,
+          dto.paymentAccountId,
+        );
         const reservation = await this.reservations.createFromReviewedPayment(
           transaction,
           id,
@@ -142,9 +165,9 @@ export class BookingPaymentRequestReviewService {
             reservationId: reservation.id,
             amount: requiredInitialAmount,
             purpose: 'RESERVATION_INITIAL',
-            method: request.method,
+            ...classification,
             externalReference: request.externalReference,
-            note: 'Approved full-payment checkout proof',
+            note: 'Approved customer checkout proof',
             receivedAt: request.submittedAt,
             recordedByUserId: actor.sub,
           },
@@ -158,6 +181,7 @@ export class BookingPaymentRequestReviewService {
           where: { id },
           data: {
             status: 'APPROVED',
+            method: classification.method,
             reviewedAt: new Date(),
             reviewedByUserId: actor.sub,
             reservationId: reservation.id,
@@ -173,8 +197,9 @@ export class BookingPaymentRequestReviewService {
             details: {
               reservationId: reservation.id,
               paymentRequestId: id,
-              amount: request.totalAmount.toFixed(2),
-              method: request.method,
+              amount: requiredInitialAmount.toFixed(2),
+              method: classification.method,
+              receivingAccountId: classification.receivingAccountId,
             },
             context,
           },
@@ -188,8 +213,9 @@ export class BookingPaymentRequestReviewService {
           details: {
             reservationId: reservation.id,
             paymentRequestId: id,
-            amount: request.totalAmount.toFixed(2),
-            method: request.method,
+            amount: requiredInitialAmount.toFixed(2),
+            method: classification.method,
+            receivingAccountId: classification.receivingAccountId,
           },
         });
         await this.audit.record(
@@ -327,6 +353,12 @@ export class BookingPaymentRequestReviewService {
       externalReference: record.externalReference,
       reservationId: record.reservationId,
       paymentId: record.paymentId,
+      receivingAccountId: record.payment?.receivingAccountId ?? null,
+      receivingAccountSnapshot: record.payment?.receivingAccountSnapshot
+        ? receivingAccountSnapshotSchema.parse(
+            record.payment.receivingAccountSnapshot,
+          )
+        : null,
       reviewedBy: record.reviewedBy,
       heldUnits: record.unitHolds.map((hold) => hold.accommodationUnit),
     };

@@ -1,3 +1,4 @@
+import type { PaymentAccountsService } from '../settings/payment-accounts.service';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
@@ -57,6 +58,7 @@ function pendingRequest(): ReviewRecord {
     reviewedBy: null,
     reservationId: null,
     paymentId: null,
+    payment: null,
     reservation: null,
     unitHolds: [],
   };
@@ -73,6 +75,18 @@ type UpdateArgs = {
   };
 };
 
+const accountId = '6f4341e9-66bf-4e6a-b49f-579c2d4d0368';
+const approval = { paymentAccountId: accountId };
+const classification = {
+  method: 'E_WALLET' as const,
+  receivingAccountId: accountId,
+  receivingAccountSnapshot: {
+    institution: 'Example Wallet',
+    method: 'E_WALLET' as const,
+    accountName: 'Example Resort',
+    accountNumber: 'EXAMPLE-ONLY',
+  },
+};
 describe('BookingPaymentRequestReviewService', () => {
   let record: ReviewRecord;
   let tail: Promise<unknown>;
@@ -104,16 +118,19 @@ describe('BookingPaymentRequestReviewService', () => {
     {} as ReservationExpirationService,
     {} as never,
   );
+  const accounts = { resolveForApproval: jest.fn() };
   const service = new BookingPaymentRequestReviewService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
     reservations as unknown as ReservationsService,
     publicRequests,
+    accounts as unknown as PaymentAccountsService,
   );
 
   beforeEach(() => {
     jest.resetAllMocks();
     record = pendingRequest();
+    accounts.resolveForApproval.mockResolvedValue(classification);
     tail = Promise.resolve();
     // Simulate serialized transactions for repeat/racing action behavior. Actual
     // advisory/exclusion enforcement still requires PostgreSQL verification.
@@ -162,6 +179,12 @@ describe('BookingPaymentRequestReviewService', () => {
         rejectionReason: data.rejectionReason ?? null,
         reservationId: data.reservationId ?? null,
         paymentId: data.paymentId ?? null,
+        payment: data.paymentId
+          ? {
+              receivingAccountId: accountId,
+              receivingAccountSnapshot: classification.receivingAccountSnapshot,
+            }
+          : null,
         reservation: data.reservationId
           ? {
               bookingReference:
@@ -179,14 +202,14 @@ describe('BookingPaymentRequestReviewService', () => {
 
   it('rejects approval when the required client evidence is missing', async () => {
     record.evidence = null;
-    await expect(service.approve(actor, id, {})).rejects.toThrow(
+    await expect(service.approve(actor, id, approval, {})).rejects.toThrow(
       'evidence is missing',
     );
     expect(database.payment.create).not.toHaveBeenCalled();
   });
 
   it('verifies the saved full amount and links one confirmed booking/payment in the same transaction', async () => {
-    const result = await service.approve(actor, id, {});
+    const result = await service.approve(actor, id, approval, {});
     expect(result).toMatchObject({
       status: 'APPROVED',
       inventoryHeld: false,
@@ -241,7 +264,7 @@ describe('BookingPaymentRequestReviewService', () => {
       },
     };
 
-    const result = await service.approve(actor, id, {});
+    const result = await service.approve(actor, id, approval, {});
 
     expect(result.status).toBe('APPROVED');
     expect(database.payment.create).toHaveBeenCalledWith(
@@ -256,8 +279,8 @@ describe('BookingPaymentRequestReviewService', () => {
 
   it('repeating or racing approval does not create a second payment or booking', async () => {
     const results = await Promise.all([
-      service.approve(actor, id, {}),
-      service.approve(actor, id, {}),
+      service.approve(actor, id, approval, {}),
+      service.approve(actor, id, approval, {}),
     ]);
     expect(results[0].paymentId).toBe(results[1].paymentId);
     expect(database.payment.create).toHaveBeenCalledTimes(1);
@@ -271,9 +294,9 @@ describe('BookingPaymentRequestReviewService', () => {
       record.status = status;
       record.conflict =
         status === 'REQUIRES_RECONCILIATION' ? 'INVENTORY_UNAVAILABLE' : null;
-      await expect(service.approve(actor, id, {})).rejects.toBeInstanceOf(
-        ConflictException,
-      );
+      await expect(
+        service.approve(actor, id, approval, {}),
+      ).rejects.toBeInstanceOf(ConflictException);
       expect(database.payment.create).not.toHaveBeenCalled();
       expect(reservations.createFromReviewedPayment).not.toHaveBeenCalled();
     },
@@ -293,9 +316,9 @@ describe('BookingPaymentRequestReviewService', () => {
       record.totalAmount = new Prisma.Decimal('1300.00');
     if (condition === 'different contact')
       record.contactEmail = 'different@example.com';
-    await expect(service.approve(actor, id, {})).rejects.toBeInstanceOf(
-      ConflictException,
-    );
+    await expect(
+      service.approve(actor, id, approval, {}),
+    ).rejects.toBeInstanceOf(ConflictException);
     expect(database.payment.create).not.toHaveBeenCalled();
     expect(reservations.createFromReviewedPayment).not.toHaveBeenCalled();
   });
@@ -304,14 +327,14 @@ describe('BookingPaymentRequestReviewService', () => {
     database.payment.create.mockRejectedValueOnce(
       new Error('ledger write failed'),
     );
-    await expect(service.approve(actor, id, {})).rejects.toThrow(
+    await expect(service.approve(actor, id, approval, {})).rejects.toThrow(
       'ledger write failed',
     );
     expect(record.status).toBe('PENDING_REVIEW');
     expect(record.reservationId).toBeNull();
     expect(database.bookingPaymentRequest.update).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
-    await service.approve(actor, id, {});
+    await service.approve(actor, id, approval, {});
     expect(record.status).toBe('APPROVED');
   });
 
@@ -319,9 +342,9 @@ describe('BookingPaymentRequestReviewService', () => {
     reservations.createFromReviewedPayment.mockRejectedValue(
       new ConflictException('Invalid held units'),
     );
-    await expect(service.approve(actor, id, {})).rejects.toBeInstanceOf(
-      ConflictException,
-    );
+    await expect(
+      service.approve(actor, id, approval, {}),
+    ).rejects.toBeInstanceOf(ConflictException);
     expect(record.status).toBe('PENDING_REVIEW');
     expect(database.payment.create).not.toHaveBeenCalled();
   });
@@ -365,15 +388,15 @@ describe('BookingPaymentRequestReviewService', () => {
     await expect(
       service.reject(actor, id, { reason: 'Changed reason' }, {}),
     ).rejects.toBeInstanceOf(ConflictException);
-    await expect(service.approve(actor, id, {})).rejects.toBeInstanceOf(
-      ConflictException,
-    );
+    await expect(
+      service.approve(actor, id, approval, {}),
+    ).rejects.toBeInstanceOf(ConflictException);
     expect(database.payment.create).not.toHaveBeenCalled();
   });
 
   it('reject cannot overwrite a concurrent successful approval', async () => {
     const results = await Promise.allSettled([
-      service.approve(actor, id, {}),
+      service.approve(actor, id, approval, {}),
       service.reject(actor, id, { reason: 'Invalid proof' }, {}),
     ]);
     expect(results.map((result) => result.status)).toEqual([
@@ -388,12 +411,49 @@ describe('BookingPaymentRequestReviewService', () => {
     media.createAuthenticatedImageUrl.mockImplementationOnce(() => {
       throw new Error('Signing unavailable');
     });
-    await expect(service.approve(actor, id, {})).rejects.toThrow(
+    await expect(service.approve(actor, id, approval, {})).rejects.toThrow(
       'Signing unavailable',
     );
     expect(record.status).toBe('APPROVED');
-    await service.approve(actor, id, {});
+    await service.approve(actor, id, approval, {});
     expect(database.payment.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an inactive selection before creating a booking or payment', async () => {
+    accounts.resolveForApproval.mockRejectedValueOnce(
+      new ConflictException('Receiving account is inactive'),
+    );
+    await expect(service.approve(actor, id, approval, {})).rejects.toThrow(
+      'inactive',
+    );
+    expect(reservations.createFromReviewedPayment).not.toHaveBeenCalled();
+    expect(database.payment.create).not.toHaveBeenCalled();
+    expect(record.status).toBe('PENDING_REVIEW');
+  });
+
+  it('preserves the financial classification after account deactivation and rejects a changed retry', async () => {
+    await service.approve(actor, id, approval, {});
+    accounts.resolveForApproval.mockRejectedValue(
+      new ConflictException('inactive'),
+    );
+    await expect(
+      service.approve(actor, id, approval, {}),
+    ).resolves.toMatchObject({ receivingAccountId: accountId });
+    await expect(
+      service.approve(
+        actor,
+        id,
+        { paymentAccountId: 'c988deee-f15f-43d7-857c-345f6e2015b4' },
+        {},
+      ),
+    ).rejects.toThrow('classification cannot be changed');
+    expect(accounts.resolveForApproval).toHaveBeenCalledTimes(1);
+    expect(database.payment.create).toHaveBeenCalledTimes(1);
+    expect(database.payment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining(classification) as unknown,
+      }),
+    );
   });
 
   it('paginates reconciliation requests separately from the normal queue', async () => {
@@ -420,9 +480,9 @@ describe('BookingPaymentRequestReviewService', () => {
   it('returns not found before mutation for nonexistent request IDs', async () => {
     database.bookingPaymentRequest.findUnique.mockResolvedValue(null);
     await expect(service.findOne(id)).rejects.toBeInstanceOf(NotFoundException);
-    await expect(service.approve(actor, id, {})).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    await expect(
+      service.approve(actor, id, approval, {}),
+    ).rejects.toBeInstanceOf(NotFoundException);
     expect(database.payment.create).not.toHaveBeenCalled();
   });
 });

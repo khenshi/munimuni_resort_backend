@@ -1,3 +1,8 @@
+import { PaymentAccountsService } from '../settings/payment-accounts.service';
+import {
+  ApproveOnlinePaymentDto,
+  receivingAccountSnapshotSchema,
+} from '../settings/dto/payment-accounts.dto';
 import { bookingFinancialSelect } from './payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
@@ -43,6 +48,9 @@ const reviewSelect = {
   reviewedAt: true,
   rejectionReason: true,
   paymentId: true,
+  payment: {
+    select: { receivingAccountId: true, receivingAccountSnapshot: true },
+  },
   reviewedBy: { select: staffSelect },
   reservation: {
     select: {
@@ -70,6 +78,9 @@ const lockedSubmissionSelect = {
   status: true,
   submittedAt: true,
   paymentId: true,
+  payment: {
+    select: { receivingAccountId: true, receivingAccountSnapshot: true },
+  },
   reservation: {
     select: {
       status: true,
@@ -97,6 +108,7 @@ export class PaymentSubmissionReviewService {
     private readonly media: MediaService,
     private readonly audit: AuditService,
     private readonly confirmation: ReservationConfirmationService,
+    private readonly accounts: PaymentAccountsService,
     @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
@@ -137,6 +149,7 @@ export class PaymentSubmissionReviewService {
   async approve(
     actor: AccessTokenPayload,
     id: string,
+    dto: ApproveOnlinePaymentDto,
     context: SessionContext,
   ): Promise<StaffPaymentSubmissionResponseDto> {
     await this.prisma.$transaction(
@@ -154,6 +167,16 @@ export class PaymentSubmissionReviewService {
         });
         if (!submission)
           throw new NotFoundException('Payment submission not found');
+        if (submission.status === 'APPROVED') {
+          if (
+            submission.payment?.receivingAccountId &&
+            submission.payment.receivingAccountId !== dto.paymentAccountId
+          )
+            throw new ConflictException(
+              'Approved payment classification cannot be changed',
+            );
+          return;
+        }
         this.assertPending(submission.status);
         if (!submission.evidence)
           throw new ConflictException('Payment submission evidence is missing');
@@ -184,13 +207,17 @@ export class PaymentSubmissionReviewService {
           );
         }
 
+        const classification = await this.accounts.resolveForApproval(
+          transaction,
+          dto.paymentAccountId,
+        );
         const payment = await transaction.payment.create({
           data: {
             reference: this.generateReference(),
             reservationId: submission.reservationId,
             amount: submission.amount,
             purpose: submission.purpose,
-            method: submission.method,
+            ...classification,
             externalReference: submission.externalReference,
             note: 'Approved customer payment proof',
             receivedAt: submission.submittedAt,
@@ -207,6 +234,7 @@ export class PaymentSubmissionReviewService {
           where: { id },
           data: {
             status: 'APPROVED',
+            method: classification.method,
             reviewedAt,
             reviewedByUserId: actor.sub,
             paymentId: payment.id,
@@ -222,6 +250,8 @@ export class PaymentSubmissionReviewService {
               reservationId: submission.reservationId,
               paymentId: payment.id,
               paymentReference: payment.reference,
+              receivingAccountId: classification.receivingAccountId,
+              method: classification.method,
               amount: submission.amount.toFixed(2),
             },
             context,
@@ -355,6 +385,12 @@ export class PaymentSubmissionReviewService {
       },
       reviewedBy: record.reviewedBy,
       paymentId: record.paymentId,
+      receivingAccountId: record.payment?.receivingAccountId ?? null,
+      receivingAccountSnapshot: record.payment?.receivingAccountSnapshot
+        ? receivingAccountSnapshotSchema.parse(
+            record.payment.receivingAccountSnapshot,
+          )
+        : null,
     };
   }
 

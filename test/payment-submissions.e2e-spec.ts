@@ -40,7 +40,6 @@ describe('Public payment submission routes (e2e)', () => {
       .field('bookingReference', ' muni-a1b2c3d4e5f60708 ')
       .field('email', 'MARIA@EXAMPLE.COM')
       .field('amount', '600.00')
-      .field('method', 'E_WALLET')
       .field('externalReference', ' GCASH-123456789 ')
       .attach('file', TINY_VALID_PNG, {
         filename: 'proof.png',
@@ -55,7 +54,6 @@ describe('Public payment submission routes (e2e)', () => {
         bookingReference: 'MUNI-A1B2C3D4E5F60708',
         email: 'maria@example.com',
         amount: '600.00',
-        method: 'E_WALLET',
         externalReference: 'GCASH-123456789',
       },
       expect.any(Object),

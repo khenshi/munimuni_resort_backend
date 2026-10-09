@@ -56,17 +56,19 @@ export class PublicPaymentSubmissionsController {
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['file', 'bookingReference', 'email', 'amount', 'method'],
+      required: [
+        'file',
+        'bookingReference',
+        'email',
+        'amount',
+        'externalReference',
+      ],
       properties: {
         file: { type: 'string', format: 'binary' },
         bookingReference: { type: 'string' },
         email: { type: 'string', format: 'email' },
         amount: { type: 'string', example: '600.00' },
-        method: {
-          type: 'string',
-          enum: ['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER'],
-        },
-        externalReference: { type: 'string', nullable: true, maxLength: 150 },
+        externalReference: { type: 'string', minLength: 1, maxLength: 150 },
         idempotencyKey: { type: 'string', format: 'uuid' },
       },
     },

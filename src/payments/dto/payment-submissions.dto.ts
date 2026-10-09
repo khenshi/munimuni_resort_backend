@@ -1,3 +1,4 @@
+import { receivingAccountSnapshotSchema } from '../../settings/dto/payment-accounts.dto';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
@@ -30,7 +31,7 @@ const submission = z.object({
       'EQUIPMENT_RENTAL',
     ])
     .optional(),
-  method,
+  method: method.nullable(),
   externalReference: z.string().nullable(),
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'SUPERSEDED']),
   submittedAt: z.iso.datetime(),
@@ -56,6 +57,8 @@ const reviewSubmission = submission.extend({
   }),
   reviewedBy: staffSummary.nullable(),
   paymentId: z.uuid().nullable(),
+  receivingAccountId: z.uuid().nullable(),
+  receivingAccountSnapshot: receivingAccountSnapshotSchema.nullable(),
 });
 
 export class SubmitPaymentProofDto extends createZodDto(
@@ -64,24 +67,10 @@ export class SubmitPaymentProofDto extends createZodDto(
       bookingReference,
       email,
       amount: positiveMoney,
-      method,
-      externalReference: z
-        .string()
-        .trim()
-        .max(150)
-        .transform((value) => value || null)
-        .nullable()
-        .optional(),
+      externalReference: z.string().trim().min(1).max(150),
       idempotencyKey: z.uuid().optional(),
     })
-    .refine(
-      ({ method, externalReference }) =>
-        method === 'CASH' || Boolean(externalReference),
-      {
-        path: ['externalReference'],
-        message: 'Online payments require a reference',
-      },
-    ),
+    .strict(),
 ) {}
 
 export class LookupPaymentSubmissionsDto extends createZodDto(

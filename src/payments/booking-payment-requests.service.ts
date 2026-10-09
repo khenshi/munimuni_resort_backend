@@ -1,3 +1,4 @@
+import { PaymentMethod } from '../generated/prisma/enums';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   blockingUnitAssignmentsWhere,
@@ -77,12 +78,20 @@ export class BookingPaymentRequestsService {
     if (!file?.buffer?.length)
       throw new BadRequestException('One payment proof file is required');
     const fingerprint = this.fingerprint(dto, file.buffer);
+    const fingerprints = [
+      fingerprint,
+      ...Object.values(PaymentMethod).map((method) =>
+        this.fingerprint(dto, file.buffer, method),
+      ),
+    ];
     const existing = await this.prisma.bookingPaymentRequest.findUnique({
       where: { idempotencyKey: dto.idempotencyKey },
       select: bookingPaymentRequestSelect,
     });
     if (existing)
-      return this.toPublicResponse(this.resolveExisting(existing, fingerprint));
+      return this.toPublicResponse(
+        this.resolveExisting(existing, fingerprints),
+      );
 
     // Upload/validation happens before transaction locks, never as evidence of
     // verified money. The private asset is cleaned up if persistence fails.
@@ -104,7 +113,7 @@ export class BookingPaymentRequestsService {
           );
           if (concurrent)
             return {
-              record: this.resolveExisting(concurrent, fingerprint),
+              record: this.resolveExisting(concurrent, fingerprints),
               reused: true,
             };
 
@@ -161,7 +170,7 @@ export class BookingPaymentRequestsService {
               downpaymentPercentage,
               requiredInitialAmount,
               amount: dto.amount,
-              method: dto.method,
+              method: null,
               externalReference: dto.externalReference ?? null,
               evidence: {
                 create: {
@@ -238,7 +247,7 @@ export class BookingPaymentRequestsService {
         });
         if (winner)
           return this.toPublicResponse(
-            this.resolveExisting(winner, fingerprint),
+            this.resolveExisting(winner, fingerprints),
           );
       }
       throw error;
@@ -323,9 +332,9 @@ export class BookingPaymentRequestsService {
 
   private resolveExisting(
     record: RequestRecord,
-    fingerprint: string,
+    fingerprints: string[],
   ): RequestRecord {
-    if (record.idempotencyFingerprint !== fingerprint)
+    if (!fingerprints.includes(record.idempotencyFingerprint))
       throw new ConflictException(
         'Idempotency key was already used for a different checkout submission',
       );
@@ -335,6 +344,7 @@ export class BookingPaymentRequestsService {
   private fingerprint(
     dto: SubmitBookingPaymentRequestDto,
     buffer: Buffer,
+    method: PaymentMethod | null = null,
   ): string {
     return createHash('sha256')
       .update(
@@ -352,7 +362,7 @@ export class BookingPaymentRequestsService {
           dto.quotedTotalAmount,
           dto.paymentOption ?? 'FULL',
           dto.amount,
-          dto.method,
+          method,
           dto.externalReference ?? null,
           createHash('sha256').update(buffer).digest('hex'),
         ]),
