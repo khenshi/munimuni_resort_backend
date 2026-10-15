@@ -32,6 +32,8 @@ services:
         value: 'false'
       - key: CACHE_NAMESPACE
         value: munimuni
+      - key: NOTIFICATIONS_ENABLED
+        value: 'true'
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY

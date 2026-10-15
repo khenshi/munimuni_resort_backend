@@ -17,7 +17,7 @@ Password: MuniMuni-Test-2026!
 | Admin      | `admin@test.munimuni.local`        | Daily administration and resort settings     |
 | Manager    | `manager@test.munimuni.local`      | Operations, packages, reservations, payments |
 | Front Desk | `frontdesk@test.munimuni.local`    | Bookings, guests, assignments, and payments  |
-| Housekeeping | `housekeeping@test.munimuni.local` | View, start/complete tasks, and issue/return materials |
+| Housekeeping | `housekeeping@test.munimuni.local` | Bookings, guests, assignments, and payments  |
 | Suspended  | `suspended@test.munimuni.local`    | Suspended-account authentication handling    |
 
 `npm run prisma:seed` creates foundation records and the bootstrap Superadmin

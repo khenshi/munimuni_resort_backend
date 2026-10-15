@@ -53,6 +53,11 @@ import {
 
 import { seedFoundation } from './foundation-seed';
 import { seedDemoAccounts } from './accounts-seed';
+import {
+  paymentAccountSnapshot,
+  seedDemoPaymentAccounts,
+} from './payment-accounts-seed';
+import type { DemoPaymentAccount } from './payment-accounts-seed';
 
 function quote(value: string) {
   return `"${value.replaceAll('"', '""')}"`;
@@ -431,6 +436,8 @@ export async function seedDemoData(
       rentalCutoffTime: '17:00',
     },
   });
+
+  const paymentAccounts = await seedDemoPaymentAccounts(prisma);
 
   const amenities = await Promise.all(
     [
@@ -940,6 +947,7 @@ export async function seedDemoData(
     '13500.00',
     frontDesk.id,
     -4,
+    paymentAccounts.wallet,
   );
   await createPayment(
     prisma,
@@ -948,6 +956,7 @@ export async function seedDemoData(
     '13500.00',
     frontDesk.id,
     -5,
+    paymentAccounts.wallet,
   );
   const checkedOutPayment = await createPayment(
     prisma,
@@ -956,6 +965,7 @@ export async function seedDemoData(
     '12500.00',
     manager.id,
     -10,
+    paymentAccounts.bank,
   );
   const cancelledPayment = await createPayment(
     prisma,
@@ -964,6 +974,7 @@ export async function seedDemoData(
     '750.00',
     frontDesk.id,
     -6,
+    paymentAccounts.wallet,
   );
   const voidedPayment = await prisma.payment.create({
     data: {
@@ -1031,6 +1042,7 @@ export async function seedDemoData(
       key: 'approved',
       amount: '12500.00',
       status: PaymentSubmissionStatus.APPROVED,
+      method: paymentAccounts.bank.method,
       submittedOffset: -10,
       reviewedOffset: -10,
       reviewedByUserId: admin.id,
@@ -1066,6 +1078,7 @@ export async function seedDemoData(
       quotedTotal: '13500.00',
       total: '13500.00',
       amount: '13500.00',
+      method: paymentAccounts.wallet.method,
       submittedOffset: -4,
       reviewedOffset: -4,
       reviewedByUserId: admin.id,
@@ -1568,16 +1581,23 @@ async function createPayment(
   amount: string,
   recordedByUserId: string,
   receivedOffset: number,
+  account?: DemoPaymentAccount,
 ) {
   return prisma.payment.create({
     data: {
       reference,
       reservationId,
       amount: decimal(amount),
-      method: PaymentMethod.E_WALLET,
+      method: account?.method ?? PaymentMethod.E_WALLET,
       externalReference: `GCASH-${reference}`,
       receivedAt: instant(receivedOffset, '09:00'),
       recordedByUserId,
+      ...(account
+        ? {
+            receivingAccountId: account.id,
+            receivingAccountSnapshot: paymentAccountSnapshot(account),
+          }
+        : {}),
     },
   });
 }
@@ -1610,11 +1630,12 @@ function proofSubmission(input: {
   reviewedByUserId?: string;
   rejectionReason?: string;
   paymentId?: string;
+  method?: PaymentMethod | null;
 }) {
   return {
     reservationId: input.reservationId,
     amount: decimal(input.amount),
-    method: PaymentMethod.E_WALLET,
+    method: input.method ?? null,
     externalReference: `DEMO-${input.key.toUpperCase()}`,
     evidence: {
       create: {
@@ -1749,6 +1770,7 @@ function bookingRequestData(input: {
   rejectionReason?: string;
   reservationId?: string;
   paymentId?: string;
+  method?: PaymentMethod | null;
 }): Prisma.BookingPaymentRequestUncheckedCreateInput {
   if (!input.guest.email)
     throw new Error('Client booking fixtures require an email');
@@ -1768,7 +1790,7 @@ function bookingRequestData(input: {
     quotedTotalAmount: decimal(input.quotedTotal),
     totalAmount: decimal(input.total),
     amount: decimal(input.amount),
-    method: PaymentMethod.E_WALLET,
+    method: input.method ?? null,
     externalReference: `GCASH-PAYREQ-${input.sequence}`,
     evidence: {
       create: {
