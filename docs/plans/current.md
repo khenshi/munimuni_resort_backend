@@ -540,6 +540,13 @@ Backend/frontend rollout, rental backfill checks, effective Finance grants,
 historical refund obligations and representative report query plans remain
 separate outstanding work. Preserve the legacy missing-sales-snapshot count.
 
+On 2026-10-15, the authorized disposable Neon database was reset and reseeded.
+All 58 application tables were populated, every enum/status coverage check
+passed, and all four demo rental payments were linked to canonical ledger
+payments. The four RevenueService read paths completed successfully with zero
+missing rental ledger links. This is disposable-database evidence, not a
+production rollout check.
+
 The submission-only payment-evidence ownership migration was recovered on the
 user-authorized development/test Neon database; all 45 migrations applied and
 read-only reservation/payment-submission service/schema checks passed. See

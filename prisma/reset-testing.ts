@@ -254,6 +254,15 @@ export async function main(
               `Seed coverage missing ${table}.${column}: ${missing.join(', ')}`,
             );
         }
+        const [unlinkedRentalPayments] = await tx.$queryRawUnsafe<
+          { count: bigint }[]
+        >(
+          'SELECT count(*) FROM equipment_rental_payments WHERE ledger_payment_id IS NULL',
+        );
+        if (Number(unlinkedRentalPayments.count))
+          throw new Error(
+            `Seed coverage missing equipment rental ledger links: ${unlinkedRentalPayments.count.toString()}`,
+          );
         return { preservedPhotos, counts };
       },
       { timeout: 300000, maxWait: 10000 },
@@ -1237,15 +1246,31 @@ export async function seedDemoData(
       },
     ],
   });
+  const issuedRentalPaymentKey = randomUUID();
+  const issuedRentalLedger = await prisma.payment.create({
+    data: {
+      reference: 'PAY-DEMO-RENTAL-ISSUED',
+      equipmentRentalId: issuedRental.id,
+      amount: decimal('100.00'),
+      purpose: 'EQUIPMENT_RENTAL',
+      method: PaymentMethod.CASH,
+      note: 'Equipment rental payment',
+      receivedAt: instant(0, '07:00'),
+      recordedByUserId: frontDesk.id,
+      idempotencyKey: issuedRentalPaymentKey,
+      idempotencyFingerprint: fingerprint('issued-rental-payment'),
+    },
+  });
   await prisma.equipmentRentalPayment.create({
     data: {
       reference: 'RPAY-DEMO-ISSUED',
+      ledgerPaymentId: issuedRentalLedger.id,
       rentalId: issuedRental.id,
       amount: decimal('100.00'),
       method: PaymentMethod.CASH,
       receivedAt: instant(0, '07:00'),
       recordedByUserId: frontDesk.id,
-      idempotencyKey: randomUUID(),
+      idempotencyKey: issuedRentalPaymentKey,
       idempotencyFingerprint: fingerprint('issued-rental-payment'),
     },
   });
@@ -1313,10 +1338,49 @@ export async function seedDemoData(
       idempotencyFingerprint: fingerprint('returned-rental-charge'),
     },
   });
+  const returnedRentalPaymentKey = randomUUID();
+  const returnedRentalLedger = await prisma.payment.create({
+    data: {
+      reference: 'PAY-DEMO-RENTAL-RETURNED',
+      equipmentRentalId: returnedRental.id,
+      amount: decimal('700.00'),
+      purpose: 'EQUIPMENT_RENTAL',
+      receivingAccountId: paymentAccounts.wallet.id,
+      receivingAccountSnapshot: paymentAccountSnapshot(paymentAccounts.wallet),
+      method: PaymentMethod.E_WALLET,
+      externalReference: 'GCASH-RENTAL-DEMO',
+      note: 'Equipment rental payment',
+      receivedAt: instant(-4, '07:00'),
+      recordedByUserId: frontDesk.id,
+      createdAt: instant(-4, '07:00'),
+      idempotencyKey: returnedRentalPaymentKey,
+      idempotencyFingerprint: fingerprint('returned-rental-payment'),
+    },
+  });
+  const voidedRentalPaymentKey = randomUUID();
+  const voidedRentalLedger = await prisma.payment.create({
+    data: {
+      reference: 'PAY-DEMO-RENTAL-VOIDED',
+      equipmentRentalId: returnedRental.id,
+      amount: decimal('50.00'),
+      purpose: 'EQUIPMENT_RENTAL',
+      method: PaymentMethod.CASH,
+      note: 'Duplicate rental payment',
+      receivedAt: instant(-4, '08:00'),
+      recordedByUserId: frontDesk.id,
+      voidedAt: instant(-4, '08:15'),
+      voidedByUserId: manager.id,
+      voidReason: 'Duplicate rental payment',
+      createdAt: instant(-4, '08:00'),
+      idempotencyKey: voidedRentalPaymentKey,
+      idempotencyFingerprint: fingerprint('voided-rental-payment'),
+    },
+  });
   await prisma.equipmentRentalPayment.createMany({
     data: [
       {
         reference: 'RPAY-DEMO-RETURNED',
+        ledgerPaymentId: returnedRentalLedger.id,
         rentalId: returnedRental.id,
         amount: decimal('700.00'),
         method: PaymentMethod.E_WALLET,
@@ -1324,11 +1388,12 @@ export async function seedDemoData(
         receivedAt: instant(-4, '07:00'),
         recordedByUserId: frontDesk.id,
         createdAt: instant(-4, '07:00'),
-        idempotencyKey: randomUUID(),
+        idempotencyKey: returnedRentalPaymentKey,
         idempotencyFingerprint: fingerprint('returned-rental-payment'),
       },
       {
         reference: 'RPAY-DEMO-VOIDED',
+        ledgerPaymentId: voidedRentalLedger.id,
         rentalId: returnedRental.id,
         amount: decimal('50.00'),
         method: PaymentMethod.CASH,
@@ -1340,7 +1405,7 @@ export async function seedDemoData(
         voidIdempotencyKey: randomUUID(),
         voidIdempotencyFingerprint: fingerprint('void-rental-payment'),
         createdAt: instant(-4, '08:00'),
-        idempotencyKey: randomUUID(),
+        idempotencyKey: voidedRentalPaymentKey,
         idempotencyFingerprint: fingerprint('voided-rental-payment'),
       },
     ],
