@@ -10,6 +10,82 @@ use `YYYY-MM-DD`, and clock values use `HH:mm` in `Asia/Manila`. Send only
 fields documented by Swagger, and handle validation, authentication,
 permission, conflict, and throttling responses explicitly.
 
+## Frontend migration: payment deadlines and expired reservations removed (2026-10-16)
+
+This is a breaking contract change. Update customer booking, staff reservation,
+settings, notification and audit screens together with the backend. The
+development database is disposable, so reset and reseed it before frontend QA;
+do not preserve the retired fields or statuses in client models, fixtures or
+local storage.
+
+### Remove retired fields and actions
+
+- Remove `paymentDeadline` and `expiredAt` from reservation, deposit and payment
+  request types, serializers, tables, detail cards and mock responses.
+- Remove `reservationPaymentWindowHours` from settings models, forms and
+  settings payloads.
+- Remove the staff deadline-extension action and its client call to
+  `POST /api/v1/reservations/:id/payment-deadline`.
+- Remove the payment-deadline countdown, deadline badges, automatic-expiry
+  timers and any UI that offers deadline extensions.
+- Remove `EXPIRED` from status unions, filters, labels, badges, charts and
+  route guards. Supported reservation statuses are `PENDING`, `CONFIRMED`,
+  `CHECKED_IN`, `CHECKED_OUT`, `REJECTED` and `CANCELLED`.
+- Remove `BOOKING_EXPIRED` and `PAYMENT_DEADLINE_CHANGED` from notification
+  unions and remove the retired deadline/expiration audit filters.
+
+There is no automatic reservation expiration after this change. A pending
+booking remains subject to the normal review, rejection, cancellation and
+inventory rules. Do not synthesize `EXPIRED` or `CANCELLED` in the frontend
+based on elapsed time; render the status returned by the API.
+
+### Keep downpayment and balance handling
+
+`paymentOption: "FULL" | "DOWNPAYMENT"` remains supported on
+`POST /api/v1/public/booking-payment-requests`; omission still defaults to
+`FULL`. Keep displaying the server's `requiredInitialAmount`,
+`downpaymentPercentage`, `amount`, `paymentSummary.balanceDue` and
+`deposit.satisfied` values as decimal strings and booleans. Do not replace them
+with a client-side deadline or calculate authoritative amounts from catalog
+data.
+
+For a downpayment booking:
+
+1. Show the submitted initial amount and the current `balanceDue`.
+2. Tell the customer that the remaining balance can be settled onsite before
+   checkout or submitted online through
+   `POST /api/v1/public/reservations/payment-submissions`.
+3. For staff-recorded onsite payment, use
+   `POST /api/v1/reservations/:id/payments` with `payments:create` and refresh
+   the reservation payment summary after the response.
+4. Never show a payment due date or cancel the booking because a balance is
+   still outstanding.
+
+Payment still gates stay operations: the readiness response reports
+`PAYMENT_DUE`, and check-in/check-out must not be presented as available until
+the server reports a zero balance and all other blockers are clear.
+
+### Update API clients and frontend tests
+
+Regenerate or manually update API types from the current Swagger document, then
+search the frontend for `paymentDeadline`, `expiredAt`, `EXPIRED`,
+`BOOKING_EXPIRED`, `PAYMENT_DEADLINE_CHANGED` and `payment-deadline`. Update
+fixtures to use `CANCELLED` for cancelled examples and remove countdown and
+extension tests. Add coverage for `FULL` and `DOWNPAYMENT`, a non-zero
+`balanceDue`, onsite balance payment, and the six supported reservation
+statuses. Verify that notification and audit lists reject retired enum values
+and that no client code creates an expiration timer.
+
+### Rollout order
+
+1. Apply the backend migrations and run the disposable reset/seed command.
+2. Regenerate frontend API types and update the shared status/payment models.
+3. Remove deadline/expiration UI and update downpayment balance messaging.
+4. Run customer booking, staff review, reservation detail, notification and
+   check-in/check-out QA against the reset database.
+5. Confirm the frontend has no requests to the removed deadline route and no
+   `EXPIRED` status branch before deploying both applications.
+
 ## Package and accommodation deactivation reasons (2026-10-09)
 
 Require a reason before submitting `status: "INACTIVE"` to
@@ -151,8 +227,8 @@ unchanged on retry. Account management status is independent of payment status.
 Apply `20261009000000_receiving_payment_accounts` to an explicitly approved target
 before releasing the backend. It preserves historical methods and adds nullable
 submission methods plus receiving-account records/snapshots. It also aligns the
-existing booking-request amount and reservation deadline checks with saved
-downpayment terms; full-payment constraints remain enforced. Coordinate customer
+existing booking-request amount checks with saved downpayment terms; full-payment
+constraints remain enforced. Coordinate customer
 forms, nullable-method displays and both staff approval bodies with this backend
 release. The contract uses a coordinated cutover, without an old-input API window.
 Pause intake during deployment if old/new application instances could overlap.
@@ -341,7 +417,8 @@ reducing guest count below their count. Stale versions or unavailable inventory
 return `409`; obtain a fresh preview rather than silently editing a proposal.
 More expensive amendments take effect immediately, retain revised inventory and
 create a balance due that blocks check-in. Revised bookings use full settlement
-and clear legacy deposit deadlines; no automatic payment or refund is initiated.
+and leave any remaining balance payable onsite before checkout; no automatic
+payment or refund is initiated.
 
 ### Settlement and manual refunds
 
@@ -408,9 +485,9 @@ accounts; walk-ins without an email remain valid and receive no email.
 | Event group                                     | Guest emails                                                                  | Staff inbox recipients                                                                |
 | ----------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | Booking requests                                | Received/pending review, reconciliation required, rejected                    | Active users with `payments:review`                                                   |
-| Confirmed bookings, cancellation and expiration | Confirmation and status updates                                               | Active users with `reservations:read`                                                 |
+| Confirmed bookings, cancellation and status changes | Confirmation and status updates                                            | Active users with `reservations:read`                                                 |
 | Check-in and checkout                           | Recorded arrival/departure                                                    | Active users with `reservations:read`                                                 |
-| Booking changes                                 | Accommodation, occupant, payment-deadline and added-charge changes            | Relevant reservation/payment permission holders                                       |
+| Booking changes                                 | Accommodation, occupant and added-charge changes                              | Relevant reservation/payment permission holders                                       |
 | Payments                                        | Recorded/voided payments, proof decisions, refunds and refund corrections     | Active payment readers or reviewers, according to the event                           |
 | Rental payments                                 | Prepaid issuance/extension, recorded/voided payments and added rental charges | Active users with `rentals:read`                                                      |
 | Housekeeping assignment                         | None                                                                          | New assignee and previous assignee when reassigned/cleared                            |

@@ -1172,7 +1172,6 @@ export class BookingManagementService {
                 totalAmount: d.pricing.totalAmount,
                 checkInTime: d.schedule!.checkInTime,
                 checkOutTime: d.schedule!.checkOutTime,
-                paymentDeadline: null,
                 paymentOption: 'FULL',
                 requiredDepositAmount: d.pricing.totalAmount,
                 depositPercentage: 100,

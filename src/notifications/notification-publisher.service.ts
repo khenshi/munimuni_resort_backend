@@ -89,18 +89,6 @@ const rules: Record<
     permission: 'reservations:read',
     guest: true,
   },
-  'reservation.expired': {
-    type: 'BOOKING_EXPIRED',
-    title: 'Booking expired',
-    permission: 'reservations:read',
-    guest: true,
-  },
-  'reservation.payment_deadline_extended': {
-    type: 'PAYMENT_DEADLINE_CHANGED',
-    title: 'Payment deadline changed',
-    permission: 'reservations:read',
-    guest: true,
-  },
   'reservation.auto_confirmation_blocked': {
     type: 'BOOKING_ASSIGNMENT_REQUIRED',
     title: 'Booking needs accommodation assignment',
@@ -298,7 +286,6 @@ export class NotificationPublisherService {
       'RESERVATION_STATUS_UPDATED',
       'RESERVATION_UNITS_ASSIGNED',
       'reservation.occupants_replaced',
-      'reservation.payment_deadline_extended',
       'reservation.auto_confirmation_blocked',
       'booking_payment_request.units_reassigned',
       'equipment_rental.payment_recorded',

@@ -60,8 +60,8 @@ These do not require a customer account:
 | `PAYREQ-0000000000000004` | `liza.garcia@example.com`  | Rejected payment proof          |
 
 The seed includes active, draft, inactive, maintenance, and suspended catalog
-or account examples where supported. It also covers every reservation, booking
-payment request, and legacy payment-proof status; booking extras and snapshots;
+or account examples where supported. It also covers every supported reservation,
+booking payment request, and legacy payment-proof status; booking extras and snapshots;
 unit holds and occupancy; active and voided payments/refunds; issued and
 returned equipment rentals; audit events; resort settings; and an expired
 revoked session.

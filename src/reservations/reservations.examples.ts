@@ -123,7 +123,6 @@ export const PUBLIC_RESERVATION_EXAMPLE = {
   deposit: {
     percentage: 50,
     requiredAmount: '600.00',
-    paymentDeadline: '2026-08-26T08:00:00.000Z',
     satisfied: false,
   },
   createdAt: '2026-08-25T08:00:00.000Z',
@@ -171,7 +170,6 @@ export const WALK_IN_RESERVATION_EXAMPLE = {
   deposit: {
     percentage: 100,
     requiredAmount: '1200.00',
-    paymentDeadline: null,
     satisfied: true,
   },
   internalNotes: null,

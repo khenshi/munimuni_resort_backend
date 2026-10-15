@@ -6,7 +6,6 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { GuestProfilesService } from '../guests/guest-profiles.service';
 import { ReservationsService } from './reservations.service';
-import { ReservationExpirationService } from './reservation-expiration.service';
 import { SettingsService } from '../settings/settings.service';
 
 describe('ReservationsService availability', () => {
@@ -40,16 +39,13 @@ describe('ReservationsService availability', () => {
       dayTourCheckInTime: '08:00',
       dayTourCheckOutTime: '17:00',
       reservationDepositPercentage: 50,
-      reservationPaymentWindowHours: 24,
     }),
   };
-  const expiration = { expireDue: jest.fn(), expireOne: jest.fn() };
   const service = new ReservationsService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
     guestProfiles as unknown as GuestProfilesService,
     settings as unknown as SettingsService,
-    expiration as unknown as ReservationExpirationService,
   );
 
   beforeEach(() => {
@@ -149,7 +145,7 @@ describe('ReservationsService availability', () => {
     expect(input[0].data.checkedInAt).toBeUndefined();
   });
 
-  it('creates a fully paid day-tour booking with no fabricated payment deadline', async () => {
+  it('creates a fully paid day-tour booking without deadline metadata', async () => {
     database.reservation.create.mockResolvedValue({
       id: 'reservation-id',
       bookingReference: 'MUNI-A1B2C3D4E5F60708',
@@ -169,7 +165,6 @@ describe('ReservationsService availability', () => {
           depositPercentage: 100,
           requiredDepositAmount: '1200.00',
           totalAmount: '1200.00',
-          paymentDeadline: null,
           checkInTime: '08:00',
           checkOutTime: '17:00',
         }) as unknown,

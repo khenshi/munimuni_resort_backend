@@ -1,3 +1,22 @@
+# Reservation Payment Deadline Removal
+
+**Updated:** 2026-10-16 (Asia/Manila)
+**Status:** Implemented and verified on the approved disposable database; awaiting review.
+
+Reservation records no longer store or expose a payment deadline, and the
+deadline-based expiration and staff-extension workflow has been removed.
+Downpayment remains supported; customers may settle the remaining balance onsite
+before checkout. The new migrations also remove the retired payment-window
+setting and its index/constraint artifacts, remove the `EXPIRED` reservation
+status and `expiredAt` field, and convert existing expired rows to `CANCELLED`.
+
+Verification: Prisma generation, lint, build, 72 unit suites (778 tests), and
+34 HTTP E2E suites (254 tests) passed. The disposable Neon schema has no legacy
+deadline columns or index, no expired reservation column or enum value, and the
+saved downpayment setting remains 50%.
+
+---
+
 # Package and Accommodation Deactivation Reasons
 
 **Updated:** 2026-10-09 (Asia/Manila)
@@ -241,8 +260,9 @@ Refund outflows do not inherit the original receiving account as a destination.
 Disposable PostgreSQL testing found two existing full-payment-only constraints
 that rejected the already supported downpayment workflow. This migration updates
 `booking_payment_requests_amounts_check` to use the saved required initial amount
-and `reservations_payment_deadline_check` to admit valid saved downpayment terms.
-Full-payment rules remain intact. The migration is transactional.
+and removes the retired booking payment-timing and payment-window columns.
+Downpayment remains supported; any remaining balance is settled onsite before
+checkout. Full-payment rules remain intact. The migration is transactional.
 
 Verification completed on 2026-10-09:
 

@@ -19,7 +19,6 @@ const reservationStatus = z.enum([
   'CHECKED_OUT',
   'REJECTED',
   'CANCELLED',
-  'EXPIRED',
 ]);
 const pagination = z.object({
   page: z.number().int().positive(),

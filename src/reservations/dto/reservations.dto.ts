@@ -14,7 +14,6 @@ const reservationStatus = z.enum([
   'CHECKED_OUT',
   'REJECTED',
   'CANCELLED',
-  'EXPIRED',
 ]);
 const packageType = z.enum(['DAY_TOUR', 'OVERNIGHT']);
 const pricingMode = z.enum(['PER_PERSON', 'FIXED']);
@@ -60,7 +59,6 @@ const depositSummary = z.object({
   paymentOption: z.enum(['FULL', 'DOWNPAYMENT']).optional(),
   percentage: z.number().int().min(1).max(100),
   requiredAmount: money,
-  paymentDeadline: z.iso.datetime().nullable(),
   satisfied: z.boolean(),
 });
 
@@ -334,15 +332,6 @@ export class UpdateReservationStatusDto extends createZodDto(
 
 export class UpdateReservationNotesDto extends createZodDto(
   z.object({ internalNotes: z.string().trim().max(2000).nullable() }),
-) {}
-
-export class ExtendPaymentDeadlineDto extends createZodDto(
-  z.object({
-    paymentDeadline: z.iso
-      .datetime({ offset: true })
-      .transform((value) => new Date(value).toISOString()),
-    reason: z.string().trim().min(1).max(500),
-  }),
 ) {}
 
 export class ReplaceReservationAssignmentsDto extends createZodDto(

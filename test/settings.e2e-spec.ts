@@ -94,7 +94,6 @@ describe('Resort settings routes (e2e)', () => {
 
   it.each([
     { reservationDepositPercentage: 50 },
-    { reservationPaymentWindowHours: 24 },
     { dayTourDailyCapacity: 150, reservationDepositPercentage: 100 },
     {},
   ])(

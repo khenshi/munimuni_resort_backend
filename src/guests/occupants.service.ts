@@ -207,10 +207,7 @@ export class OccupantsService {
         'Rejected or cancelled reservations cannot update occupants',
       );
     }
-    if (
-      reservation.status === ReservationStatus.EXPIRED ||
-      reservation.status === ReservationStatus.CHECKED_OUT
-    ) {
+    if (reservation.status === ReservationStatus.CHECKED_OUT) {
       throw new BadRequestException(
         'Finished reservations cannot update occupants',
       );

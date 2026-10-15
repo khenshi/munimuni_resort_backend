@@ -38,7 +38,6 @@ describe('Reservation routes (e2e)', () => {
     updateStatus: jest.fn(),
     updateNotes: jest.fn(),
     replaceAssignments: jest.fn(),
-    extendPaymentDeadline: jest.fn(),
   };
 
   beforeAll(async () => {
@@ -80,9 +79,6 @@ describe('Reservation routes (e2e)', () => {
     management.updateStatus.mockResolvedValue(STAFF_RESERVATION_EXAMPLE);
     management.updateNotes.mockResolvedValue(STAFF_RESERVATION_EXAMPLE);
     management.replaceAssignments.mockResolvedValue(STAFF_RESERVATION_EXAMPLE);
-    management.extendPaymentDeadline.mockResolvedValue(
-      STAFF_RESERVATION_EXAMPLE,
-    );
   });
 
   it('exposes validated availability without authentication', async () => {
@@ -240,45 +236,6 @@ describe('Reservation routes (e2e)', () => {
       })
       .expect(400);
     expect(management.replaceAssignments).not.toHaveBeenCalled();
-  });
-
-  it('protects and validates payment-deadline extensions', async () => {
-    const route = `/api/v1/reservations/${STAFF_RESERVATION_EXAMPLE.id}/payment-deadline`;
-    const updateToken = await accessToken(tokens, ['reservations:update']);
-    await request(app.getHttpServer())
-      .post(route)
-      .set('Authorization', `Bearer ${updateToken}`)
-      .send({
-        paymentDeadline: '2026-08-27T08:00:00.000Z',
-        reason: 'Customer requested more time',
-      })
-      .expect(403);
-
-    const reviewToken = await accessToken(tokens, ['payments:review']);
-    await request(app.getHttpServer())
-      .post(route)
-      .set('Authorization', `Bearer ${reviewToken}`)
-      .send({ paymentDeadline: 'invalid', reason: '' })
-      .expect(400);
-    await request(app.getHttpServer())
-      .post(route)
-      .set('Authorization', `Bearer ${reviewToken}`)
-      .send({
-        paymentDeadline: '2026-09-01T16:00:00+08:00',
-        reason: 'Customer requested more time',
-      })
-      .expect(200)
-      .expect(STAFF_RESERVATION_EXAMPLE);
-
-    expect(management.extendPaymentDeadline).toHaveBeenCalledWith(
-      expect.any(Object),
-      STAFF_RESERVATION_EXAMPLE.id,
-      {
-        paymentDeadline: '2026-09-01T08:00:00.000Z',
-        reason: 'Customer requested more time',
-      },
-      expect.any(Object),
-    );
   });
 
   it.each(['CHECKED_IN', 'CHECKED_OUT'])(

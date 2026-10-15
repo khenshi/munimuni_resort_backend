@@ -114,10 +114,6 @@ describe('Swagger response examples (e2e)', () => {
       paths['/api/v1/reservations/{id}']?.get?.responses?.['200']?.content?.[
         'application/json'
       ];
-    const paymentDeadlineExtension =
-      paths['/api/v1/reservations/{id}/payment-deadline']?.post?.responses?.[
-        '200'
-      ]?.content?.['application/json'];
     const guestProfile =
       paths['/api/v1/guests/{id}']?.get?.responses?.['200']?.content?.[
         'application/json'
@@ -181,10 +177,6 @@ describe('Swagger response examples (e2e)', () => {
     );
     expect(staffReservation?.schema).toBeDefined();
     expect(staffReservation?.examples?.success?.value).toEqual(
-      STAFF_RESERVATION_EXAMPLE,
-    );
-    expect(paymentDeadlineExtension?.schema).toBeDefined();
-    expect(paymentDeadlineExtension?.examples?.success?.value).toEqual(
       STAFF_RESERVATION_EXAMPLE,
     );
     expect(guestProfile?.schema).toBeDefined();

@@ -5,7 +5,6 @@ import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { MediaService } from '../media/media.service';
 import { ReservationsService } from '../reservations/reservations.service';
-import { ReservationExpirationService } from '../reservations/reservation-expiration.service';
 import { BookingPaymentRequestsService } from './booking-payment-requests.service';
 import {
   BookingPaymentRequestReviewService,
@@ -115,7 +114,6 @@ describe('BookingPaymentRequestReviewService', () => {
     media as unknown as MediaService,
     audit as unknown as AuditService,
     reservations as unknown as ReservationsService,
-    {} as ReservationExpirationService,
     {} as never,
   );
   const accounts = { resolveForApproval: jest.fn() };

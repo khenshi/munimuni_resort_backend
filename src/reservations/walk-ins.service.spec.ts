@@ -13,7 +13,6 @@ import { PinoLogger } from 'nestjs-pino';
 import { BOOKING_PAYMENT_REQUEST_EXAMPLE } from '../payments/booking-payment-requests.examples';
 import { ReservationsService } from './reservations.service';
 import { ReservationManagementService } from './reservation-management.service';
-import { ReservationExpirationService } from './reservation-expiration.service';
 import { ReservationConfirmationService } from './reservation-confirmation.service';
 import { CreateWalkInDto } from './dto/walk-ins.dto';
 import { WalkInsService } from './walk-ins.service';
@@ -36,7 +35,6 @@ describe('Walk-in booking transaction', () => {
     createSnapshotReservation: jest.fn(),
   };
   const management = { findOne: jest.fn() };
-  const expiration = { expireDue: jest.fn() };
   const confirmation = { evaluate: jest.fn() };
   const media = {
     uploadAuthenticatedImage: jest.fn(),
@@ -51,7 +49,6 @@ describe('Walk-in booking transaction', () => {
     reservations as unknown as ReservationsService,
     management as unknown as ReservationManagementService,
     confirmation as unknown as ReservationConfirmationService,
-    expiration as unknown as ReservationExpirationService,
     media as unknown as MediaService,
     validator as unknown as ImageFileValidator,
     audit as unknown as AuditService,

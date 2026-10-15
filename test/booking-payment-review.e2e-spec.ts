@@ -173,7 +173,7 @@ describe('Booking payment review routes (e2e)', () => {
     );
   });
 
-  it('preserves paid booking lookup serialization with a null payment deadline', async () => {
+  it('preserves paid booking lookup serialization without deadline metadata', async () => {
     const response = {
       ...PUBLIC_RESERVATION_EXAMPLE,
       status: 'CONFIRMED',
@@ -181,7 +181,6 @@ describe('Booking payment review routes (e2e)', () => {
         ...PUBLIC_RESERVATION_EXAMPLE.deposit,
         percentage: 100,
         requiredAmount: PUBLIC_RESERVATION_EXAMPLE.pricing.totalAmount,
-        paymentDeadline: null,
         satisfied: true,
       },
     };

@@ -58,12 +58,10 @@ describe('PaymentSubmissionsService', () => {
     database.reservation.findFirst.mockResolvedValue({
       id: reservationId,
       status: 'PENDING',
-      paymentDeadline: new Date('2026-09-01T00:00:00.000Z'),
     });
     database.reservation.findUnique.mockResolvedValue({
       id: reservationId,
       status: 'PENDING',
-      paymentDeadline: new Date('2026-09-01T00:00:00.000Z'),
       totalAmount: new Prisma.Decimal('1200.00'),
       payments: [],
       paymentSubmissions: [],
@@ -142,26 +140,6 @@ describe('PaymentSubmissionsService', () => {
     );
   });
 
-  it('rejects an overdue pending reservation before uploading', async () => {
-    database.reservation.findFirst.mockResolvedValue({
-      id: reservationId,
-      status: 'PENDING',
-      paymentDeadline: new Date('2026-08-01T00:00:00.000Z'),
-    });
-
-    await expect(
-      service.submit(
-        file,
-        {
-          bookingReference: 'MUNI-A1B2C3D4E5F60708',
-          email: 'maria@example.com',
-          amount: '600.00',
-        },
-        {},
-      ),
-    ).rejects.toThrow('deadline');
-    expect(media.uploadAuthenticatedImage).not.toHaveBeenCalled();
-  });
   it('cleans up uploaded evidence if persistence fails', async () => {
     database.paymentSubmission.create.mockRejectedValueOnce(
       new Error('persistence failed'),
@@ -203,7 +181,6 @@ describe('PaymentSubmissionsService', () => {
     database.reservation.findFirst.mockResolvedValue({
       id: reservationId,
       status: 'CHECKED_OUT',
-      paymentDeadline: null,
     });
     database.paymentSubmission.findUnique.mockResolvedValue({
       ...submissionRecord,

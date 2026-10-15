@@ -823,7 +823,6 @@ export async function seedDemoData(
     total: '1200.00',
     status: ReservationStatus.PENDING,
     createdOffset: -2,
-    paymentDeadlineOffset: 2,
     inclusions: ['Swimming pool access'],
   });
   const confirmed = await createReservation(prisma, {
@@ -900,7 +899,6 @@ export async function seedDemoData(
     total: '3500.00',
     status: ReservationStatus.REJECTED,
     createdOffset: -4,
-    paymentDeadlineOffset: 1,
     inclusions: ['Use of one poolside cottage', 'Swimming pool access'],
     requirement: { type: cottage, quantity: 1 },
   });
@@ -931,10 +929,8 @@ export async function seedDemoData(
     chargedGuests: 2,
     entranceSubtotal: '500.00',
     total: '500.00',
-    status: ReservationStatus.EXPIRED,
+    status: ReservationStatus.CANCELLED,
     createdOffset: -8,
-    paymentDeadlineOffset: -2,
-    expiredAt: instant(-2, '12:05'),
     inclusions: ['Swimming pool access'],
   });
 
@@ -1494,7 +1490,6 @@ type ReservationSeed = {
   total: string;
   status: ReservationStatus;
   createdOffset: number;
-  paymentDeadlineOffset?: number;
   fullPayment?: boolean;
   checkInTime?: string;
   inclusions: string[];
@@ -1505,7 +1500,6 @@ type ReservationSeed = {
   checkedInByUserId?: string;
   checkedOutAt?: Date;
   checkedOutByUserId?: string;
-  expiredAt?: Date;
 };
 
 async function createReservation(
@@ -1548,10 +1542,6 @@ async function createReservation(
       requiredDepositAmount: decimal(
         fullPayment ? input.total : decimal(input.total).mul('0.5').toFixed(2),
       ),
-      paymentDeadline:
-        input.paymentDeadlineOffset === undefined
-          ? null
-          : instant(input.paymentDeadlineOffset, '12:00'),
       checkInTime:
         input.checkInTime ??
         (input.packageRecord.type === PackageType.OVERNIGHT
@@ -1572,7 +1562,6 @@ async function createReservation(
       checkedInByUserId: input.checkedInByUserId,
       checkedOutAt: input.checkedOutAt,
       checkedOutByUserId: input.checkedOutByUserId,
-      expiredAt: input.expiredAt,
       status: input.status,
       createdAt: instant(input.createdOffset, '08:00'),
       inclusions: {
@@ -2643,7 +2632,6 @@ export async function seedWalkInFixtures(
         paymentOption: 'FULL',
         depositPercentage: 100,
         requiredDepositAmount: total,
-        paymentDeadline: null,
         checkInTime: overnight
           ? settings.overnightCheckInTime
           : settings.dayTourCheckInTime,

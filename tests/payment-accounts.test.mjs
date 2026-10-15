@@ -61,9 +61,6 @@ const {
   ReservationsService,
 } = require('../dist/reservations/reservations.service.js');
 const {
-  ReservationExpirationService,
-} = require('../dist/reservations/reservation-expiration.service.js');
-const {
   ReservationConfirmationService,
 } = require('../dist/reservations/reservation-confirmation.service.js');
 const {
@@ -139,13 +136,11 @@ const logger = { error() {} };
 const audit = new AuditService(prisma);
 const settings = new SettingsService(prisma, audit);
 const guests = new GuestProfilesService(audit);
-const expiration = new ReservationExpirationService(prisma, audit);
 const reservations = new ReservationsService(
   prisma,
   audit,
   guests,
   settings,
-  expiration,
 );
 const accounts = new PaymentAccountsService(prisma, media, audit, logger);
 const requests = new BookingPaymentRequestsService(
@@ -153,7 +148,6 @@ const requests = new BookingPaymentRequestsService(
   media,
   audit,
   reservations,
-  expiration,
   logger,
 );
 const reviews = new BookingPaymentRequestReviewService(

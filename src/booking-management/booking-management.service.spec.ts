@@ -365,7 +365,7 @@ describe('Booking management workflow', () => {
       }) as unknown,
     );
   });
-  it.each(['CHECKED_IN', 'CHECKED_OUT', 'CANCELLED', 'EXPIRED', 'REJECTED'])(
+  it.each(['CHECKED_IN', 'CHECKED_OUT', 'CANCELLED', 'REJECTED'])(
     'blocks changes to %s',
     async (status) => {
       b.status = status as typeof b.status;

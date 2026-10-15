@@ -3,7 +3,6 @@ import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReservationManagementService } from './reservation-management.service';
-import { ReservationExpirationService } from './reservation-expiration.service';
 import { ReservationConfirmationService } from './reservation-confirmation.service';
 
 const actor = {
@@ -48,7 +47,6 @@ const reservationRecord = (
   checkOutTime: '17:00',
   depositPercentage: 50,
   requiredDepositAmount: new Prisma.Decimal('600.00'),
-  paymentDeadline: new Date('2026-08-26T08:00:00.000Z'),
   inclusions: [],
   extras: [],
   accommodationRequirements: [],
@@ -78,12 +76,10 @@ describe('ReservationManagementService', () => {
     $transaction: jest.fn(),
   };
   const audit = { record: jest.fn() };
-  const expiration = { expireDue: jest.fn(), expireOne: jest.fn() };
   const confirmation = { evaluate: jest.fn() };
   const service = new ReservationManagementService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
-    expiration as unknown as ReservationExpirationService,
     confirmation as unknown as ReservationConfirmationService,
   );
 
@@ -101,10 +97,9 @@ describe('ReservationManagementService', () => {
     });
   });
 
-  it('serializes paid-at-creation bookings without a payment deadline', async () => {
+  it('serializes paid-at-creation bookings', async () => {
     database.reservation.findUnique.mockResolvedValue({
       ...reservationRecord('CONFIRMED'),
-      paymentDeadline: null,
       depositPercentage: 100,
       requiredDepositAmount: new Prisma.Decimal('1200.00'),
       payments: [
@@ -118,7 +113,6 @@ describe('ReservationManagementService', () => {
       deposit: {
         percentage: 100,
         requiredAmount: '1200.00',
-        paymentDeadline: null,
         satisfied: true,
       },
       paymentSummary: { balanceDue: '0.00', state: 'PAID' },
@@ -234,7 +228,6 @@ describe('ReservationManagementService', () => {
         deposit: {
           percentage: 50,
           requiredAmount: '600.00',
-          paymentDeadline: '2026-08-26T08:00:00.000Z',
           satisfied: false,
         },
       }),
@@ -312,40 +305,6 @@ describe('ReservationManagementService', () => {
       ),
     ).rejects.toThrow('required deposit');
     expect(database.reservation.update).not.toHaveBeenCalled();
-  });
-
-  it('extends a pending payment deadline and audits no reason contents', async () => {
-    const after = {
-      ...reservationRecord('PENDING'),
-      paymentDeadline: new Date('2026-09-01T08:00:00.000Z'),
-    };
-    database.reservation.findUnique.mockResolvedValue(
-      reservationRecord('PENDING'),
-    );
-    database.reservation.update.mockResolvedValue(after);
-
-    const result = await service.extendPaymentDeadline(
-      actor,
-      reservationRecord('PENDING').id,
-      {
-        paymentDeadline: '2026-09-01T08:00:00.000Z',
-        reason: 'Customer requested additional transfer time',
-      },
-      context,
-    );
-
-    expect(result.deposit.paymentDeadline).toBe('2026-09-01T08:00:00.000Z');
-    expect(audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'reservation.payment_deadline_extended',
-        details: {
-          before: '2026-08-26T08:00:00.000Z',
-          after: '2026-09-01T08:00:00.000Z',
-          reasonProvided: true,
-        },
-      }),
-      database,
-    );
   });
 
   it('does not reopen a rejected reservation', async () => {

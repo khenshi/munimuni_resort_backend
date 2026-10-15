@@ -35,9 +35,6 @@ const {
   ReservationManagementService,
 } = require('../dist/reservations/reservation-management.service.js');
 const {
-  ReservationExpirationService,
-} = require('../dist/reservations/reservation-expiration.service.js');
-const {
   ReservationConfirmationService,
 } = require('../dist/reservations/reservation-confirmation.service.js');
 const {
@@ -129,7 +126,6 @@ try {
   const management = new ReservationManagementService(
     db,
     audit,
-    new ReservationExpirationService(db, audit),
     new ReservationConfirmationService(audit),
   );
   const stays = new ReservationStaysService(db, audit, management);

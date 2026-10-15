@@ -19,7 +19,6 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateWalkInDto, WalkInEvidenceResponseDto } from './dto/walk-ins.dto';
 import { ReservationsService } from './reservations.service';
 import { ReservationManagementService } from './reservation-management.service';
-import { ReservationExpirationService } from './reservation-expiration.service';
 import { ReservationConfirmationService } from './reservation-confirmation.service';
 
 const replaySelect = {
@@ -36,7 +35,6 @@ export class WalkInsService {
     private readonly reservations: ReservationsService,
     private readonly management: ReservationManagementService,
     private readonly confirmation: ReservationConfirmationService,
-    private readonly expiration: ReservationExpirationService,
     private readonly media: MediaService,
     private readonly validator: ImageFileValidator,
     private readonly audit: AuditService,
@@ -65,7 +63,6 @@ export class WalkInsService {
     if (existing)
       return this.management.findOne(this.resolve(existing, fingerprint));
     this.assertToday(dto.startDate);
-    await this.expiration.expireDue();
     let uploaded: MediaUploadResult | undefined;
     const paymentId = randomUUID();
     if (file) {

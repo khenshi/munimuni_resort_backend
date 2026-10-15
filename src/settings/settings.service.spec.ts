@@ -16,7 +16,6 @@ describe('SettingsService', () => {
     rentalOpeningTime: '06:00',
     rentalCutoffTime: '17:00',
     reservationDepositPercentage: 50,
-    reservationPaymentWindowHours: 24,
     createdAt: new Date('2026-08-29T00:00:00.000Z'),
     updatedAt: new Date('2026-08-29T00:00:00.000Z'),
   };

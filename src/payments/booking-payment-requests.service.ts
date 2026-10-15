@@ -27,7 +27,6 @@ import {
 } from '../reservations/booking-payment-snapshot';
 import { toStaySchedule } from '../reservations/stay-schedule';
 import { ReservationsService } from '../reservations/reservations.service';
-import { ReservationExpirationService } from '../reservations/reservation-expiration.service';
 import {
   BookingPaymentRequestResponseDto,
   LookupBookingPaymentRequestDto,
@@ -64,7 +63,6 @@ export class BookingPaymentRequestsService {
     private readonly media: MediaService,
     private readonly audit: AuditService,
     private readonly reservations: ReservationsService,
-    private readonly expiration: ReservationExpirationService,
     @InjectPinoLogger(BookingPaymentRequestsService.name)
     private readonly logger: PinoLogger,
     @Optional() private readonly notifications?: NotificationPublisherService,
@@ -99,7 +97,6 @@ export class BookingPaymentRequestsService {
     const uploaded = await this.uploadProof(file, id);
     let result: { record: RequestRecord; reused: boolean };
     try {
-      await this.expiration.expireDue();
       result = await this.prisma.$transaction(
         async (transaction) => {
           await transaction.$queryRaw(

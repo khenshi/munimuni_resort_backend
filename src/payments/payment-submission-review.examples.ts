@@ -18,7 +18,6 @@ export const PAYMENT_SUBMISSION_REVIEW_EXAMPLE = {
     contactEmail: 'maria@example.com',
     totalAmount: '5000.00',
     requiredDepositAmount: '2500.00',
-    paymentDeadline: '2026-08-29T01:30:00.000Z',
   },
   reviewedBy: null,
   paymentId: null,

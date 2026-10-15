@@ -229,7 +229,7 @@ describe('OccupantsService', () => {
       expect(database.reservationOccupant.deleteMany).not.toHaveBeenCalled();
     },
   );
-  it.each(['CHECKED_OUT', 'EXPIRED'])(
+  it.each(['CHECKED_OUT'])(
     'rejects terminal %s guest edits before deletion',
     async (status) => {
       database.reservation.findUnique.mockResolvedValue({

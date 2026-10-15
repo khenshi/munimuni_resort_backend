@@ -42,7 +42,6 @@ const submissionSelect = {
 const reservationSelect = {
   id: true,
   status: true,
-  paymentDeadline: true,
   ...bookingFinancialSelect,
   totalAmount: true,
   additionalCharges: { select: { subtotal: true } },
@@ -97,10 +96,7 @@ export class PaymentSubmissionsService {
         return this.resolveExisting(existing, reservation.id, fingerprints);
     }
 
-    this.assertAcceptingSubmissions(
-      reservation.status,
-      reservation.paymentDeadline,
-    );
+    this.assertAcceptingSubmissions(reservation.status);
 
     const uploaded = await this.media.uploadAuthenticatedImage({
       file,
@@ -133,10 +129,7 @@ export class PaymentSubmissionsService {
           select: reservationSelect,
         });
         if (!current) throw new NotFoundException('Reservation not found');
-        this.assertAcceptingSubmissions(
-          current.status,
-          current.paymentDeadline,
-        );
+        this.assertAcceptingSubmissions(current.status);
 
         const pendingAmount = current.paymentSubmissions.reduce(
           (sum, submission) => sum.add(submission.amount),
@@ -246,28 +239,17 @@ export class PaymentSubmissionsService {
         bookingReference: dto.bookingReference,
         contactEmail: dto.email,
       },
-      select: { id: true, status: true, paymentDeadline: true },
+      select: { id: true, status: true },
     });
   }
 
-  private assertAcceptingSubmissions(
-    status: ReservationStatus,
-    paymentDeadline: Date | null,
-  ): void {
+  private assertAcceptingSubmissions(status: ReservationStatus): void {
     if (
       status !== ReservationStatus.PENDING &&
       status !== ReservationStatus.CONFIRMED
     ) {
       throw new BadRequestException(
         'This reservation cannot receive payment submissions',
-      );
-    }
-    if (
-      status === ReservationStatus.PENDING &&
-      (!paymentDeadline || paymentDeadline <= new Date())
-    ) {
-      throw new BadRequestException(
-        'The reservation payment deadline has passed',
       );
     }
   }

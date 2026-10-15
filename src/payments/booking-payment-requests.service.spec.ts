@@ -11,7 +11,6 @@ import { MediaService } from '../media/media.service';
 import { MediaProviderError } from '../media/media.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReservationsService } from '../reservations/reservations.service';
-import { ReservationExpirationService } from '../reservations/reservation-expiration.service';
 import {
   BookingPaymentRequestsService,
   RequestRecord,
@@ -62,14 +61,12 @@ describe('BookingPaymentRequestsService', () => {
   };
   const audit = { record: jest.fn() };
   const reservations = { preparePaymentRequest: jest.fn() };
-  const expiration = { expireDue: jest.fn() };
   const logger = { error: jest.fn() };
   const service = new BookingPaymentRequestsService(
     database as unknown as PrismaService,
     media as unknown as MediaService,
     audit as unknown as AuditService,
     reservations as unknown as ReservationsService,
-    expiration as unknown as ReservationExpirationService,
     logger as never,
   );
 

@@ -35,7 +35,6 @@ import {
 import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
 import {
   ListReservationsQueryDto,
-  ExtendPaymentDeadlineDto,
   ReplaceReservationAssignmentsDto,
   ReservationIdParamsDto,
   StaffReservationListResponseDto,
@@ -154,27 +153,6 @@ export class ReservationManagementController {
     @Req() request: Request,
   ): Promise<StaffReservationResponseDto> {
     return this.reservations.updateNotes(
-      actor,
-      params.id,
-      dto,
-      this.context(request),
-    );
-  }
-
-  @Post(':id/payment-deadline')
-  @RequirePermissions('payments:review')
-  @ApiOperation({ summary: 'Extend a pending reservation payment deadline' })
-  @ApiValidationError()
-  @ApiNotFoundError('Reservation not found')
-  @ApiSuccessExample(StaffReservationResponseDto, STAFF_RESERVATION_EXAMPLE)
-  @ZodResponse({ status: HttpStatus.OK, type: StaffReservationResponseDto })
-  extendPaymentDeadline(
-    @CurrentUser() actor: AccessTokenPayload,
-    @Param() params: ReservationIdParamsDto,
-    @Body() dto: ExtendPaymentDeadlineDto,
-    @Req() request: Request,
-  ): Promise<StaffReservationResponseDto> {
-    return this.reservations.extendPaymentDeadline(
       actor,
       params.id,
       dto,

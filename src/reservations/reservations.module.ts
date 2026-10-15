@@ -19,7 +19,6 @@ import {
   PublicReservationsController,
 } from './reservations.controller';
 import { ReservationsService } from './reservations.service';
-import { ReservationExpirationService } from './reservation-expiration.service';
 import { ReservationConfirmationService } from './reservation-confirmation.service';
 import { SettingsModule } from '../settings/settings.module';
 import { HousekeepingModule } from '../housekeeping/housekeeping.module';
@@ -48,14 +47,12 @@ import { HousekeepingModule } from '../housekeeping/housekeeping.module';
     ReservationsService,
     ReservationManagementService,
     ReservationStaysService,
-    ReservationExpirationService,
     ReservationConfirmationService,
   ],
   exports: [
     BookingManagementService,
     ReservationConfirmationService,
     ReservationsService,
-    ReservationExpirationService,
   ],
 })
 export class ReservationsModule {}

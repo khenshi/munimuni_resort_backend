@@ -31,7 +31,6 @@ export class StayReadinessResponseDto extends createZodDto(
       'CHECKED_OUT',
       'REJECTED',
       'CANCELLED',
-      'EXPIRED',
     ]),
     evaluatedAt: z.iso.datetime(),
     schedule: stayScheduleSchema,

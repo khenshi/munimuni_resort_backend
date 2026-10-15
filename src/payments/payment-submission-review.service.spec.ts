@@ -35,7 +35,6 @@ const reviewRecord = {
     contactEmail: 'maria@example.com',
     totalAmount: new Prisma.Decimal('1200.00'),
     requiredDepositAmount: new Prisma.Decimal('600.00'),
-    paymentDeadline: new Date('2026-08-29T10:00:00.000Z'),
   },
 };
 
