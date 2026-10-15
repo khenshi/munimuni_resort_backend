@@ -17,6 +17,7 @@ export class RoleKeyParamsDto extends createZodDto(
       'FRONT_DESK',
       'HOUSEKEEPING',
       'HR',
+      'FINANCE',
       'STAFF',
     ]),
   }),

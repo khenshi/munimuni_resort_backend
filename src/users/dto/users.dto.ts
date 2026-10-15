@@ -8,6 +8,7 @@ export const roleKeySchema = z.enum([
   'FRONT_DESK',
   'HOUSEKEEPING',
   'HR',
+  'FINANCE',
   'STAFF',
 ]);
 

@@ -52,7 +52,13 @@ export class RolesService {
   async updatePermissions(
     actor: AccessTokenPayload,
     roleKey:
-      'ADMIN' | 'MANAGER' | 'FRONT_DESK' | 'HOUSEKEEPING' | 'HR' | 'STAFF',
+      | 'ADMIN'
+      | 'MANAGER'
+      | 'FRONT_DESK'
+      | 'HOUSEKEEPING'
+      | 'HR'
+      | 'FINANCE'
+      | 'STAFF',
     dto: UpdateRolePermissionsDto,
     context: SessionContext,
   ): Promise<RoleResponseDto> {
