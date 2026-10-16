@@ -19,6 +19,7 @@ import {
   BookingPaymentSnapshot,
 } from '../reservations/booking-payment-snapshot';
 import { ReservationsService } from '../reservations/reservations.service';
+import { ReplaceReservationAssignmentsDto } from '../reservations/dto/reservations.dto';
 import { randomBytes } from 'node:crypto';
 import {
   bookingPaymentRequestSelect,
@@ -303,6 +304,57 @@ export class BookingPaymentRequestReviewService {
             conflict: request.conflict,
             reasonProvided: true,
             inventoryReleased: request.status === 'PENDING_REVIEW',
+          },
+        });
+      },
+      { timeout: 10_000 },
+    );
+    return this.findOne(id);
+  }
+
+  async replaceAssignments(
+    actor: AccessTokenPayload,
+    id: string,
+    dto: ReplaceReservationAssignmentsDto,
+    context: SessionContext,
+  ): Promise<StaffBookingPaymentRequestResponseDto> {
+    await this.prisma.$transaction(
+      async (transaction) => {
+        const request = await this.lockRequest(transaction, id);
+        if (request.status !== 'PENDING_REVIEW' || request.conflict) {
+          throw new ConflictException(
+            'Only a pending request with a valid inventory hold can be reassigned',
+          );
+        }
+        const snapshot = this.validateSnapshot(request);
+        const change = await this.reservations.replacePaymentRequestAssignments(
+          transaction,
+          id,
+          snapshot,
+          dto,
+        );
+        await this.audit.record(
+          {
+            actorUserId: actor.sub,
+            action: 'booking_payment_request.units_reassigned',
+            targetType: 'BOOKING_PAYMENT_REQUEST',
+            targetId: id,
+            details: {
+              beforeUnitIds: change.beforeUnitIds,
+              afterUnitIds: change.afterUnitIds,
+            },
+            context,
+          },
+          transaction,
+        );
+        await this.notifications?.publish(transaction, {
+          actorUserId: actor.sub,
+          action: 'booking_payment_request.units_reassigned',
+          targetType: 'BOOKING_PAYMENT_REQUEST',
+          targetId: id,
+          details: {
+            beforeUnitIds: change.beforeUnitIds,
+            afterUnitIds: change.afterUnitIds,
           },
         });
       },

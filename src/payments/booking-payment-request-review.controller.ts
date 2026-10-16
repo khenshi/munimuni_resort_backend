@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Param,
   Post,
+  Put,
   Query,
   Req,
 } from '@nestjs/common';
@@ -27,6 +28,7 @@ import {
 } from '../common/http/swagger-error.decorators';
 import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
 import { BookingPaymentRequestReviewService } from './booking-payment-request-review.service';
+import { ReplaceReservationAssignmentsDto } from '../reservations/dto/reservations.dto';
 import {
   BookingPaymentRequestIdParamsDto,
   ListBookingPaymentRequestsQueryDto,
@@ -141,6 +143,36 @@ export class BookingPaymentRequestReviewController {
     @Req() request: Request,
   ): Promise<StaffBookingPaymentRequestResponseDto> {
     return this.reviews.reject(actor, params.id, dto, this.context(request));
+  }
+
+  @Put(':id/assignments')
+  @RequirePermissions('reservations:assign')
+  @ApiOperation({ summary: 'Replace units held by a pending booking request' })
+  @ApiValidationError()
+  @ApiNotFoundError('Payment request not found')
+  @ApiConflictError(
+    'The request is no longer pending or an accommodation unit is unavailable',
+  )
+  @ApiSuccessExample(
+    StaffBookingPaymentRequestResponseDto,
+    BOOKING_PAYMENT_REVIEW_EXAMPLE,
+  )
+  @ZodResponse({
+    status: HttpStatus.OK,
+    type: StaffBookingPaymentRequestResponseDto,
+  })
+  replaceAssignments(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: BookingPaymentRequestIdParamsDto,
+    @Body() dto: ReplaceReservationAssignmentsDto,
+    @Req() request: Request,
+  ): Promise<StaffBookingPaymentRequestResponseDto> {
+    return this.reviews.replaceAssignments(
+      actor,
+      params.id,
+      dto,
+      this.context(request),
+    );
   }
 
   private context(request: Request): SessionContext {

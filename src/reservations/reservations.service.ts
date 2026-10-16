@@ -1,6 +1,9 @@
 import { bookingFinancialSelect } from '../payments/payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
-import { findOverdueOccupiedUnits } from './unit-occupancy';
+import {
+  blockingUnitAssignmentsWhere,
+  findOverdueOccupiedUnits,
+} from './unit-occupancy';
 import { toStaySchedule } from './stay-schedule';
 import {
   BadRequestException,
@@ -47,7 +50,6 @@ import {
 } from './booking-payment-snapshot';
 
 const BLOCKING_STATUSES = [
-  ReservationStatus.PENDING,
   ReservationStatus.CONFIRMED,
   ReservationStatus.CHECKED_IN,
   ReservationStatus.CHECKED_OUT,
@@ -324,11 +326,8 @@ export class ReservationsService {
         bookingReference: this.generateBookingReference(),
         guestProfileId: profile.id,
         bookingType,
-        status:
-          bookingType === 'WALK_IN'
-            ? ReservationStatus.PENDING
-            : ReservationStatus.CONFIRMED,
-        confirmedAt: bookingType === 'WALK_IN' ? null : new Date(),
+        status: ReservationStatus.CONFIRMED,
+        confirmedAt: new Date(),
         packageId: snapshot.package.id,
         packageName: snapshot.package.name,
         packageType: snapshot.package.type,
@@ -537,6 +536,169 @@ export class ReservationsService {
     });
   }
 
+  async replacePaymentRequestAssignments(
+    transaction: Prisma.TransactionClient,
+    requestId: string,
+    snapshot: BookingPaymentSnapshot,
+    dto: {
+      assignments: Array<{ accommodationTypeId: string; unitIds: string[] }>;
+    },
+  ): Promise<{ beforeUnitIds: string[]; afterUnitIds: string[] }> {
+    const requirements = snapshot.package.accommodationRequirements;
+    const requested = dto.assignments.flatMap(
+      ({ accommodationTypeId, unitIds }) =>
+        unitIds.map((unitId) => ({ accommodationTypeId, unitId })),
+    );
+    const requirementByType = new Map(
+      requirements.map((requirement) => [
+        requirement.accommodationTypeId,
+        requirement,
+      ]),
+    );
+    if (
+      dto.assignments.length !== requirements.length ||
+      dto.assignments.some(
+        ({ accommodationTypeId, unitIds }) =>
+          !requirementByType.has(accommodationTypeId) ||
+          unitIds.length !==
+            requirementByType.get(accommodationTypeId)!.quantity,
+      )
+    ) {
+      throw new BadRequestException(
+        'Assignments must match every saved accommodation requirement exactly',
+      );
+    }
+    const requestedUnitIds = requested.map(({ unitId }) => unitId);
+    if (new Set(requestedUnitIds).size !== requestedUnitIds.length) {
+      throw new BadRequestException(
+        'Every accommodation unit may be assigned only once',
+      );
+    }
+
+    await this.lockAvailability(
+      transaction,
+      {
+        type: snapshot.package.type,
+        requirements: requirements.map((item) => ({
+          accommodationType: { id: item.accommodationTypeId },
+        })),
+      },
+      this.toDatabaseDate(snapshot.stay.startDate),
+    );
+    const previous = await transaction.reservationUnitAssignment.findMany({
+      where: { bookingPaymentRequestId: requestId },
+      select: { id: true, accommodationUnitId: true, blocksAvailability: true },
+    });
+    const lockIds = [
+      ...new Set([
+        ...previous.map((assignment) => assignment.accommodationUnitId),
+        ...requestedUnitIds,
+      ]),
+    ].sort();
+    for (const unitId of lockIds) await this.lockUnit(transaction, unitId);
+
+    const units = await transaction.accommodationUnit.findMany({
+      where: { id: { in: requestedUnitIds } },
+      select: { id: true, code: true, accommodationTypeId: true, status: true },
+    });
+    if (units.length !== requestedUnitIds.length) {
+      throw new BadRequestException(
+        'Every assigned accommodation unit must exist',
+      );
+    }
+    for (const assignment of requested) {
+      const unit = units.find(({ id }) => id === assignment.unitId);
+      if (!unit || unit.status !== AccommodationUnitStatus.ACTIVE) {
+        throw new BadRequestException(
+          'Every assigned accommodation unit must be active',
+        );
+      }
+      if (unit.accommodationTypeId !== assignment.accommodationTypeId) {
+        throw new BadRequestException(
+          `Unit ${unit.code} does not match its accommodation requirement`,
+        );
+      }
+    }
+    const overlap = await transaction.reservationUnitAssignment.findFirst({
+      where: {
+        ...blockingUnitAssignmentsWhere(
+          requestedUnitIds,
+          this.toDatabaseDate(snapshot.stay.startDate),
+          this.toDatabaseDate(snapshot.stay.endDate),
+        ),
+        NOT: { bookingPaymentRequestId: requestId },
+      },
+      select: { accommodationUnit: { select: { code: true } } },
+    });
+    if (overlap) {
+      throw new ConflictException(
+        `Unit ${overlap.accommodationUnit.code} is already assigned for overlapping dates`,
+      );
+    }
+    const overdue = await findOverdueOccupiedUnits(
+      transaction,
+      requirements.map((item) => item.accommodationTypeId),
+    );
+    if (
+      overdue.some((row) => requestedUnitIds.includes(row.accommodationUnitId))
+    ) {
+      throw new ConflictException(
+        'An accommodation unit is still occupied by an overdue stay',
+      );
+    }
+
+    const requestedSet = new Set(requestedUnitIds);
+    const activePrevious = previous
+      .filter((assignment) => assignment.blocksAvailability)
+      .map((assignment) => assignment.accommodationUnitId);
+    const removedIds = activePrevious.filter(
+      (unitId) => !requestedSet.has(unitId),
+    );
+    if (removedIds.length > 0) {
+      await transaction.reservationUnitAssignment.updateMany({
+        where: {
+          bookingPaymentRequestId: requestId,
+          accommodationUnitId: { in: removedIds },
+          blocksAvailability: true,
+        },
+        data: { blocksAvailability: false },
+      });
+    }
+    const existingByUnit = new Map(
+      previous.map((assignment) => [
+        assignment.accommodationUnitId,
+        assignment,
+      ]),
+    );
+    for (const assignment of requested) {
+      const existing = existingByUnit.get(assignment.unitId);
+      if (existing) {
+        await transaction.reservationUnitAssignment.update({
+          where: { id: existing.id },
+          data: {
+            startDate: this.toDatabaseDate(snapshot.stay.startDate),
+            endDate: this.toDatabaseDate(snapshot.stay.endDate),
+            blocksAvailability: true,
+          },
+        });
+      } else {
+        await transaction.reservationUnitAssignment.create({
+          data: {
+            bookingPaymentRequestId: requestId,
+            accommodationUnitId: assignment.unitId,
+            startDate: this.toDatabaseDate(snapshot.stay.startDate),
+            endDate: this.toDatabaseDate(snapshot.stay.endDate),
+            blocksAvailability: true,
+          },
+        });
+      }
+    }
+    return {
+      beforeUnitIds: activePrevious.sort(),
+      afterUnitIds: [...requestedSet].sort(),
+    };
+  }
+
   private async lockPaymentRequestHolds(
     transaction: Prisma.TransactionClient,
     requestId: string,
@@ -574,6 +736,15 @@ export class ReservationsService {
         },
       },
     });
+  }
+
+  private async lockUnit(
+    transaction: Prisma.TransactionClient,
+    unitId: string,
+  ): Promise<void> {
+    await transaction.$queryRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-unit:${unitId}`}, 0))::text AS lock`,
+    );
   }
 
   async checkPackageAvailability(

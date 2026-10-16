@@ -22,6 +22,8 @@ import { ReservationsService } from './reservations.service';
 import { ReservationConfirmationService } from './reservation-confirmation.service';
 import { SettingsModule } from '../settings/settings.module';
 import { HousekeepingModule } from '../housekeeping/housekeeping.module';
+import { UnifiedBookingsController } from './unified-bookings.controller';
+import { UnifiedBookingsService } from './unified-bookings.service';
 
 @Module({
   imports: [
@@ -39,6 +41,7 @@ import { HousekeepingModule } from '../housekeeping/housekeeping.module';
     PublicReservationAvailabilityController,
     PublicReservationsController,
     ReservationManagementController,
+    UnifiedBookingsController,
     ReservationStaysController,
   ],
   providers: [
@@ -48,11 +51,8 @@ import { HousekeepingModule } from '../housekeeping/housekeeping.module';
     ReservationManagementService,
     ReservationStaysService,
     ReservationConfirmationService,
+    UnifiedBookingsService,
   ],
-  exports: [
-    BookingManagementService,
-    ReservationConfirmationService,
-    ReservationsService,
-  ],
+  exports: [BookingManagementService, ReservationsService],
 })
 export class ReservationsModule {}
