@@ -1,10 +1,11 @@
-# Customer Checkout Holds and Staff Booking Review
+# Customer Checkout Holds and Staff Advance Booking
 
 **Updated:** 2026-10-16 (Asia/Manila)
-**Status:** Implementation complete in the worktree. The schema, transactional hold flow,
-proof conversion/rejection, staff review alignment, and frontend contract are
-implemented. Verification passes; the authorized disposable development
-reset/reseed remains an environment rollout step.
+**Status:** Implementation complete in the worktree. The customer timed-hold and
+payment-review flow remains unchanged, and the protected Admin staff
+advance-booking hold/completion flow is implemented without a schema migration.
+Verification passes; the authorized disposable development reset/reseed was
+completed before this no-schema staff extension.
 
 ## Objective
 
@@ -20,6 +21,35 @@ request history.
 The temporary checkout hold and the submitted payment-review request are
 separate lifecycle records. A customer can start a new hold after expiry. A
 frontend countdown is only presentation; the backend expiry is authoritative.
+
+## Admin staff advance-booking extension
+
+The Admin frontend uses the same authoritative snapshot and inventory rules but
+has a separate protected lifecycle:
+
+1. `POST /api/v1/checkout-holds/staff` starts a hold only when staff enters the
+   Payment step. It requires `reservations:create` and `payments:create`, uses
+   `checkoutHoldMinutes`, and returns a `STAFF-HOLD-...` reference.
+2. `GET /api/v1/checkout-holds/staff/:reference` requires
+   `reservations:read` and `payments:read`.
+3. `POST /api/v1/checkout-holds/staff/:reference/complete` accepts exact
+   amount, active `paymentAccountId`, external transfer reference, completion
+   idempotency key and proof file. It requires only `reservations:create` and
+   `payments:create`.
+4. Completion validates the still-active hold, resolves payment method and
+   receiving-account snapshot from the account service, writes evidence
+   directly to the new Payment, creates one confirmed advance reservation and
+   initial payment, transfers held unit ownership in place, converts the hold,
+   and records audit/notification events in one transaction.
+5. Staff completion never creates a `BookingPaymentRequest` and never requires
+   `payments:review`. Full and downpayment options remain supported; a
+   downpayment confirms while leaving a balance due.
+
+Staff references are intentionally outside the public `HOLD-...` reference
+grammar, so the public payment-proof endpoint cannot consume an Admin hold.
+Completion idempotency fingerprints include the staff reference, amount,
+payment account, external reference and proof bytes. Identical retries return
+the original reservation/payment result; changed intents return `409`.
 
 ## Confirmed decisions
 
@@ -74,7 +104,7 @@ The new `CheckoutHold` record uses a small lifecycle such as:
 | --- | --- |
 | `ACTIVE` | Customer may submit the manual payment proof before `expiresAt`. |
 | `EXPIRED` | The payment window ended; inventory has been released. |
-| `CONVERTED` | Proof was submitted in time and the hold became a payment-review request. |
+| `CONVERTED` | Customer proof was submitted in time and the hold became a payment-review request, or staff completion converted it directly into a confirmed reservation/payment. |
 
 An explicit cancellation/release operation may use a separate terminal state
 only if the implementation needs to distinguish it from natural expiry. It
@@ -132,8 +162,9 @@ immutable checkout snapshot. It should retain at least:
 - the authoritative booking snapshot and pricing snapshot;
 - payment option, downpayment percentage and required initial amount;
 - `createdAt`, `expiresAt`, and terminal conversion/expiry timestamps;
-- hold status and the link to the resulting payment request when proof is
-  submitted;
+- hold status and the link to the resulting payment request when customer
+  proof is submitted; staff completion creates no request and records its
+  payment through the completion idempotency fingerprint;
 - child ownership of the concrete unit-hold rows.
 
 The hold owns temporary inventory, not payment evidence. It must retain enough
@@ -366,6 +397,18 @@ late transfer as a new payment.
 - Reset/reseed only the authorized disposable development database after the
   new migration is deployed.
 
+### Part 6 — Admin staff advance booking
+
+- Add protected staff hold start/read routes using a separate `STAFF-HOLD-...`
+  reference namespace and actor-scoped hold idempotency.
+- Add protected multipart completion with exact amount, active payment-account
+  resolution, direct Payment evidence, atomic reservation/payment creation,
+  assignment transfer, hold conversion, audit and notifications.
+- Preserve FULL and DOWNPAYMENT behavior, keep walk-ins unchanged, and never
+  create a `BookingPaymentRequest` for staff completion.
+- Add the Admin frontend contract, route OpenAPI details, service tests and
+  protected route tests without changing public customer checkout.
+
 ## Acceptance and verification
 
 Required behavior:
@@ -418,10 +461,9 @@ gateway, automatic refunds, customer-service case management, rental-equipment
 prebooking, dated extras inventory, payroll, reporting or unrelated lifecycle
 features.
 
-The disposable development database currently reflects the earlier baseline.
-After Parts 1–5 are implemented, apply the new migrations and reset/reseed it
-again so the deployed development data matches the final statuses and hold
-fixtures.
+The disposable development database was reset/reseeded after Parts 1–5 and
+already matches the final statuses and hold fixtures. Part 6 adds no schema
+change, so it does not require another reset or migration deployment.
 
 ## Implementation record
 
@@ -435,15 +477,22 @@ Implemented in this worktree:
   is retained as `REJECTED` with a structured rejection code.
 - Kept approval atomic across reservation, payment and assignment ownership;
   removed reconciliation statuses from runtime DTOs and unified booking output.
+- Added protected Admin staff advance holds and direct transactional completion;
+  staff references cannot be consumed by the public proof route and completion
+  retries are fingerprinted across amount, account, reference and proof bytes.
 - Updated settings, seeds, reset data, staff/frontend docs and the migration.
 
 Verification so far:
 
 - `npm run build` passes.
-- Focused ESLint passes for changed runtime, schema and seed files.
+- `npm run lint` passes.
+- Full Jest suite passes (`75` suites, `744` tests), including staff hold
+  completion and reservation assignment coverage.
+- Staff HTTP E2E coverage is present, but this sandbox cannot bind the Nest test
+  server (`listen EPERM`); run it in the normal CI/test environment.
 - A fresh disposable PostgreSQL database applies all 51 migrations. Prisma
   diff reports only three pre-existing unrelated foreign-key differences.
 
 The stale unit/E2E fixtures were updated to the hold-reference contract and the
-full Jest suite now passes. Execute the guarded reset against the explicitly
-acknowledged disposable development target when deploying this migration.
+full Jest suite now passes. The staff extension adds no migration and does not
+require another database reset.

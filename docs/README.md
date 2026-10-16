@@ -7,6 +7,8 @@ Start with the repository-wide [agent instructions](../AGENTS.md) and the
   the unified reservation and customer-payment-review contract for the staff frontend
 - [Customer checkout holds guide](./frontend-integrations/checkout-holds.md) —
   the server-timed hold and manual payment-proof contract for the customer frontend
+- [Staff advance booking guide](./frontend-integrations/staff-checkout-holds.md) —
+  the protected Admin hold, payment-proof completion and idempotency contract
 - [Test accounts](./test-accounts.md) — development-only seeded accounts and
   records
 - [Testing database reset](./guides/testing-database-reset.md) — repeatable scenario
