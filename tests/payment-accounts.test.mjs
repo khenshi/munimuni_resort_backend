@@ -324,11 +324,10 @@ test('receiving accounts migration and real payment transactions', async (t) => 
       paymentOption: 'FULL',
       downpaymentPercentage: 50,
       requiredInitialAmount: '1200.00',
-      method: 'E_WALLET',
       idempotencyKey: randomUUID(),
       idempotencyFingerprint: 'a'.repeat(64),
     },
-    select: { id: true, method: true },
+    select: { id: true },
   });
   const legacySubmission = await prisma.paymentSubmission.create({
     data: {
@@ -340,7 +339,7 @@ test('receiving accounts migration and real payment transactions', async (t) => 
   });
 
   await t.test(
-    'additive migration preserves legacy methods and financial amounts',
+    'removal preserves ledger methods and financial amounts',
     async () => {
       cli(['migrate', 'deploy']);
       cli(['migrate', 'deploy']);
@@ -364,14 +363,6 @@ test('receiving accounts migration and real payment transactions', async (t) => 
       assert.equal(payment.amount.toFixed(2), '100.00');
       assert.equal(payment.receivingAccountId, null);
       assert.equal(payment.receivingAccountSnapshot, null);
-      assert.equal(
-        (
-          await prisma.bookingPaymentRequest.findUniqueOrThrow({
-            where: { id: legacyRequest.id },
-          })
-        ).method,
-        'E_WALLET',
-      );
       assert.equal(
         (
           await prisma.paymentSubmission.findUniqueOrThrow({
@@ -398,7 +389,6 @@ test('receiving accounts migration and real payment transactions', async (t) => 
     'new submission has no method; racing approvals create exactly one classified payment',
     async () => {
       const request = await submit();
-      assert.equal(request.method, null);
       const results = await Promise.all([
         reviews.approve(actor, request.id, approval, {}),
         reviews.approve(actor, request.id, approval, {}),
