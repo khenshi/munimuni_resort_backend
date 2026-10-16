@@ -20,6 +20,7 @@ views, fixtures and persisted client state:
 - `paymentDeadline`
 - `expiredAt`
 - `reservationPaymentWindowHours`
+- `BookingPaymentRequest.method`
 
 Remove the staff deadline-extension request:
 
@@ -38,6 +39,9 @@ The backend no longer emits these notification or audit values:
 - `reservation.payment_deadline_extended`
 
 Do not include these values in frontend enums, filters, labels or test fixtures.
+For approved booking payment requests, use the saved receiving-account snapshot
+for staff-facing classification details; the booking request itself no longer
+stores or returns a payment method.
 
 ## Current reservation statuses
 

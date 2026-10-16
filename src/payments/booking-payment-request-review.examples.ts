@@ -29,7 +29,6 @@ export const BOOKING_PAYMENT_APPROVED_EXAMPLE: StaffBookingPaymentRequestRespons
   {
     ...BOOKING_PAYMENT_REVIEW_EXAMPLE,
     status: 'APPROVED',
-    method: 'E_WALLET',
     receivingAccountId: '6f4341e9-66bf-4e6a-b49f-579c2d4d0368',
     receivingAccountSnapshot: {
       institution: 'Example Wallet',

@@ -181,7 +181,6 @@ export class BookingPaymentRequestReviewService {
           where: { id },
           data: {
             status: 'APPROVED',
-            method: classification.method,
             reviewedAt: new Date(),
             reviewedByUserId: actor.sub,
             reservationId: reservation.id,

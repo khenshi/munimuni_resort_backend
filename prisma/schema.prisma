@@ -747,7 +747,6 @@ model BookingPaymentRequest {
   downpaymentPercentage  Int                            @map("downpayment_percentage") @db.SmallInt
   requiredInitialAmount  Decimal                        @map("required_initial_amount") @db.Decimal(12, 2)
   amount                 Decimal                        @db.Decimal(12, 2)
-  method                 PaymentMethod?
   externalReference      String?                        @map("external_reference") @db.VarChar(150)
   conflict               BookingPaymentRequestConflict?
   submittedAt            DateTime                       @default(now()) @map("submitted_at") @db.Timestamptz(3)

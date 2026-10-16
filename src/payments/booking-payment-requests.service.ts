@@ -1,4 +1,3 @@
-import { PaymentMethod } from '../generated/prisma/enums';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   blockingUnitAssignmentsWhere,
@@ -44,7 +43,6 @@ export const bookingPaymentRequestSelect = {
   downpaymentPercentage: true,
   requiredInitialAmount: true,
   amount: true,
-  method: true,
   submittedAt: true,
   reviewedAt: true,
   rejectionReason: true,
@@ -76,12 +74,7 @@ export class BookingPaymentRequestsService {
     if (!file?.buffer?.length)
       throw new BadRequestException('One payment proof file is required');
     const fingerprint = this.fingerprint(dto, file.buffer);
-    const fingerprints = [
-      fingerprint,
-      ...Object.values(PaymentMethod).map((method) =>
-        this.fingerprint(dto, file.buffer, method),
-      ),
-    ];
+    const fingerprints = [fingerprint];
     const existing = await this.prisma.bookingPaymentRequest.findUnique({
       where: { idempotencyKey: dto.idempotencyKey },
       select: bookingPaymentRequestSelect,
@@ -167,7 +160,6 @@ export class BookingPaymentRequestsService {
               downpaymentPercentage,
               requiredInitialAmount,
               amount: dto.amount,
-              method: null,
               externalReference: dto.externalReference ?? null,
               evidence: {
                 create: {
@@ -341,7 +333,6 @@ export class BookingPaymentRequestsService {
   private fingerprint(
     dto: SubmitBookingPaymentRequestDto,
     buffer: Buffer,
-    method: PaymentMethod | null = null,
   ): string {
     return createHash('sha256')
       .update(
@@ -359,7 +350,6 @@ export class BookingPaymentRequestsService {
           dto.quotedTotalAmount,
           dto.paymentOption ?? 'FULL',
           dto.amount,
-          method,
           dto.externalReference ?? null,
           createHash('sha256').update(buffer).digest('hex'),
         ]),
@@ -404,7 +394,6 @@ export class BookingPaymentRequestsService {
       downpaymentPercentage,
       requiredInitialAmount: requiredInitialAmount.toFixed(2),
       amount: record.amount.toFixed(2),
-      method: record.method,
       booking,
       submittedAt: record.submittedAt.toISOString(),
       reviewedAt: record.reviewedAt?.toISOString() ?? null,

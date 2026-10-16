@@ -1083,7 +1083,6 @@ export async function seedDemoData(
       quotedTotal: '13500.00',
       total: '13500.00',
       amount: '13500.00',
-      method: paymentAccounts.wallet.method,
       submittedOffset: -4,
       reviewedOffset: -4,
       reviewedByUserId: admin.id,
@@ -1824,7 +1823,6 @@ function bookingRequestData(input: {
   rejectionReason?: string;
   reservationId?: string;
   paymentId?: string;
-  method?: PaymentMethod | null;
 }): Prisma.BookingPaymentRequestUncheckedCreateInput {
   if (!input.guest.email)
     throw new Error('Client booking fixtures require an email');
@@ -1844,7 +1842,6 @@ function bookingRequestData(input: {
     quotedTotalAmount: decimal(input.quotedTotal),
     totalAmount: decimal(input.total),
     amount: decimal(input.amount),
-    method: input.method ?? null,
     externalReference: `GCASH-PAYREQ-${input.sequence}`,
     evidence: {
       create: {

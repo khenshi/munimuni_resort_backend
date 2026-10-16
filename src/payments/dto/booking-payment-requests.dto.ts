@@ -56,9 +56,6 @@ export class BookingPaymentRequestResponseDto extends createZodDto(
     downpaymentPercentage: z.number().int().min(1).max(99),
     requiredInitialAmount: positiveMoney,
     amount: positiveMoney,
-    method: z
-      .enum(['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER'])
-      .nullable(),
     booking: bookingPaymentPublicSnapshotSchema.extend({
       schedule: stayScheduleSchema,
     }),

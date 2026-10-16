@@ -13,7 +13,6 @@ export const BOOKING_PAYMENT_REQUEST_EXAMPLE: BookingPaymentRequestResponseDto =
     downpaymentPercentage: 50,
     requiredInitialAmount: '1200.00',
     amount: '1200.00',
-    method: null,
     booking: {
       package: {
         id: '0cbf350d-edcf-49d0-b596-6e42a45be829',

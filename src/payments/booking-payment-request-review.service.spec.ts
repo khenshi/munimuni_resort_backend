@@ -47,7 +47,6 @@ function pendingRequest(): ReviewRecord {
     downpaymentPercentage: 50,
     requiredInitialAmount: new Prisma.Decimal('1200.00'),
     amount: new Prisma.Decimal('1200.00'),
-    method: 'E_WALLET',
     externalReference: 'PRIVATE-TRANSFER-REFERENCE',
     evidence: { publicId: 'private-proof', format: 'png' },
     idempotencyFingerprint: 'a'.repeat(64),
