@@ -32,7 +32,7 @@ import {
   BookingExtraEffect,
   BookingExtraPricingMode,
   BookingExtraStatus,
-  BookingPaymentRequestConflict,
+  BookingPaymentRejectionCode,
   BookingPaymentRequestStatus,
   EquipmentAssetCondition,
   EquipmentAssetStatus,
@@ -436,6 +436,7 @@ export async function seedDemoData(
   await prisma.resortSetting.update({
     where: { id: 1 },
     data: {
+      checkoutHoldMinutes: 10,
       dayTourDailyCapacity: 100,
       overnightCheckInTime: '14:00',
       overnightCheckOutTime: '12:00',
@@ -810,7 +811,7 @@ export async function seedDemoData(
   );
   const [maria, jose, ana, carlo, liza, nico, bea, paolo] = guestRows;
 
-  const pending = await createReservation(prisma, {
+  const confirmedBalanceDue = await createReservation(prisma, {
     reference: 'MUNI-1000000000000001',
     guest: maria,
     packageRecord: basicDayTour,
@@ -887,7 +888,7 @@ export async function seedDemoData(
     checkedOutAt: instant(-3, '10:45'),
     checkedOutByUserId: frontDesk.id,
   });
-  const rejected = await createReservation(prisma, {
+  const confirmedRejectedBalanceProof = await createReservation(prisma, {
     reference: 'MUNI-1000000000000005',
     guest: liza,
     packageRecord: cottageDayTour,
@@ -954,6 +955,15 @@ export async function seedDemoData(
     -4,
     paymentAccounts.wallet,
   );
+  const confirmedDownpayment = await createPayment(
+    prisma,
+    confirmedBalanceDue.id,
+    'PAY-DEMO-DOWNPAYMENT',
+    '600.00',
+    frontDesk.id,
+    -2,
+    paymentAccounts.wallet,
+  );
   await createPayment(
     prisma,
     checkedIn.id,
@@ -984,7 +994,7 @@ export async function seedDemoData(
   const voidedPayment = await prisma.payment.create({
     data: {
       reference: 'PAY-DEMO-VOIDED',
-      reservationId: pending.id,
+      reservationId: confirmedBalanceDue.id,
       amount: decimal('200.00'),
       method: PaymentMethod.CASH,
       note: 'Voided payment example',
@@ -1026,14 +1036,14 @@ export async function seedDemoData(
 
   for (const data of [
     proofSubmission({
-      reservationId: pending.id,
+      reservationId: confirmedBalanceDue.id,
       key: 'pending',
       amount: '600.00',
       status: PaymentSubmissionStatus.PENDING,
       submittedOffset: -1,
     }),
     proofSubmission({
-      reservationId: rejected.id,
+      reservationId: confirmedRejectedBalanceProof.id,
       key: 'rejected',
       amount: '1750.00',
       status: PaymentSubmissionStatus.REJECTED,
@@ -1129,6 +1139,90 @@ export async function seedDemoData(
     })),
   });
 
+  const activeHoldCreatedAt = new Date(Date.now() - 60_000);
+  const activeCheckoutHold = await prisma.checkoutHold.create({
+    data: {
+      reference: 'HOLD-0000000000000010',
+      status: 'ACTIVE',
+      package: { connect: { id: overnight.id } },
+      packageType: overnight.type,
+      startDate: dateAt(20),
+      endDate: dateAt(21),
+      guestCount: 4,
+      contactEmail: nico.email!,
+      bookingSnapshot: bookingSnapshot({
+        packageRecord: overnight,
+        guest: nico,
+        startOffset: 20,
+        endOffset: 21,
+        guestCount: 4,
+        packageSubtotal: '12500.00',
+        total: '12500.00',
+        inclusions: ['Two family rooms', 'Swimming pool access'],
+        requirement: { type: room, quantity: 2 },
+      }),
+      totalAmount: decimal('12500.00'),
+      paymentOption: 'FULL',
+      downpaymentPercentage: 50,
+      requiredInitialAmount: decimal('12500.00'),
+      createdAt: activeHoldCreatedAt,
+      expiresAt: new Date(activeHoldCreatedAt.getTime() + 9 * 60_000),
+      idempotencyKey: randomUUID(),
+      idempotencyFingerprint: fingerprint('demo-active-checkout-hold'),
+      unitHolds: {
+        create: room.units.slice(2, 4).map((unit) => ({
+          accommodationUnitId: unit.id,
+          startDate: dateAt(20),
+          endDate: dateAt(21),
+        })),
+      },
+    },
+  });
+  void activeCheckoutHold;
+
+  const expiredHoldAt = instant(-1, '08:00');
+  const expiredCheckoutHold = await prisma.checkoutHold.create({
+    data: {
+      reference: 'HOLD-0000000000000011',
+      status: 'EXPIRED',
+      package: { connect: { id: overnight.id } },
+      packageType: overnight.type,
+      startDate: dateAt(22),
+      endDate: dateAt(23),
+      guestCount: 4,
+      contactEmail: bea.email!,
+      bookingSnapshot: bookingSnapshot({
+        packageRecord: overnight,
+        guest: bea,
+        startOffset: 22,
+        endOffset: 23,
+        guestCount: 4,
+        packageSubtotal: '12500.00',
+        total: '12500.00',
+        inclusions: ['Two family rooms', 'Swimming pool access'],
+        requirement: { type: room, quantity: 2 },
+      }),
+      totalAmount: decimal('12500.00'),
+      paymentOption: 'FULL',
+      downpaymentPercentage: 50,
+      requiredInitialAmount: decimal('12500.00'),
+      createdAt: expiredHoldAt,
+      expiresAt: new Date(expiredHoldAt.getTime() + 10 * 60_000),
+      expiredAt: new Date(expiredHoldAt.getTime() + 10 * 60_000),
+      idempotencyKey: randomUUID(),
+      idempotencyFingerprint: fingerprint('demo-expired-checkout-hold'),
+      unitHolds: {
+        create: room.units.slice(0, 2).map((unit) => ({
+          accommodationUnitId: unit.id,
+          startDate: dateAt(22),
+          endDate: dateAt(23),
+          blocksAvailability: false,
+        })),
+      },
+    },
+  });
+  void expiredCheckoutHold;
+
   const dayTourSnapshot = bookingSnapshot({
     packageRecord: basicDayTour,
     guest: bea,
@@ -1156,8 +1250,8 @@ export async function seedDemoData(
   for (const data of [
     bookingRequestData({
       sequence: '0000000000000003',
-      status: BookingPaymentRequestStatus.REQUIRES_RECONCILIATION,
-      conflict: BookingPaymentRequestConflict.PRICE_CHANGED,
+      status: BookingPaymentRequestStatus.REJECTED,
+      rejectionCode: BookingPaymentRejectionCode.PRICE_CHANGED,
       packageRecord: basicDayTour,
       guest: bea,
       startOffset: 12,
@@ -1185,6 +1279,126 @@ export async function seedDemoData(
       reviewedOffset: -1,
       reviewedByUserId: admin.id,
       rejectionReason: 'Payment proof could not be verified',
+    }),
+    bookingRequestData({
+      sequence: '0000000000000005',
+      status: BookingPaymentRequestStatus.REJECTED,
+      rejectionCode: BookingPaymentRejectionCode.PAYMENT_WINDOW_EXPIRED,
+      packageRecord: basicDayTour,
+      guest: liza,
+      startOffset: 14,
+      endOffset: 15,
+      guestCount: 2,
+      snapshot: bookingSnapshot({
+        packageRecord: basicDayTour,
+        guest: liza,
+        startOffset: 14,
+        endOffset: 15,
+        guestCount: 2,
+        entrancePrice: '250.00',
+        chargedGuests: 2,
+        entranceSubtotal: '500.00',
+        total: '500.00',
+        inclusions: ['Swimming pool access'],
+      }),
+      quotedTotal: '500.00',
+      total: '500.00',
+      amount: '500.00',
+      submittedOffset: -5,
+      reviewedOffset: -5,
+      reviewedByUserId: admin.id,
+      rejectionReason:
+        'Payment proof arrived after the checkout window expired',
+    }),
+    bookingRequestData({
+      sequence: '0000000000000006',
+      status: BookingPaymentRequestStatus.REJECTED,
+      rejectionCode: BookingPaymentRejectionCode.AMOUNT_MISMATCH,
+      packageRecord: basicDayTour,
+      guest: bea,
+      startOffset: 15,
+      endOffset: 16,
+      guestCount: 2,
+      snapshot: bookingSnapshot({
+        packageRecord: basicDayTour,
+        guest: bea,
+        startOffset: 15,
+        endOffset: 16,
+        guestCount: 2,
+        entrancePrice: '250.00',
+        chargedGuests: 2,
+        entranceSubtotal: '500.00',
+        total: '500.00',
+        inclusions: ['Swimming pool access'],
+      }),
+      quotedTotal: '500.00',
+      total: '500.00',
+      amount: '250.00',
+      submittedOffset: -3,
+      reviewedOffset: -3,
+      reviewedByUserId: admin.id,
+      rejectionReason: 'Submitted amount did not match the required amount',
+    }),
+    bookingRequestData({
+      sequence: '0000000000000007',
+      status: BookingPaymentRequestStatus.APPROVED,
+      paymentOption: 'DOWNPAYMENT',
+      downpaymentPercentage: 50,
+      requiredInitialAmount: '600.00',
+      packageRecord: basicDayTour,
+      guest: maria,
+      startOffset: 5,
+      endOffset: 6,
+      guestCount: 4,
+      snapshot: bookingSnapshot({
+        packageRecord: basicDayTour,
+        guest: maria,
+        startOffset: 5,
+        endOffset: 6,
+        guestCount: 4,
+        entrancePrice: '300.00',
+        chargedGuests: 4,
+        entranceSubtotal: '1200.00',
+        total: '1200.00',
+        inclusions: ['Swimming pool access'],
+      }),
+      quotedTotal: '1200.00',
+      total: '1200.00',
+      amount: '600.00',
+      submittedOffset: -2,
+      reviewedOffset: -2,
+      reviewedByUserId: admin.id,
+      reservationId: confirmedBalanceDue.id,
+      paymentId: confirmedDownpayment.id,
+    }),
+    bookingRequestData({
+      sequence: '0000000000000008',
+      status: BookingPaymentRequestStatus.REJECTED,
+      rejectionCode: BookingPaymentRejectionCode.INVENTORY_UNAVAILABLE,
+      packageRecord: basicDayTour,
+      guest: nico,
+      startOffset: 16,
+      endOffset: 17,
+      guestCount: 2,
+      snapshot: bookingSnapshot({
+        packageRecord: basicDayTour,
+        guest: nico,
+        startOffset: 16,
+        endOffset: 17,
+        guestCount: 2,
+        entrancePrice: '250.00',
+        chargedGuests: 2,
+        entranceSubtotal: '500.00',
+        total: '500.00',
+        inclusions: ['Swimming pool access'],
+      }),
+      quotedTotal: '500.00',
+      total: '500.00',
+      amount: '500.00',
+      submittedOffset: -4,
+      reviewedOffset: -4,
+      reviewedByUserId: admin.id,
+      rejectionReason: 'The requested inventory was no longer available',
     }),
   ])
     await prisma.bookingPaymentRequest.create({ data });
@@ -1807,7 +2021,10 @@ function bookingSnapshot(input: {
 function bookingRequestData(input: {
   sequence: string;
   status: BookingPaymentRequestStatus;
-  conflict?: BookingPaymentRequestConflict;
+  rejectionCode?: BookingPaymentRejectionCode;
+  paymentOption?: 'FULL' | 'DOWNPAYMENT';
+  downpaymentPercentage?: number;
+  requiredInitialAmount?: string;
   packageRecord: DemoPackage;
   guest: DemoGuest;
   startOffset: number;
@@ -1823,26 +2040,41 @@ function bookingRequestData(input: {
   rejectionReason?: string;
   reservationId?: string;
   paymentId?: string;
-}): Prisma.BookingPaymentRequestUncheckedCreateInput {
+}): Prisma.BookingPaymentRequestCreateInput {
   if (!input.guest.email)
     throw new Error('Client booking fixtures require an email');
   return {
     reference: `PAYREQ-${input.sequence}`,
     status: input.status,
-    packageId: input.packageRecord.id,
-    packageType: input.packageRecord.type,
-    startDate: dateAt(input.startOffset),
-    endDate: dateAt(input.endOffset),
-    guestCount: input.guestCount,
-    contactEmail: input.guest.email,
-    bookingSnapshot: input.snapshot,
-    paymentOption: 'FULL',
-    downpaymentPercentage: 50,
-    requiredInitialAmount: decimal(input.total),
-    quotedTotalAmount: decimal(input.quotedTotal),
-    totalAmount: decimal(input.total),
+    requiredInitialAmount: decimal(input.requiredInitialAmount ?? input.total),
     amount: decimal(input.amount),
     externalReference: `GCASH-PAYREQ-${input.sequence}`,
+    checkoutHold: {
+      create: {
+        reference: `HOLD-${input.sequence}`,
+        status: 'CONVERTED',
+        package: { connect: { id: input.packageRecord.id } },
+        packageType: input.packageRecord.type,
+        startDate: dateAt(input.startOffset),
+        endDate: dateAt(input.endOffset),
+        guestCount: input.guestCount,
+        contactEmail: input.guest.email,
+        bookingSnapshot: input.snapshot,
+        totalAmount: decimal(input.total),
+        paymentOption: input.paymentOption ?? 'FULL',
+        downpaymentPercentage: input.downpaymentPercentage ?? 50,
+        requiredInitialAmount: decimal(
+          input.requiredInitialAmount ?? input.total,
+        ),
+        createdAt: instant(input.submittedOffset, '08:00'),
+        expiresAt: new Date(
+          instant(input.submittedOffset, '08:00').getTime() + 10 * 60_000,
+        ),
+        convertedAt: instant(input.submittedOffset, '08:00'),
+        idempotencyKey: randomUUID(),
+        idempotencyFingerprint: fingerprint(`hold-${input.sequence}`),
+      },
+    },
     evidence: {
       create: {
         providerAssetId: `demo-booking-proof-${input.sequence}`,
@@ -1856,16 +2088,30 @@ function bookingRequestData(input: {
         createdAt: instant(input.submittedOffset, '08:00'),
       },
     },
-    conflict: input.conflict ?? null,
+    rejectionCode:
+      input.status === BookingPaymentRequestStatus.REJECTED
+        ? (input.rejectionCode ??
+          BookingPaymentRejectionCode.PAYMENT_PROOF_INVALID)
+        : null,
     submittedAt: instant(input.submittedOffset, '08:00'),
     reviewedAt:
-      input.reviewedOffset === undefined
-        ? null
-        : instant(input.reviewedOffset, '10:00'),
-    reviewedByUserId: input.reviewedByUserId ?? null,
-    rejectionReason: input.rejectionReason ?? null,
-    reservationId: input.reservationId ?? null,
-    paymentId: input.paymentId ?? null,
+      input.status === BookingPaymentRequestStatus.REJECTED
+        ? instant(input.reviewedOffset ?? input.submittedOffset, '10:00')
+        : input.reviewedOffset === undefined
+          ? null
+          : instant(input.reviewedOffset, '10:00'),
+    reviewedBy: input.reviewedByUserId
+      ? { connect: { id: input.reviewedByUserId } }
+      : undefined,
+    rejectionReason:
+      input.status === BookingPaymentRequestStatus.REJECTED
+        ? (input.rejectionReason ??
+          `Rejected payment proof: ${input.rejectionCode ?? BookingPaymentRejectionCode.PAYMENT_PROOF_INVALID}`)
+        : null,
+    reservation: input.reservationId
+      ? { connect: { id: input.reservationId } }
+      : undefined,
+    payment: input.paymentId ? { connect: { id: input.paymentId } } : undefined,
     idempotencyKey: randomUUID(),
     idempotencyFingerprint: fingerprint(`booking-${input.sequence}`),
   };
@@ -2330,37 +2576,6 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       },
     },
   });
-  const request = await db.bookingPaymentRequest.findFirstOrThrow({
-    where: { status: 'REQUIRES_RECONCILIATION' },
-    include: { evidence: true },
-  });
-  for (const [index, conflict] of (
-    ['INVENTORY_UNAVAILABLE', 'AMOUNT_MISMATCH'] as const
-  ).entries()) {
-    const { id: requestId, evidence, ...data } = request;
-    if (!evidence) throw new Error('Testing request evidence is missing');
-    void requestId;
-    await db.bookingPaymentRequest.create({
-      data: {
-        ...data,
-        bookingSnapshot: data.bookingSnapshot as Prisma.InputJsonObject,
-        reference: `PAYREQ-000000000000000${index + 5}`,
-        conflict,
-        idempotencyKey: randomUUID(),
-        evidence: {
-          create: {
-            providerAssetId: `test-conflict-${index}`,
-            publicId: `munimuni/demo/conflict-${index}`,
-            format: evidence.format,
-            mimeType: evidence.mimeType,
-            width: evidence.width,
-            height: evidence.height,
-            sizeBytes: evidence.sizeBytes,
-          },
-        },
-      },
-    });
-  }
   const equipment = await db.equipmentType.findFirstOrThrow({
     where: { trackingMode: 'INDIVIDUAL' },
   });

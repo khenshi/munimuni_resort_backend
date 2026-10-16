@@ -11,6 +11,7 @@ const settingsFields = z.object({
   overnightCheckOutTime: stayTimeSchema,
   dayTourCheckInTime: stayTimeSchema,
   dayTourCheckOutTime: stayTimeSchema,
+  checkoutHoldMinutes: z.number().int().min(1).max(60),
   dayTourDailyCapacity: z.number().int().min(1).max(10_000),
   reservationDownpaymentPercentage: z.number().int().min(1).max(99),
 });

@@ -142,13 +142,20 @@ enum BookingPaymentRequestStatus {
   PENDING_REVIEW
   APPROVED
   REJECTED
-  REQUIRES_RECONCILIATION
 }
 
-enum BookingPaymentRequestConflict {
-  PRICE_CHANGED
-  INVENTORY_UNAVAILABLE
+enum BookingPaymentRejectionCode {
+  PAYMENT_WINDOW_EXPIRED
   AMOUNT_MISMATCH
+  INVENTORY_UNAVAILABLE
+  PAYMENT_PROOF_INVALID
+  PRICE_CHANGED
+}
+
+enum CheckoutHoldStatus {
+  ACTIVE
+  EXPIRED
+  CONVERTED
 }
 
 enum EquipmentTrackingMode {
@@ -275,6 +282,7 @@ model ResortSetting {
   bookingChangeFee Decimal @default(0) @map("booking_change_fee") @db.Decimal(12,2)
   bookingCancellationFee Decimal @default(0) @map("booking_cancellation_fee") @db.Decimal(12,2)
   id                            Int      @id @default(1)
+  checkoutHoldMinutes           Int      @default(10) @map("checkout_hold_minutes")
   dayTourDailyCapacity          Int      @default(100) @map("day_tour_daily_capacity")
   rentalOpeningTime             String   @default("06:00") @map("rental_opening_time") @db.VarChar(5)
   rentalCutoffTime              String   @default("17:00") @map("rental_cutoff_time") @db.VarChar(5)
@@ -459,7 +467,7 @@ model Package {
   inclusions             PackageInclusion[]
   images                 PackageImage[]
   reservations           Reservation[]
-  bookingPaymentRequests BookingPaymentRequest[]
+  checkoutHolds          CheckoutHold[]
   createdAt              DateTime                          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime                          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -725,28 +733,47 @@ model ReservationUnitOccupancy {
   @@map("reservation_unit_occupancies")
 }
 
-// Created only with a combined checkout/proof submission. Holds and conversion
-// never turn this review record into an unpaid reservation.
+model CheckoutHold {
+  id                     String                   @id @default(uuid()) @db.Uuid
+  reference              String                   @unique @db.VarChar(40)
+  status                 CheckoutHoldStatus       @default(ACTIVE)
+  packageId              String                   @map("package_id") @db.Uuid
+  packageType            PackageType              @map("package_type")
+  package                Package                  @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  startDate              DateTime                 @map("start_date") @db.Date
+  endDate                DateTime                 @map("end_date") @db.Date
+  guestCount             Int                      @map("guest_count")
+  contactEmail           String                   @map("contact_email") @db.VarChar(320)
+  bookingSnapshot        Json                     @map("booking_snapshot")
+  totalAmount            Decimal                  @map("total_amount") @db.Decimal(12, 2)
+  paymentOption          BookingPaymentOption     @default(FULL) @map("payment_option")
+  downpaymentPercentage  Int                      @map("downpayment_percentage") @db.SmallInt
+  requiredInitialAmount  Decimal                  @map("required_initial_amount") @db.Decimal(12, 2)
+  createdAt              DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt              DateTime                 @map("expires_at") @db.Timestamptz(3)
+  expiredAt              DateTime?                @map("expired_at") @db.Timestamptz(3)
+  convertedAt            DateTime?                @map("converted_at") @db.Timestamptz(3)
+  paymentRequest         BookingPaymentRequest?
+  unitHolds              ReservationUnitAssignment[]
+  idempotencyKey         String                   @unique @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint String                   @map("idempotency_fingerprint") @db.VarChar(64)
+
+  @@index([status, expiresAt])
+  @@index([packageType, startDate, status, expiresAt])
+  @@index([packageId, startDate, endDate])
+  @@map("checkout_holds")
+}
+
 model BookingPaymentRequest {
   id                     String                         @id @default(uuid()) @db.Uuid
   reference              String                         @unique @db.VarChar(32)
   status                 BookingPaymentRequestStatus    @default(PENDING_REVIEW)
-  packageId              String                         @map("package_id") @db.Uuid
-  packageType            PackageType                    @map("package_type")
-  package                Package                        @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  startDate              DateTime                       @map("start_date") @db.Date
-  endDate                DateTime                       @map("end_date") @db.Date
-  guestCount             Int                            @map("guest_count")
-  contactEmail           String                         @map("contact_email") @db.VarChar(320)
-  bookingSnapshot        Json                           @map("booking_snapshot")
-  quotedTotalAmount      Decimal                        @map("quoted_total_amount") @db.Decimal(12, 2)
-  totalAmount            Decimal                        @map("total_amount") @db.Decimal(12, 2)
-  paymentOption          BookingPaymentOption           @default(FULL) @map("payment_option")
-  downpaymentPercentage  Int                            @map("downpayment_percentage") @db.SmallInt
+  checkoutHoldId         String                         @unique @map("checkout_hold_id") @db.Uuid
+  checkoutHold           CheckoutHold                   @relation(fields: [checkoutHoldId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   requiredInitialAmount  Decimal                        @map("required_initial_amount") @db.Decimal(12, 2)
   amount                 Decimal                        @db.Decimal(12, 2)
   externalReference      String?                        @map("external_reference") @db.VarChar(150)
-  conflict               BookingPaymentRequestConflict?
+  rejectionCode          BookingPaymentRejectionCode?   @map("rejection_code")
   submittedAt            DateTime                       @default(now()) @map("submitted_at") @db.Timestamptz(3)
   reviewedAt             DateTime?                      @map("reviewed_at") @db.Timestamptz(3)
   reviewedByUserId       String?                        @map("reviewed_by_user_id") @db.Uuid
@@ -762,7 +789,6 @@ model BookingPaymentRequest {
   idempotencyFingerprint String                         @map("idempotency_fingerprint") @db.VarChar(64)
 
   @@index([status, submittedAt])
-  @@index([contactEmail, submittedAt])
   @@index([reviewedByUserId, reviewedAt])
   @@map("booking_payment_requests")
 }
@@ -941,6 +967,8 @@ model ReservationUnitAssignment {
   reservationRequirement   ReservationAccommodationRequirement? @relation(fields: [reservationRequirementId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   bookingPaymentRequestId  String?                              @map("booking_payment_request_id") @db.Uuid
   bookingPaymentRequest    BookingPaymentRequest?               @relation(fields: [bookingPaymentRequestId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  checkoutHoldId           String?                              @map("checkout_hold_id") @db.Uuid
+  checkoutHold             CheckoutHold?                        @relation(fields: [checkoutHoldId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   accommodationUnitId      String                               @map("accommodation_unit_id") @db.Uuid
   accommodationUnit        AccommodationUnit                    @relation(fields: [accommodationUnitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   startDate                DateTime                             @map("start_date") @db.Date
@@ -950,6 +978,7 @@ model ReservationUnitAssignment {
 
   @@unique([reservationRequirementId, accommodationUnitId], map: "reservation_unit_assignments_reservation_requirement_id_accommo")
   @@unique([bookingPaymentRequestId, accommodationUnitId])
+  @@unique([checkoutHoldId, accommodationUnitId], map: "reservation_unit_assignments_checkout_hold_unit_key")
   @@index([accommodationUnitId, blocksAvailability], map: "reservation_unit_assignments_accommodation_unit_id_blocks_avail")
   @@map("reservation_unit_assignments")
 }

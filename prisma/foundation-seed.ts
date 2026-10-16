@@ -42,7 +42,7 @@ export async function seedFoundation(
   await transaction.resortSetting.upsert({
     where: { id: 1 },
     update: {},
-    create: { id: 1 },
+    create: { id: 1, checkoutHoldMinutes: 10 },
   });
 }
 function getRequiredMapValue(
