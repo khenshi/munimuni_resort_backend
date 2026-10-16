@@ -1,259 +1,449 @@
-# Unified Staff Booking Review and Assignment
+# Customer Checkout Holds and Staff Booking Review
 
 **Updated:** 2026-10-16 (Asia/Manila)
-**Status:** Implementation complete for the approved backend scope. Parts 1–4
-are implemented, the disposable development database was reset and reseeded,
-and the migration and HTTP E2E gates pass. Live frontend verification remains
-deployment-gated.
+**Status:** Implementation complete in the worktree. The schema, transactional hold flow,
+proof conversion/rejection, staff review alignment, and frontend contract are
+implemented. Verification passes; the authorized disposable development
+reset/reseed remains an environment rollout step.
 
 ## Objective
 
-Give staff one booking list and one initial-payment review action. A valid
-customer submission remains a `BookingPaymentRequest` in `PENDING_REVIEW` with
-its held units. Approving its full payment or required downpayment creates one
-`CONFIRMED` reservation atomically; rejection belongs to the request, releases
-its hold and preserves the submission history.
+Give a customer a server-enforced, configurable payment window before payment
+is submitted. When the customer proceeds to payment, the backend must validate
+the authoritative quote, shared day-tour capacity, and concrete accommodation
+units in one transaction, then hold the required inventory for ten minutes by
+default. The customer submits manual-transfer proof during that window. Staff
+reviews the submitted proof; approval creates one confirmed reservation and
+the initial payment, while rejection releases the hold and preserves the
+request history.
 
-## Confirmed decisions and defaults
+The temporary checkout hold and the submitted payment-review request are
+separate lifecycle records. A customer can start a new hold after expiry. A
+frontend countdown is only presentation; the backend expiry is authoritative.
 
-Decisions for this plan:
+## Confirmed decisions
 
-- Show pending bookings and their assigned units in one unified staff list.
-- Keep review holds until staff action. No review timer, payment deadline,
-  automatic expiry or automatic cancellation is introduced.
-- Initial-payment approval confirms the booking without a second booking
-  approval. Full settlement remains required before check-in and checkout.
-- Allow staff to replace pending unit assignments atomically.
-- Customer submission does not create a reservation before payment approval.
-- Remove `ReservationStatus.PENDING` and `ReservationStatus.REJECTED` from the
-  active reservation lifecycle. A reservation is created as `CONFIRMED` only
-  after approval and can later be checked in, checked out or cancelled.
-- Rejection is represented by `BookingPaymentRequest.REJECTED`. A reservation
-  is never created merely to mark an unverified customer booking rejected.
-- `Reservation.CANCELLED` is reserved for a booking that already became a
-  reservation and is later cancelled through the reason-required settlement
-  workflow.
+- The timer starts when the customer clicks **Proceed to payment**, after the
+  final quote and booking details are ready.
+- Payment remains a manual transfer with an uploaded proof file and an
+  external transfer reference. No payment-gateway automation is introduced.
+- The default payment window is ten minutes and is configurable by staff in
+  the singleton resort settings record.
+- A submitted proof that arrives before expiry becomes `PENDING_REVIEW`.
+  Its inventory hold remains until staff approves or rejects it.
+- The hold covers both concrete accommodation units and shared day-tour
+  guest capacity. Extras do not become dated inventory in this plan.
+- An expired hold cannot be extended or reused. The customer starts a new
+  checkout hold.
+- A proof submitted after expiry is automatically rejected. The payment proof
+  and request history may be retained for customer-support investigation, but
+  the system creates no verified payment and no reservation.
+- An amount mismatch is automatically rejected with a structured reason and
+  customer-support follow-up outside this workflow.
+- The saved quote and required initial amount are frozen when the hold starts.
+  A later settings or catalog change does not change an active hold's amount.
+- Active and expired temporary holds do not appear in the unified staff booking
+  list. Submitted payment requests and their rejected history remain available
+  through the appropriate staff review/history routes.
+- Reconciliation is removed from the booking workflow. There is no
+  `REQUIRES_RECONCILIATION` payment-request status or `NEEDS_RECONCILIATION`
+  unified-list status.
+- Rejection keeps structured reason data in addition to staff-readable text.
+  The reason is retained for audit and support; it does not create a ledger
+  payment or reservation.
+- Reservation lifecycle remains `CONFIRMED`, `CHECKED_IN`, `CHECKED_OUT`, and
+  `CANCELLED`. A reservation is never created merely to reject a customer
+  payment attempt.
+- A full payment or an approved downpayment creates the reservation as
+  `CONFIRMED` in one transaction. A downpayment leaves the remaining balance
+  due, but does not require a second booking-approval action.
+- Existing confirmed-reservation reassignment remains available before
+  check-in when the replacement unit is active, type-compatible, unoccupied,
+  and free for the saved dates.
+- The deployed database is disposable development data. The implementation
+  may remove obsolete enums/columns and reset/reseed the database; no legacy
+  reservation compatibility path is required.
 
-Additional confirmed defaults:
+## Status model
 
-- Preserve `BookingPaymentRequest` before approval and `Reservation` afterward.
-  One staff list does not require creating a reservation at submission.
-- Preserve separate request and reservation references/IDs, expose their links,
-  and refresh the selected item after approval. A single permanent identity
-  across approval is not part of this plan unless explicitly requested.
-- Retain Needs reconciliation for proof submissions that cannot safely hold
-  inventory or be approved. Do not promise an alternative/refund automatically;
-  staff must resolve the received-funds situation through an explicit workflow.
+### Temporary checkout hold
 
-## Current implementation to preserve
+The new `CheckoutHold` record uses a small lifecycle such as:
 
-The source review found that combined initial-payment approval, downpayment
-support, automatic concrete-unit selection, review holds, rejection release,
-transactional approval and assignment transfer already exist. Staff review
-responses already expose held units. Customer requests become reservation rows
-only after approval, so pending requests are now projected into the unified
-staff listing without creating duplicate reservation rows. Pending-request
-reassignment is implemented through the guarded review route.
-The old reservation-level pending/rejected confirmation path must be removed;
-it is no longer part of the customer workflow.
+| State | Meaning |
+| --- | --- |
+| `ACTIVE` | Customer may submit the manual payment proof before `expiresAt`. |
+| `EXPIRED` | The payment window ended; inventory has been released. |
+| `CONVERTED` | Proof was submitted in time and the hold became a payment-review request. |
 
-Relevant implementation:
+An explicit cancellation/release operation may use a separate terminal state
+only if the implementation needs to distinguish it from natural expiry. It
+must never leave blocking inventory behind.
 
-- `src/payments/booking-payment-requests.service.ts`: submission and holds.
-- `src/payments/booking-payment-request-review.service.ts`: review and evidence.
-- `src/reservations/reservations.service.ts`: capacity and reviewed creation.
-- `src/reservations/reservation-management.service.ts`: reservation management.
-- `src/reservations/reservation-stays.service.ts`: settlement/readiness gates.
-- `prisma/schema.prisma` and assignment exclusion migrations: persistence.
+### Booking payment request
 
-## End-to-end behavior
+The request is created when proof is submitted, not when the customer merely
+opens the payment screen:
 
-1. Customer selects dates, package, guest count and supported extras. Display
-   availability and the authoritative quote before payment/proof submission.
-   Quotes and availability reads do not reserve inventory.
-2. Submission rechecks saved pricing intent, required initial amount, capacity,
-   active eligible units, overlaps and current overdue occupancy under existing
-   locks and transactions. A valid request remains `PENDING_REVIEW`, holds
-   inventory and appears Pending with its concrete units in the staff list.
-3. Staff reviews proof, external reference, initial amount, balance and assigned
-   units. The approval retains the required active receiving-account selection.
-   Reassignment is optional and never verifies payment.
-4. Approve rechecks eligibility and atomically creates the Confirmed reservation
-   and initial ledger payment, links evidence and transfers existing assignments.
-   A downpayment confirms the booking but leaves the remaining balance due.
-5. Reject requires the existing reason, preserves proof/review/audit history and
-   releases availability holds. It marks the payment request `REJECTED`; it
-   creates no reservation or approved payment and does not itself issue a refund.
-6. Guests may settle balances online or onsite through existing routes. Pending
-   balance proofs do not count as verified money. Stay readiness continues to
-   block check-in and checkout while payment or other blockers remain.
+| State | Meaning |
+| --- | --- |
+| `PENDING_REVIEW` | Proof is present, the hold is valid, and staff may approve, reject, or reassign units. |
+| `APPROVED` | Staff verified the initial payment; one confirmed reservation and one initial ledger payment exist. |
+| `REJECTED` | The proof or payment attempt was not accepted; inventory is released and history remains. |
 
-## Unified staff list contract
+Structured rejection codes should cover at least `PAYMENT_WINDOW_EXPIRED`,
+`AMOUNT_MISMATCH`, `INVENTORY_UNAVAILABLE`, and `PAYMENT_PROOF_INVALID`.
+`PRICE_CHANGED` should only be used for a hold-integrity failure because the
+normal customer quote is frozen at hold creation.
 
-The authenticated read projection is available at route `GET /bookings`, with
-`reservations:read` for access and payment-review detail/actions retaining their
-existing permission requirements. Review the projected fields for least
-privilege; list access must not expose private proof URLs or bypass review guards.
-Existing `GET /reservations` remains reservation-only for compatibility.
+### Reservation
 
-Each item must distinguish its source and expose a stable source-qualified key,
-request ID when applicable, nullable reservation ID, relevant references,
-display status, verification state, payment option, required initial amount,
-verified payment summary where available, submitted amount separately from
-verified paid amount, balance information, stay/package/contact summaries,
-held or assigned units and `inventoryHeld`. Return money as decimal strings.
+Reservations use only:
 
-Use backend filtering, deterministic sorting and pagination across the combined
-set. Define page defaults/limits and supported status/date/search filters in the
-DTO before implementation. Do not merge independently paginated frontend lists.
-Approved requests must not duplicate their linked reservations. Use a consistent
-read snapshot for rows/counts and approval transitions. Return only the contact
-and financial fields needed by the authorized screen.
+```text
+CONFIRMED -> CHECKED_IN -> CHECKED_OUT
+     \-> CANCELLED
+```
 
-Display mapping:
+Cancellation remains the reason-required settlement workflow for an existing
+reservation. `PENDING` and `REJECTED` are not reservation statuses.
 
-| Stored state | Staff display | Inventory/action meaning |
+## Data ownership and schema direction
+
+### Resort settings
+
+Add `checkoutHoldMinutes` to the singleton `resort_settings` record with a
+default of `10` and a bounded positive range. Add it to the authenticated
+settings DTO, update validation and audit snapshots, and seed the default.
+The public customer API returns the calculated `expiresAt`; it does not need to
+expose the setting as a separate trust boundary.
+
+When a hold is created, calculate `expiresAt` from the setting and persist it.
+Changing the setting affects new holds only. Existing holds never gain time or
+change their saved quote because staff changed the setting.
+
+### Checkout hold
+
+Add a `CheckoutHold` model that owns the live ten-minute reservation and its
+immutable checkout snapshot. It should retain at least:
+
+- public-safe hold/reference identity and idempotency key;
+- package, package type, stay dates, guest count and contact details;
+- the authoritative booking snapshot and pricing snapshot;
+- payment option, downpayment percentage and required initial amount;
+- `createdAt`, `expiresAt`, and terminal conversion/expiry timestamps;
+- hold status and the link to the resulting payment request when proof is
+  submitted;
+- child ownership of the concrete unit-hold rows.
+
+The hold owns temporary inventory, not payment evidence. It must retain enough
+snapshot data to keep the quote and required amount stable for its ten-minute
+window and to reconstruct a support history after expiry. It is the only source
+of the pre-payment booking snapshot. Hold rows must be retained while a linked
+payment request or reservation depends on them; expiry or conversion changes
+their lifecycle status and does not delete their snapshot.
+
+### Booking payment request
+
+Keep `BookingPaymentRequest` as the submitted-proof and staff-review record.
+It references the originating checkout hold for booking details and retains
+only payment-review data: the frozen required initial amount or other
+authoritative financial values needed for review, actual submitted amount,
+external reference, uploaded evidence, reviewer data, rejection code/reason,
+idempotency data and proof-submission time. It must record the proof-submission
+time separately from the hold start time where the distinction matters.
+
+Do not copy `bookingSnapshot` into `BookingPaymentRequest`. The hold snapshot
+and the final reservation snapshot are the two intentional booking snapshots:
+the first owns the pre-payment lifecycle and the second preserves the approved
+booking history. The request joins to the immutable hold for package, dates,
+guests, assignments and quote details, avoiding two mutable sources of the
+same booking data while preserving rejected and late-proof history.
+
+The current request schema assumes proof is present. Do not make all proof
+fields nullable merely to represent a customer who has not reached payment;
+that is the reason for the separate hold record.
+
+### Unit and capacity ownership
+
+Extend the existing reservation-unit-assignment ownership model so a row is
+owned by exactly one of:
+
+- a reservation accommodation requirement;
+- a `BookingPaymentRequest` review hold; or
+- a `CheckoutHold` temporary hold.
+
+Preserve the PostgreSQL exclusion constraint and `blocksAvailability` flag.
+Add the hold relation, uniqueness, foreign key and owner check in the new
+migration. A converted hold keeps its concrete unit rows and changes their
+owner transactionally rather than selecting a different unit after proof
+submission.
+
+Shared day-tour capacity is not represented only by unit rows. Availability
+queries must count active checkout holds together with confirmed/checked-in
+reservation demand and submitted payment-review requests. Expired or released
+holds must not count.
+
+## End-to-end workflow
+
+1. The customer selects dates, package, guest count and supported extras. Quote
+   and availability reads remain advisory and create no hold.
+2. The customer clicks **Proceed to payment**. The hold-start transaction:
+   - locks the package/date/capacity keys and eligible accommodation types;
+   - calculates the authoritative quote and required full/downpayment amount;
+   - checks shared day-tour capacity, guest limits, active units, overlapping
+     assignments and overdue physical occupancy;
+   - selects concrete units deterministically;
+   - creates the `ACTIVE` hold with its frozen snapshot and `expiresAt`;
+   - creates blocking unit rows and returns the snapshot, amount and server
+     expiry timestamp.
+3. The customer transfers the amount shown by the frozen snapshot. The
+   frontend displays the server expiry and can refresh the same hold without
+   restarting it.
+4. The customer submits the proof, amount and external reference against the
+   hold. The transaction locks the hold, verifies it is still active, validates
+   the proof submission and exact required amount, then converts the hold to a
+   `PENDING_REVIEW` request linked to the same hold while retaining its unit
+   rows. The request does not create a second booking snapshot.
+5. If proof arrives after expiry, the server creates or records a rejected
+   payment request with `PAYMENT_WINDOW_EXPIRED` and retains the supplied proof
+   for support. It releases any remaining hold rows and creates no payment or
+   reservation.
+6. If the amount does not match, the server rejects the request with
+   `AMOUNT_MISMATCH`, releases the hold, retains the evidence and creates no
+   verified payment or reservation.
+7. Staff reviews a `PENDING_REVIEW` request. Reassignment remains optional and
+   uses the saved requirements and existing lock order. It never verifies a
+   payment.
+8. Staff approval verifies the saved proof, receiving account and required
+   initial amount, then atomically converts the request's held units into the
+   reservation's assignments, creates the confirmed reservation and records
+   the initial payment. Full payment produces a zero balance; downpayment
+   leaves the remaining balance due.
+9. Staff rejection requires a reason, sets `REJECTED`, releases all blocking
+   unit rows, preserves evidence/audit history and creates no ledger payment.
+10. Check-in and checkout retain their existing full-payment, occupant,
+    assignment, physical-occupancy, rental and timing gates.
+
+## Expiry and concurrency rules
+
+- The backend, not the browser clock, decides whether a hold is active.
+- No hold extension is allowed. A customer whose hold expires starts a new
+  hold with a new idempotency key.
+- Every hold-start, proof-submit, approval/rejection, availability-read path
+  that allocates inventory, and staff reassignment path must expire stale holds
+  under the same advisory/unit locks before competing for inventory.
+- Expiry must update blocking assignment rows to `blocksAvailability = false`
+  in a transaction. Filtering by `expiresAt` alone is insufficient because the
+  PostgreSQL exclusion constraint would still see the stale blocking row.
+- Lazy transactional expiry is required for correctness. A background cleanup
+  job may improve housekeeping but is not the source of truth.
+- Concurrent hold attempts for the same package/date/capacity must have one
+  authoritative winner. A failed attempt returns an availability conflict
+  before payment can proceed.
+- Concurrent proof submission and expiry must have one outcome. A proof that
+  loses the lock after expiry is rejected; it must never create a confirmed
+  reservation or verified payment.
+- Concurrent approval, rejection and reassignment must remain idempotent and
+  must not duplicate reservations, payments or assignments.
+- All active holds and review requests use the existing PostgreSQL exclusion
+  protection for unit/date overlap. Database constraints remain the final
+  authority.
+
+## Unified staff booking contract
+
+Keep `GET /api/v1/bookings` as the authenticated unified view. It combines:
+
+- submitted `PENDING_REVIEW` and `REJECTED` payment requests as request rows;
+- reservations using `CONFIRMED`, `CHECKED_IN`, `CHECKED_OUT` or `CANCELLED`;
+- no temporary `CheckoutHold` rows;
+- no duplicate row for an approved request linked to its reservation.
+
+Remove `NEEDS_RECONCILIATION` from the display projection and remove
+`REQUIRES_RECONCILIATION` from request filters, response schemas, examples,
+notifications and action mappings. A request row must expose its structured
+rejection code where applicable, `inventoryHeld`, source-qualified identity,
+request/reservation IDs, saved units, payment option, required initial amount,
+submitted amount, payment summary where available, and decimal-string money.
+Private proof URLs remain limited to the existing authorized detail route.
+
+Display behavior:
+
+| Stored state | Staff display | Allowed action |
 | --- | --- | --- |
-| Request `PENDING_REVIEW` | Pending | Hold retained; approve/reject/reassign |
-| Request `REQUIRES_RECONCILIATION` | Needs reconciliation | Show actual hold state; no inventory promise |
-| Request `REJECTED` | Rejected | Hold released; history retained |
-| Approved request + linked reservation | Reservation lifecycle status | One list item from the reservation |
-| Existing reservation | Existing lifecycle status | Preserve current permitted actions |
+| Request `PENDING_REVIEW` | Pending | View proof, approve, reject, or reassign held units |
+| Request `REJECTED` | Rejected/history | View history only |
+| Reservation lifecycle state | Reservation state | Existing reservation actions |
+| Active/expired checkout hold | Not listed | Customer checkout/expiry path only |
 
-Keep request review status, reservation lifecycle and verified payment state
-separate in the API. Do not invent a reservation enum value for reconciliation.
-`PENDING_REVIEW`, `REQUIRES_RECONCILIATION` and `REJECTED` belong to payment
-requests. Reservation lifecycle values after this cleanup are `CONFIRMED`,
-`CHECKED_IN`, `CHECKED_OUT` and `CANCELLED`.
+Pagination, filtering, deterministic sorting, search, date/type filters,
+approved-request deduplication and source-qualified keys remain server-side.
+Existing reservation reads and cancellation/settlement contracts retain their
+current permission and lifecycle protections.
 
-## Pending unit reassignment
+## Customer API and frontend handoff
 
-The implemented route `PUT /booking-payment-requests/:id/assignments`, guarded by
-`reservations:assign` and the same authentication/audit conventions as existing
-`PUT /reservations/:id/assignments`.
+Add a public checkout-hold start/read contract and adapt the existing public
+payment-proof submission contract to reference the hold. Exact route names must
+follow current controller conventions, but the contract must provide:
 
-- Initially permit only review-pending requests that hold inventory. Return a
-  conflict for approved, rejected or reconciliation requests; resolving a
-  reconciliation case is not an implicit side effect of reassignment.
-- Use saved accommodation requirements, not mutable current package contents.
-  Validate required quantities, eligibility, capacity, active units, duplicates,
-  overlap and overdue occupancy. Exclude the request's own hold from conflicts.
-- Serialize against approval/rejection with the existing request lock. Follow
-  established lock order and acquire old/new unit locks deterministically.
-- Replace allocations in one transaction under the existing PostgreSQL
-  exclusion protection. On failure, retain every original allocation.
-- Treat an unchanged assignment as a safe no-op; audit successful changes without
-  exposing private media identifiers. Approval must use the latest held units.
+- a start request with booking details, selected extras, payment option and
+  idempotency key;
+- a response containing the hold identity, frozen quote, required amount,
+  assigned units where relevant, payment-account information already exposed by
+  the public payment-account route, and server `expiresAt`;
+- a refresh/read response that does not create a new hold;
+- a proof submission that includes the hold identity, actual amount,
+  external reference, proof file and idempotency key;
+- clear `410`/conflict behavior for an expired hold and a rejected request
+  response for late or mismatched proof;
+- no private media URL in the hold-start or unified list response.
 
-## Availability, reconciliation and operational edge cases
+Update `docs/frontend-integrations/unified-bookings.md` and add
+`docs/frontend-integrations/checkout-holds.md` with the server-timed countdown,
+retry/refresh
+behavior, expiry, rejection codes, downpayment confirmation behavior and the
+fact that customer-support handling is outside the reservation/payment ledger.
 
-Availability protection covers accommodation requirements and shared day-tour
-capacity. Extras quantity limits are per-booking validation; this work does not
-introduce dated pooled extras stock or reserve on-site rental equipment.
+The frontend must disable payment submission after the server expiry, but the
+backend must still enforce expiry and return a stable error if a stale client
+submits. It must not restart a hold on page refresh or automatically retry a
+late transfer as a new payment.
 
-The frontend should prevent ordinary unavailable selections, but an external
-transfer may precede a backend capacity/price race. Preserve the existing
-reconciliation capture behavior instead of discarding proof or falsely claiming
-inventory. Approval must never silently override a conflict or invent a payment.
-Make hold state and required staff follow-up explicit.
+## Implementation sequence
 
-Pending holds have no automatic timeout. Surface review age and past-arrival
-requests for staff attention. Keep existing date/approval eligibility checks;
-this plan does not authorize late confirmation or silently release old holds.
-Repeated approvals/rejections and submission retries retain existing idempotency
-behavior. Concurrent approve/reject/reassign operations must have one valid
-outcome without duplicate money, reservations or allocations.
+### Part 1 — Schema, settings and status contract
 
-Walk-ins retain full staff-verified payment and immediate confirmation. They must
-not leave a persisted pending reservation; validate payment and assignment before
-creating the confirmed row, or roll back the whole transaction on failure.
-Retired unpaid creation routes remain retired. Do not add admin advance-booking
-creation, refund automation, payment providers, notifications, reporting or
-unrelated lifecycle changes.
+- Add `checkoutHoldMinutes` to `ResortSetting`, settings DTOs, update logic,
+  audit values, defaults and seed fixtures.
+- Add `CheckoutHold` and its status, snapshot, expiry, idempotency and request
+  link fields.
+- Remove the duplicated `BookingPaymentRequest.bookingSnapshot` ownership and
+  make the request depend on its immutable `CheckoutHold` relation for booking
+  details. Keep payment-specific amounts and submitted-proof fields on the
+  request.
+- Extend assignment ownership for temporary holds while preserving the owner
+  check, uniqueness and exclusion constraint.
+- Remove `REQUIRES_RECONCILIATION` and replace the old conflict field/enum with
+  structured rejection codes appropriate for automatic rejection.
+- Update Prisma-generated contracts, migrations, examples and OpenAPI schemas.
 
-## API, data and frontend impact
+### Part 2 — Transactional hold service
 
-Retain current submission/lookup, request list/detail/approve/reject, reservation
-assignment, balance payment and stay routes. Add only the unified projection and
-pending assignment route described above. Synchronize Zod DTOs, OpenAPI examples,
-permission checks, decimal-string schemas and the frontend integration guide.
+- Implement hold creation, refresh/read, expiry and release with advisory and
+  unit locks.
+- Freeze quote and required amount at hold creation.
+- Select concrete units and reserve shared day-tour capacity atomically.
+- Add stale-hold release before every allocation path that can compete with a
+  hold. Confirm that released rows no longer conflict with the exclusion
+  constraint.
 
-The lifecycle cleanup requires Prisma/schema and contract changes: remove
-reservation-level `PENDING` and `REJECTED`, remove their confirmation and payment
-submission branches, and update status filters, examples, seeds and tests. The
-authorized target database is disposable, so reset/reseed it rather than
-backfilling or retaining old reservation rows. Do not treat that shortcut as a
-production rollout strategy; any non-disposable environment would require a
-reviewed compatibility migration and data audit. Preserve all booking-request
-proof, payment and audit records created by the new workflow.
+### Part 3 — Proof submission and automatic rejection
 
-Frontend handoff: use the unified list, render units while pending, provide
-source-aware detail/reassignment/review actions, and replace a request item with
-its linked reservation after approval. Hide a second customer-booking confirm
-button. Preserve permission-aware proof review and receiving-account selection.
-Correct balance copy to say full settlement is required before check-in.
-Frontend implementation and deployment are separate work; this backend plan
-includes the contract and handoff, not changes to another repository.
+- Adapt public proof submission to convert an active hold into
+  `PENDING_REVIEW`.
+- Reject expired holds, amount mismatches and invalid hold integrity without
+  creating a payment or reservation.
+- Preserve rejected proof/evidence and structured reason data for support.
+- Keep idempotent retry behavior and prevent a late retry from creating a new
+  hold implicitly.
 
-## Implementation sequence and acceptance
+### Part 4 — Staff review and unified list alignment
 
-1. Remove reservation-level `PENDING` and `REJECTED` paths, update the Prisma
-   enum/contracts, make walk-ins create confirmed rows only, and allow balance
-   submissions only for confirmed reservations.
-2. Define projection DTOs, status/filter semantics, least-privilege fields and
-   compatible endpoints. Verify request actions versus reservation cancellation.
-3. Implement unified server-side listing, consistent pagination and deduplication.
-4. Implement pending assignment replacement with locks, rollback and audit.
-5. Align examples, tests and frontend handoff; record actual verification here.
+- Keep approval as one atomic reservation/payment/assignment conversion.
+- Keep rejection and pending assignment replacement, limited to valid review
+  requests.
+- Remove reconciliation actions, filters, notifications, status labels and
+  frontend mappings.
+- Keep temporary holds out of the unified staff booking list while exposing
+  rejected request history and reason codes.
+
+### Part 5 — Seeds, docs and verification
+
+- Add active, converted, expired, rejected-late, amount-mismatch and
+  downpayment fixtures without using removed reservation statuses.
+- Update test accounts, examples, frontend guides and reset coverage checks.
+- Reset/reseed only the authorized disposable development database after the
+  new migration is deployed.
+
+## Acceptance and verification
+
+Required behavior:
+
+- Setting updates accept only the bounded hold duration and audit the change.
+- A ten-minute default hold returns a server expiry and does not change when
+  the browser refreshes.
+- Two concurrent customers competing for the same units/day-tour capacity
+  cannot both receive active holds.
+- An expired hold releases concrete units and shared capacity and no longer
+  violates the PostgreSQL exclusion constraint.
+- A timely proof becomes `PENDING_REVIEW` and remains held until staff action.
+- An expired or amount-mismatched proof becomes `REJECTED`, preserves evidence,
+  and creates no `Payment` or `Reservation`.
+- Approved full-payment and downpayment requests each create exactly one
+  `CONFIRMED` reservation and one initial payment.
+- Rejection releases inventory and preserves request/audit history.
+- No reservation has `PENDING` or `REJECTED` status, and no API exposes
+  reconciliation statuses.
+- Unified staff pagination is deterministic, excludes checkout holds, and does
+  not duplicate an approved request and its reservation.
+- Confirmed reservation reassignment still works before check-in and rejects
+  unavailable, inactive, occupied or overlapping units transactionally.
+- Concurrent hold, expiry, proof-submit, approve, reject and reassignment races
+  cannot double-book units, capacity, payments or reservations.
+- Public lookup, receiving-account selection, permissions, private media
+  protection, balance payments and check-in/checkout gates remain intact.
+
+Run Prisma generation, focused unit tests, HTTP E2E tests, lint, build and
+disposable PostgreSQL concurrency checks. Use `npx prisma migrate deploy` for
+the development target and the guarded `npm run db:reset:testing` workflow only
+after the schema and seeds pass locally. Never generalize this disposable reset
+authority to a production or non-disposable database.
+
+## Current baseline and scope boundaries
+
+Already implemented before this plan:
+
+- reservation lifecycle cleanup to `CONFIRMED`, `CHECKED_IN`, `CHECKED_OUT` and
+  `CANCELLED`;
+- unified staff booking projection and source-aware pagination;
+- customer payment-request approval/rejection with downpayment support;
+- concrete unit selection, review holds and pending-request reassignment;
+- atomic approval/payment/reservation creation and existing stay gates;
+- seed alignment, frontend handoff documentation and guarded development reset.
+
+This plan changes the customer entry point to a temporary payment hold and
+removes reconciliation from the new workflow. It does not add a payment
+gateway, automatic refunds, customer-service case management, rental-equipment
+prebooking, dated extras inventory, payroll, reporting or unrelated lifecycle
+features.
+
+The disposable development database currently reflects the earlier baseline.
+After Parts 1–5 are implemented, apply the new migrations and reset/reseed it
+again so the deployed development data matches the final statuses and hold
+fixtures.
 
 ## Implementation record
 
-- Part 1 removed reservation-level `PENDING` and `REJECTED`, changed the
-  reservation default and walk-in creation path to `CONFIRMED`, removed the
-  obsolete confirmation/payment branches, and added a disposable-database
-  migration that refuses to rewrite old reservation rows.
-- Part 2 added `GET /api/v1/bookings` with source-qualified keys, request and
-  reservation status fields, decimal-string financial fields, held/assigned
-  units, deterministic merged pagination, date/type/status/search filters and
-  approved-request deduplication.
-- Part 3 added pending request reassignment with request/availability/unit
-  locks, saved-snapshot validation, overlap and overdue-occupancy checks,
-  released historical holds, audit records and rollback through the enclosing
-  transaction.
-- Part 4 aligned seed data, examples, DTOs and lifecycle/payment tests and
-  added focused unified-list and reassignment regression coverage.
+Implemented in this worktree:
 
-Local verification completed: `npm test -- --runInBand` (74 suites, 775
-tests), `npm run lint`, `npm run build`, and the complete HTTP E2E suite with
-the test-only feature flags (34 suites, 254 tests). The disposable PostgreSQL
-database applied all 50 migrations before the reset; the development Neon
-database was reset and reseeded with the guarded target check, then the new
-status-cleanup migration was deployed successfully.
+- Added configurable `checkoutHoldMinutes`, `CheckoutHold`, checkout-hold
+  routes, expiry release, deterministic unit holds and idempotent refresh.
+- Normalized `BookingPaymentRequest` to reference its immutable hold and
+  retained payment-proof/review fields on the request.
+- Converted timely proof to `PENDING_REVIEW`; late and amount-mismatched proof
+  is retained as `REJECTED` with a structured rejection code.
+- Kept approval atomic across reservation, payment and assignment ownership;
+  removed reconciliation statuses from runtime DTOs and unified booking output.
+- Updated settings, seeds, reset data, staff/frontend docs and the migration.
 
-Required proof:
+Verification so far:
 
-- Full-payment and downpayment approval each create exactly one Confirmed
-  reservation and one initial payment, with no second approval action.
-- A new customer submission creates no reservation before approval; rejected
-  submissions remain request history and no reservation is created.
-- No committed reservation has `PENDING` or `REJECTED` status. Reservations use
-  cancellation only after confirmation; walk-ins commit as confirmed.
-- Pending units are visible; rejection releases capacity and preserves evidence.
-- Unified filtering/pagination is deterministic and approval creates no duplicate
-  item; pending submitted money is never presented as verified payment.
-- Reassignment meets saved requirements; conflicts preserve original allocations.
-- Concurrent reassignment, competing submissions and approve/reject races cannot
-  double-book or duplicate ledger entries. Exercise real constraints only on an
-  explicitly approved disposable database.
-- Reconciliation remains visible without promising inventory; unattended holds
-  persist until an existing explicit staff action releases/transfers them.
-- Permissions, public lookup, walk-ins, balance payments and check-in/checkout
-  gates retain their existing protections. Reservation payment submissions no
-  longer accept a pending reservation because that state is removed.
+- `npm run build` passes.
+- Focused ESLint passes for changed runtime, schema and seed files.
+- A fresh disposable PostgreSQL database applies all 51 migrations. Prisma
+  diff reports only three pre-existing unrelated foreign-key differences.
 
-Run Prisma generation if needed before lint/type checks, then relevant unit,
-HTTP E2E and disposable-database concurrency tests, lint and build. Inspect the
-final diff and report blockers separately. Live frontend HTTP behavior and
-cross-process concurrency remain deployment-gated follow-up verification; the
-backend implementation and authorized development-database recovery are
-complete.
+The stale unit/E2E fixtures were updated to the hold-reference contract and the
+full Jest suite now passes. Execute the guarded reset against the explicitly
+acknowledged disposable development target when deploying this migration.

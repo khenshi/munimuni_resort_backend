@@ -1,7 +1,7 @@
 # Frontend Integration Guide — Unified Staff Bookings
 
 **Updated:** 2026-10-16 (Asia/Manila)
-**Status:** backend contract implemented
+**Status:** backend contract implemented; admin frontend implemented
 
 This is a staff-frontend contract. The backend changes are implemented and
 verified locally; deploy the backend before running frontend QA against a live
@@ -34,7 +34,6 @@ reservation status:
 
 ```text
 PENDING
-NEEDS_RECONCILIATION
 REJECTED
 CONFIRMED
 CHECKED_IN
@@ -44,9 +43,8 @@ CANCELLED
 
 Use `source`, `reservationStatus`, `requestStatus` and `verificationState` to
 choose actions. Reservation lifecycle values are only `CONFIRMED`,
-`CHECKED_IN`, `CHECKED_OUT` and `CANCELLED`. `PENDING`,
-`NEEDS_RECONCILIATION` and request `REJECTED` belong to the payment request
-projection, not the reservation enum.
+`CHECKED_IN`, `CHECKED_OUT` and `CANCELLED`. `PENDING` and request `REJECTED`
+belong to the payment request projection, not the reservation enum.
 
 Each row has a stable source-qualified `key`, nullable `reservationId` and
 `bookingPaymentRequestId`, a reference, saved package/stay/contact summaries,
@@ -100,7 +98,6 @@ Use these action rules:
 | Display status | Allowed list actions |
 | --- | --- |
 | `PENDING` | View payment detail, approve, reject, or reassign held units |
-| `NEEDS_RECONCILIATION` | View and follow the existing reconciliation workflow; do not approve or reassign |
 | `REJECTED` | View history only |
 | Reservation status | Use reservation actions from the reservation detail contract |
 
@@ -130,7 +127,7 @@ The payload uses the existing `assignments` shape with each saved
 snapshot requirements, active unit/type matching, overlap, overdue occupancy,
 and concurrent review actions. It keeps the review hold until approval or
 rejection. Reassignment does not verify payment and is rejected for approved,
-rejected or reconciliation requests.
+rejected requests.
 
 Example payload:
 

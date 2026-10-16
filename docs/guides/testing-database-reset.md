@@ -81,8 +81,9 @@ The command checks these before committing and prints table counts and the
 number of retained gallery rows. Missing coverage or a failed insertion rolls
 back the entire reset, including the original gallery metadata.
 
-Scenarios include all reservation and proof-review statuses, each reconciliation
-conflict, active/inactive catalogs, maintenance/retired assets, both equipment
+Scenarios include all reservation, checkout-hold and proof-review statuses,
+including active, expired and converted holds plus late and amount-mismatch
+rejections. Active/inactive catalogs, maintenance/retired assets, both equipment
 tracking modes, every rental pricing mode, occupied and returned equipment,
 extensions, unpaid extra rental charges, refunds and voids, additional stay
 charges, housekeeping task priorities/statuses, material movement types,
@@ -102,19 +103,21 @@ still require tests or deliberate API actions.
 
 ## Verification state
 
-Lint, application build, seed type checks, 491 unit tests, 162 HTTP E2E tests,
-and the read-only preview passed during preparation. After live fixture fixes,
-lint and seed type checks passed again.
+The current worktree passes Prisma validation, the application build, 74 Jest
+suites with 741 tests, targeted booking-payment HTTP E2E coverage, and the
+read-only reset preview. A fresh disposable PostgreSQL database applies all 51
+migrations. The guarded reset/reseed itself remains an environment rollout step
+for the explicitly acknowledged disposable development target.
 
-The user-authorized configured testing database reset committed on 2026-10-02.
+The historical user-authorized configured testing database reset committed on
+2026-10-02.
 All 58 application tables contain data, and enum plus HRIS status coverage
 checks passed. It retained 16 existing gallery rows. A separate read-only check
 verified the active housekeeping role, demo password hash, linked active staff
 profile `TEST-2`, enabled department, four task assignments, and 16 gallery rows.
 
-Prisma reported all 38 migrations already applied before the reset. This was
-one successful committed reset after rolled-back fixture failures. A second
-successful reset has not been run; concurrent application use and full browser
+The historical reset below predates the checkout-hold migration. A new reset
+has not been run in this worktree; concurrent application use and full browser
 workflows have not been verified.
 
 ## Normalized proof fixtures
@@ -122,7 +125,7 @@ workflows have not been verified.
 Booking requests and balance-payment submissions create screenshots only in
 `PaymentEvidence`; no request contains duplicated image metadata. Approved
 proofs link their evidence to the corresponding payment. Rejected, superseded,
-and reconciliation proofs retain request ownership. Walk-in cash and online
+late and amount-mismatch proofs retain request ownership. Walk-in cash and online
 reference-only scenarios have no evidence, while one online scenario has a
 screenshot. Clones receive new evidence ownership and provider identifiers.
 

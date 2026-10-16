@@ -42,13 +42,13 @@ These do not require a customer account:
 
 | Booking reference       | Contact email               | Scenario                              |
 | ----------------------- | --------------------------- | ------------------------------------- |
-| `MUNI-1000000000000001` | `maria.santos@example.com`  | Pending Basic Day Tour                |
+| `MUNI-1000000000000001` | `maria.santos@example.com`  | Confirmed day tour with balance due and pending proof |
 | `MUNI-1000000000000002` | `jose.reyes@example.com`    | Confirmed overnight stay with extras  |
 | `MUNI-1000000000000003` | `ana.cruz@example.com`      | Checked-in overnight stay             |
 | `MUNI-1000000000000004` | `carlo.mendoza@example.com` | Checked-out overnight stay            |
-| `MUNI-1000000000000005` | `liza.garcia@example.com`   | Rejected booking                      |
+| `MUNI-1000000000000005` | `liza.garcia@example.com`   | Confirmed day tour with rejected balance proof |
 | `MUNI-1000000000000006` | `nico.ramos@example.com`    | Cancelled booking with refund history |
-| `MUNI-1000000000000007` | `bea.flores@example.com`    | Expired booking                       |
+| `MUNI-1000000000000007` | `bea.flores@example.com`    | Cancelled past-date day tour          |
 
 ## Booking payment request test records
 
@@ -56,12 +56,12 @@ These do not require a customer account:
 | ------------------------- | -------------------------- | ------------------------------- |
 | `PAYREQ-0000000000000001` | `jose.reyes@example.com`   | Approved and converted          |
 | `PAYREQ-0000000000000002` | `paolo.torres@example.com` | Pending review with unit holds  |
-| `PAYREQ-0000000000000003` | `bea.flores@example.com`   | Requires price reconciliation   |
+| `PAYREQ-0000000000000003` | `bea.flores@example.com`   | Rejected price-mismatch proof |
 | `PAYREQ-0000000000000004` | `liza.garcia@example.com`  | Rejected payment proof          |
 
 The seed includes active, draft, inactive, maintenance, and suspended catalog
 or account examples where supported. It also covers every supported reservation,
-booking payment request, and legacy payment-proof status; booking extras and snapshots;
+booking payment request, and payment-proof status; booking extras and snapshots;
 unit holds and occupancy; active and voided payments/refunds; issued and
 returned equipment rentals; audit events; resort settings; and an expired
 revoked session.
@@ -83,7 +83,7 @@ on the Manila date of its initial seed and is fully paid/confirmed. Reruns
 preserve existing fixture records rather than moving dates or rewriting money.
 Private evidence metadata is synthetic; no proof images are uploaded. Client
 payment-request and balance-submission fixtures use the same evidence table.
-Pending, rejected, superseded, and reconciliation records retain their proofs;
+Pending, rejected, and superseded records retain their proofs;
 approved records link the same evidence to their payment. Fixture clones create
 distinct evidence instead of copying evidence IDs or ownership links.
 
