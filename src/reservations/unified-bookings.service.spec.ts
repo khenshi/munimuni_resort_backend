@@ -109,19 +109,19 @@ describe('UnifiedBookingsService', () => {
         id: requestId,
         reference: 'PAYREQ-A1B2C3D4E5F60708',
         status: 'PENDING_REVIEW',
-        packageId,
-        packageType: 'DAY_TOUR',
-        startDate: new Date('2026-10-01T00:00:00.000Z'),
-        endDate: new Date('2026-10-02T00:00:00.000Z'),
-        guestCount: 2,
-        contactEmail: 'maria@example.com',
-        bookingSnapshot: snapshot,
-        totalAmount: new Prisma.Decimal('1200.00'),
-        paymentOption: 'FULL',
         requiredInitialAmount: new Prisma.Decimal('1200.00'),
         amount: new Prisma.Decimal('1200.00'),
         submittedAt: new Date('2026-10-03T09:00:00.000Z'),
         reservationId: null,
+        rejectionCode: null,
+        checkoutHold: {
+          packageType: 'DAY_TOUR',
+          startDate: new Date('2026-10-01T00:00:00.000Z'),
+          endDate: new Date('2026-10-02T00:00:00.000Z'),
+          contactEmail: 'maria@example.com',
+          bookingSnapshot: snapshot,
+          paymentOption: 'FULL',
+        },
         unitHolds: [
           {
             accommodationUnit: {

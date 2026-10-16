@@ -54,7 +54,7 @@ describe('Seed responsibilities and reset guards', () => {
     expect(db.resortSetting.upsert).toHaveBeenCalledWith({
       where: { id: 1 },
       update: {},
-      create: { id: 1 },
+      create: { id: 1, checkoutHoldMinutes: 10 },
     });
     expect(db.user.create).not.toHaveBeenCalled();
     expect(db.reservation.create).not.toHaveBeenCalled();

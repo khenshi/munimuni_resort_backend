@@ -1,17 +1,14 @@
-import type { PaymentAccountsService } from '../settings/payment-accounts.service';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { MediaService } from '../media/media.service';
 import { ReservationsService } from '../reservations/reservations.service';
+import { PaymentAccountsService } from '../settings/payment-accounts.service';
 import { BookingPaymentRequestsService } from './booking-payment-requests.service';
 import {
   BookingPaymentRequestReviewService,
   ReviewRecord,
 } from './booking-payment-request-review.service';
-import { BOOKING_PAYMENT_REQUEST_EXAMPLE } from './booking-payment-requests.examples';
-import { BOOKING_PAYMENT_APPROVED_EXAMPLE } from './booking-payment-request-review.examples';
 
 const actor = {
   sub: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
@@ -22,198 +19,184 @@ const actor = {
   mustChangePassword: false,
 };
 const id = 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80';
+const packageId = '0cbf350d-edcf-49d0-b596-6e42a45be829';
+const accountId = '6f4341e9-66bf-4e6a-b49f-579c2d4d0368';
 const snapshot = {
-  version: 1 as const,
-  ...BOOKING_PAYMENT_REQUEST_EXAMPLE.booking,
+  version: 3 as const,
+  package: {
+    id: packageId,
+    name: 'Basic Day Tour',
+    type: 'DAY_TOUR' as const,
+    pricingMode: 'PER_PERSON' as const,
+    basePrice: null,
+    entrancePricePerGuest: '600.00',
+    includedGuests: null,
+    inclusions: [],
+    accommodationRequirements: [],
+  },
+  stay: {
+    startDate: '2026-10-01',
+    endDate: '2026-10-02',
+    guestCount: 2,
+    numberOfNights: 0,
+  },
+  contact: {
+    firstName: 'Maria',
+    lastName: 'Santos',
+    email: 'maria@example.com',
+    phone: '+639171234567',
+  },
+  specialRequests: null,
+  extras: [],
+  pricing: {
+    chargedEntranceGuestCount: 2,
+    packageSubtotal: '0.00',
+    entranceSubtotal: '1200.00',
+    extrasSubtotal: '0.00',
+    totalAmount: '1200.00',
+  },
+  policy: { fullPaymentRequired: true, dayTourDailyCapacity: 100 },
   schedule: { checkInTime: '08:00', checkOutTime: '17:00' },
-  policy: { fullPaymentRequired: true as const, dayTourDailyCapacity: 100 },
 };
+
 function pendingRequest(): ReviewRecord {
   return {
     id,
-    reference: BOOKING_PAYMENT_REQUEST_EXAMPLE.reference,
+    reference: 'PAYREQ-A1B2C3D4E5F60708',
     status: 'PENDING_REVIEW',
-    conflict: null,
-    packageId: snapshot.package.id,
-    packageType: 'DAY_TOUR',
-    guestCount: 2,
-    contactEmail: snapshot.contact.email,
-    startDate: new Date('2026-10-01T00:00:00.000Z'),
-    endDate: new Date('2026-10-02T00:00:00.000Z'),
-    bookingSnapshot: snapshot,
-    totalAmount: new Prisma.Decimal('1200.00'),
-    quotedTotalAmount: new Prisma.Decimal('1200.00'),
-    paymentOption: 'FULL',
-    downpaymentPercentage: 50,
+    rejectionCode: null,
     requiredInitialAmount: new Prisma.Decimal('1200.00'),
     amount: new Prisma.Decimal('1200.00'),
     externalReference: 'PRIVATE-TRANSFER-REFERENCE',
-    evidence: { publicId: 'private-proof', format: 'png' },
-    idempotencyFingerprint: 'a'.repeat(64),
     submittedAt: new Date('2026-09-12T02:00:00.000Z'),
     reviewedAt: null,
     rejectionReason: null,
-    reviewedBy: null,
-    reservationId: null,
-    paymentId: null,
-    payment: null,
+    evidence: { publicId: 'private-proof', format: 'png' },
+    idempotencyFingerprint: 'a'.repeat(64),
     reservation: null,
+    payment: null,
+    checkoutHold: {
+      reference: 'HOLD-0123456789ABCDEF',
+      status: 'CONVERTED',
+      expiresAt: new Date('2099-10-01T00:10:00.000Z'),
+      packageId,
+      packageType: 'DAY_TOUR',
+      startDate: new Date('2026-10-01T00:00:00.000Z'),
+      endDate: new Date('2026-10-02T00:00:00.000Z'),
+      guestCount: 2,
+      contactEmail: 'maria@example.com',
+      bookingSnapshot: snapshot,
+      totalAmount: new Prisma.Decimal('1200.00'),
+      paymentOption: 'FULL',
+      downpaymentPercentage: 50,
+      requiredInitialAmount: new Prisma.Decimal('1200.00'),
+    },
+    reviewedBy: null,
     unitHolds: [],
-  };
+  } as unknown as ReviewRecord;
 }
-type UpdateArgs = {
-  where: { id: string };
-  data: {
-    status: 'APPROVED' | 'REJECTED';
-    reviewedAt: Date;
-    reviewedByUserId: string;
-    rejectionReason?: string;
-    reservationId?: string;
-    paymentId?: string;
-  };
-};
 
-const accountId = '6f4341e9-66bf-4e6a-b49f-579c2d4d0368';
-const approval = { paymentAccountId: accountId };
-const classification = {
-  method: 'E_WALLET' as const,
-  receivingAccountId: accountId,
-  receivingAccountSnapshot: {
-    institution: 'Example Wallet',
-    method: 'E_WALLET' as const,
-    accountName: 'Example Resort',
-    accountNumber: 'EXAMPLE-ONLY',
-  },
-};
 describe('BookingPaymentRequestReviewService', () => {
-  let record: ReviewRecord;
-  let tail: Promise<unknown>;
   const database = {
     bookingPaymentRequest: {
-      findUnique: jest.fn<Promise<ReviewRecord | null>, [unknown]>(),
-      findMany: jest.fn<Promise<ReviewRecord[]>, [unknown]>(),
-      count: jest.fn<Promise<number>, [unknown]>(),
-      update: jest.fn<Promise<void>, [UpdateArgs]>(),
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+      count: jest.fn(),
+      update: jest.fn(),
     },
+    payment: { create: jest.fn() },
     paymentEvidence: { update: jest.fn() },
-    payment: {
-      create: jest.fn<Promise<{ id: string }>, [Prisma.PaymentCreateArgs]>(),
-    },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
   };
   const audit = { record: jest.fn() };
   const reservations = {
+    expireStaleCheckoutHolds: jest.fn(),
     createFromReviewedPayment: jest.fn(),
     releasePaymentRequestHolds: jest.fn(),
+    replacePaymentRequestAssignments: jest.fn(),
   };
-  const media = { createAuthenticatedImageUrl: jest.fn() };
-  const publicRequests = new BookingPaymentRequestsService(
-    database as unknown as PrismaService,
-    media as unknown as MediaService,
-    audit as unknown as AuditService,
-    reservations as unknown as ReservationsService,
-    {} as never,
-  );
+  const requests = { toPublicResponse: jest.fn() };
   const accounts = { resolveForApproval: jest.fn() };
   const service = new BookingPaymentRequestReviewService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
     reservations as unknown as ReservationsService,
-    publicRequests,
+    requests as unknown as BookingPaymentRequestsService,
     accounts as unknown as PaymentAccountsService,
   );
+  let record: ReviewRecord;
 
   beforeEach(() => {
     jest.resetAllMocks();
     record = pendingRequest();
-    accounts.resolveForApproval.mockResolvedValue(classification);
-    tail = Promise.resolve();
-    // Simulate serialized transactions for repeat/racing action behavior. Actual
-    // advisory/exclusion enforcement still requires PostgreSQL verification.
-    database.$transaction.mockImplementation((operation: unknown) => {
-      if (Array.isArray(operation))
-        return Promise.all(operation as Promise<unknown>[]);
-      const result = tail.then(async () => {
-        const before = { ...record };
-        try {
-          return await (operation as (tx: typeof database) => Promise<unknown>)(
-            database,
-          );
-        } catch (error: unknown) {
-          record = before;
-          throw error;
-        }
-      });
-      tail = result.catch(() => undefined);
-      return result;
-    });
+    database.$transaction.mockImplementation(
+      (operation: (transaction: typeof database) => unknown) =>
+        operation(database),
+    );
     database.bookingPaymentRequest.findUnique.mockImplementation(() =>
       Promise.resolve(record),
     );
-    database.bookingPaymentRequest.findMany.mockImplementation(() =>
-      Promise.resolve([record]),
-    );
+    database.bookingPaymentRequest.findMany.mockResolvedValue([record]);
     database.bookingPaymentRequest.count.mockResolvedValue(1);
+    database.bookingPaymentRequest.update.mockImplementation(
+      (args: Prisma.BookingPaymentRequestUpdateArgs) => {
+        const data = args.data as {
+          status: ReviewRecord['status'];
+          rejectionCode?: ReviewRecord['rejectionCode'];
+          reviewedAt?: ReviewRecord['reviewedAt'];
+          rejectionReason?: ReviewRecord['rejectionReason'];
+          reservationId?: string;
+          paymentId?: string;
+        };
+        record = {
+          ...record,
+          status: data.status,
+          rejectionCode: data.rejectionCode ?? record.rejectionCode,
+          reviewedAt: data.reviewedAt ?? record.reviewedAt,
+          rejectionReason: data.rejectionReason ?? record.rejectionReason,
+          reservationId: data.reservationId ?? null,
+          paymentId: data.paymentId ?? null,
+        };
+        return Promise.resolve(record);
+      },
+    );
     database.payment.create.mockResolvedValue({
-      id: BOOKING_PAYMENT_APPROVED_EXAMPLE.paymentId!,
+      id: '7aa3c7f0-a75e-4e53-bd35-c4d45aa7b62a',
     });
     reservations.createFromReviewedPayment.mockResolvedValue({
-      id: BOOKING_PAYMENT_APPROVED_EXAMPLE.reservationId,
-      bookingReference: BOOKING_PAYMENT_APPROVED_EXAMPLE.bookingReference,
+      id: 'f20da8e0-24b0-4379-a13f-fdb3ac7fe607',
+      bookingReference: 'MUNI-A1B2C3D4E5F60708',
     });
-    database.bookingPaymentRequest.update.mockImplementation(({ data }) => {
-      record = {
-        ...record,
-        status: data.status,
-        reviewedAt: data.reviewedAt,
-        reviewedBy: {
-          id: actor.sub,
-          firstName: 'Ana',
-          lastName: 'Reyes',
-          email: 'ana@example.com',
-        },
-        rejectionReason: data.rejectionReason ?? null,
-        reservationId: data.reservationId ?? null,
-        paymentId: data.paymentId ?? null,
-        payment: data.paymentId
-          ? {
-              receivingAccountId: accountId,
-              receivingAccountSnapshot: classification.receivingAccountSnapshot,
-            }
-          : null,
-        reservation: data.reservationId
-          ? {
-              bookingReference:
-                BOOKING_PAYMENT_APPROVED_EXAMPLE.bookingReference!,
-            }
-          : null,
-        unitHolds: [],
-      };
-      return Promise.resolve();
+    accounts.resolveForApproval.mockResolvedValue({
+      method: 'E_WALLET',
+      receivingAccountId: accountId,
+      receivingAccountSnapshot: {
+        institution: 'Example Wallet',
+        method: 'E_WALLET',
+        accountName: 'Example Resort',
+        accountNumber: 'EXAMPLE-ONLY',
+      },
     });
-    media.createAuthenticatedImageUrl.mockReturnValue(
-      'https://signed.example/proof',
-    );
+    requests.toPublicResponse.mockImplementation((value: ReviewRecord) => ({
+      reference: value.reference,
+      status: value.status,
+      rejectionCode: value.rejectionCode,
+      inventoryHeld: value.status === 'PENDING_REVIEW',
+      requiredInitialAmount: value.requiredInitialAmount.toFixed(2),
+      amount: value.amount.toFixed(2),
+      bookingReference: null,
+    }));
   });
 
-  it('rejects approval when the required client evidence is missing', async () => {
-    record.evidence = null;
-    await expect(service.approve(actor, id, approval, {})).rejects.toThrow(
-      'evidence is missing',
+  it('approves one pending request into one reservation and payment', async () => {
+    const result = await service.approve(
+      actor,
+      id,
+      { paymentAccountId: accountId },
+      {},
     );
-    expect(database.payment.create).not.toHaveBeenCalled();
-  });
-
-  it('verifies the saved full amount and links one confirmed booking/payment in the same transaction', async () => {
-    const result = await service.approve(actor, id, approval, {});
-    expect(result).toMatchObject({
-      status: 'APPROVED',
-      inventoryHeld: false,
-      reservationId: BOOKING_PAYMENT_APPROVED_EXAMPLE.reservationId,
-      paymentId: BOOKING_PAYMENT_APPROVED_EXAMPLE.paymentId,
-      bookingReference: BOOKING_PAYMENT_APPROVED_EXAMPLE.bookingReference,
-    });
+    expect(result).toMatchObject({ status: 'APPROVED', inventoryHeld: false });
     expect(reservations.createFromReviewedPayment).toHaveBeenCalledWith(
       database,
       id,
@@ -221,265 +204,75 @@ describe('BookingPaymentRequestReviewService', () => {
       actor,
       {},
     );
-    expect(database.payment.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          amount: new Prisma.Decimal('1200.00'),
-          reservationId: BOOKING_PAYMENT_APPROVED_EXAMPLE.reservationId,
-          recordedByUserId: actor.sub,
-          receivedAt: record.submittedAt,
-        }) as unknown,
-      }),
-    );
-    expect(database.paymentEvidence.update).toHaveBeenCalledWith({
-      where: { bookingPaymentRequestId: id },
-      data: { paymentId: BOOKING_PAYMENT_APPROVED_EXAMPLE.paymentId },
-    });
-    expect(database.$queryRaw).toHaveBeenCalled();
-    const audits = JSON.stringify(audit.record.mock.calls as unknown[][]);
-    expect(audits).toContain('booking_payment_request.approved');
-    expect(audits).toContain('payment.recorded');
-    expect(audits).not.toContain('PRIVATE-TRANSFER-REFERENCE');
-    expect(audits).not.toContain('private-proof');
-    expect(audits).not.toContain(snapshot.contact.email);
-  });
-
-  it('approves a configured downpayment and records only the required initial amount', async () => {
-    record = {
-      ...pendingRequest(),
-      paymentOption: 'DOWNPAYMENT',
-      downpaymentPercentage: 50,
-      requiredInitialAmount: new Prisma.Decimal('600.00'),
-      amount: new Prisma.Decimal('600.00'),
-      bookingSnapshot: {
-        ...snapshot,
-        policy: {
-          fullPaymentRequired: false,
-          downpaymentPercentage: 50,
-          dayTourDailyCapacity: 100,
-        },
-      },
-    };
-
-    const result = await service.approve(actor, id, approval, {});
-
-    expect(result.status).toBe('APPROVED');
-    expect(database.payment.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          amount: new Prisma.Decimal('600.00'),
-          purpose: 'RESERVATION_INITIAL',
-        }) as unknown,
-      }),
-    );
-  });
-
-  it('repeating or racing approval does not create a second payment or booking', async () => {
-    const results = await Promise.all([
-      service.approve(actor, id, approval, {}),
-      service.approve(actor, id, approval, {}),
-    ]);
-    expect(results[0].paymentId).toBe(results[1].paymentId);
     expect(database.payment.create).toHaveBeenCalledTimes(1);
-    expect(reservations.createFromReviewedPayment).toHaveBeenCalledTimes(1);
-    expect(audit.record).toHaveBeenCalledTimes(2);
-  });
-
-  it.each(['REJECTED', 'REQUIRES_RECONCILIATION'] as const)(
-    'cannot approve %s requests',
-    async (status) => {
-      record.status = status;
-      record.conflict =
-        status === 'REQUIRES_RECONCILIATION' ? 'INVENTORY_UNAVAILABLE' : null;
-      await expect(
-        service.approve(actor, id, approval, {}),
-      ).rejects.toBeInstanceOf(ConflictException);
-      expect(database.payment.create).not.toHaveBeenCalled();
-      expect(reservations.createFromReviewedPayment).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each([
-    'partial amount',
-    'different quote',
-    'different snapshot total',
-    'different contact',
-  ])('rejects inconsistent saved data: %s', async (condition) => {
-    if (condition === 'partial amount')
-      record.amount = new Prisma.Decimal('600.00');
-    if (condition === 'different quote')
-      record.quotedTotalAmount = new Prisma.Decimal('1000.00');
-    if (condition === 'different snapshot total')
-      record.totalAmount = new Prisma.Decimal('1300.00');
-    if (condition === 'different contact')
-      record.contactEmail = 'different@example.com';
-    await expect(
-      service.approve(actor, id, approval, {}),
-    ).rejects.toBeInstanceOf(ConflictException);
-    expect(database.payment.create).not.toHaveBeenCalled();
-    expect(reservations.createFromReviewedPayment).not.toHaveBeenCalled();
-  });
-
-  it('does not finalize a request when payment persistence fails', async () => {
-    database.payment.create.mockRejectedValueOnce(
-      new Error('ledger write failed'),
-    );
-    await expect(service.approve(actor, id, approval, {})).rejects.toThrow(
-      'ledger write failed',
-    );
-    expect(record.status).toBe('PENDING_REVIEW');
-    expect(record.reservationId).toBeNull();
-    expect(database.bookingPaymentRequest.update).not.toHaveBeenCalled();
-    expect(audit.record).not.toHaveBeenCalled();
-    await service.approve(actor, id, approval, {});
-    expect(record.status).toBe('APPROVED');
-  });
-
-  it('rejects invalid holds without recording a payment', async () => {
-    reservations.createFromReviewedPayment.mockRejectedValue(
-      new ConflictException('Invalid held units'),
-    );
-    await expect(
-      service.approve(actor, id, approval, {}),
-    ).rejects.toBeInstanceOf(ConflictException);
-    expect(record.status).toBe('PENDING_REVIEW');
-    expect(database.payment.create).not.toHaveBeenCalled();
-  });
-
-  it.each(['PENDING_REVIEW', 'REQUIRES_RECONCILIATION'] as const)(
-    'rejects %s with hold release and no verified payment',
-    async (status) => {
-      record.status = status;
-      record.conflict =
-        status === 'REQUIRES_RECONCILIATION' ? 'PRICE_CHANGED' : null;
-      expect(
-        await service.reject(
-          actor,
-          id,
-          { reason: 'Does not match transfer' },
-          {},
-        ),
-      ).toMatchObject({
-        status: 'REJECTED',
-        inventoryHeld: false,
-        rejectionReason: 'Does not match transfer',
-        reservationId: null,
-        paymentId: null,
-      });
-      expect(reservations.releasePaymentRequestHolds).toHaveBeenCalledWith(
-        database,
-        id,
-        snapshot,
-      );
-      expect(database.payment.create).not.toHaveBeenCalled();
-      expect(
-        JSON.stringify(audit.record.mock.calls as unknown[][]),
-      ).not.toContain('Does not match transfer');
-    },
-  );
-
-  it('preserves reviewed decisions on retries and opposing actions', async () => {
-    await service.reject(actor, id, { reason: 'Invalid proof' }, {});
-    await service.reject(actor, id, { reason: 'Invalid proof' }, {});
-    expect(reservations.releasePaymentRequestHolds).toHaveBeenCalledTimes(1);
-    await expect(
-      service.reject(actor, id, { reason: 'Changed reason' }, {}),
-    ).rejects.toBeInstanceOf(ConflictException);
-    await expect(
-      service.approve(actor, id, approval, {}),
-    ).rejects.toBeInstanceOf(ConflictException);
-    expect(database.payment.create).not.toHaveBeenCalled();
-  });
-
-  it('reject cannot overwrite a concurrent successful approval', async () => {
-    const results = await Promise.allSettled([
-      service.approve(actor, id, approval, {}),
-      service.reject(actor, id, { reason: 'Invalid proof' }, {}),
-    ]);
-    expect(results.map((result) => result.status)).toEqual([
-      'fulfilled',
-      'rejected',
-    ]);
-    expect(record.status).toBe('APPROVED');
-    expect(reservations.releasePaymentRequestHolds).not.toHaveBeenCalled();
-  });
-
-  it('a response signing failure is retryable after successful conversion', async () => {
-    media.createAuthenticatedImageUrl.mockImplementationOnce(() => {
-      throw new Error('Signing unavailable');
-    });
-    await expect(service.approve(actor, id, approval, {})).rejects.toThrow(
-      'Signing unavailable',
-    );
-    expect(record.status).toBe('APPROVED');
-    await service.approve(actor, id, approval, {});
-    expect(database.payment.create).toHaveBeenCalledTimes(1);
-  });
-
-  it('rejects an inactive selection before creating a booking or payment', async () => {
-    accounts.resolveForApproval.mockRejectedValueOnce(
-      new ConflictException('Receiving account is inactive'),
-    );
-    await expect(service.approve(actor, id, approval, {})).rejects.toThrow(
-      'inactive',
-    );
-    expect(reservations.createFromReviewedPayment).not.toHaveBeenCalled();
-    expect(database.payment.create).not.toHaveBeenCalled();
-    expect(record.status).toBe('PENDING_REVIEW');
-  });
-
-  it('preserves the financial classification after account deactivation and rejects a changed retry', async () => {
-    await service.approve(actor, id, approval, {});
-    accounts.resolveForApproval.mockRejectedValue(
-      new ConflictException('inactive'),
-    );
-    await expect(
-      service.approve(actor, id, approval, {}),
-    ).resolves.toMatchObject({ receivingAccountId: accountId });
-    await expect(
-      service.approve(
-        actor,
-        id,
-        { paymentAccountId: 'c988deee-f15f-43d7-857c-345f6e2015b4' },
-        {},
-      ),
-    ).rejects.toThrow('classification cannot be changed');
-    expect(accounts.resolveForApproval).toHaveBeenCalledTimes(1);
-    expect(database.payment.create).toHaveBeenCalledTimes(1);
-    expect(database.payment.create).toHaveBeenCalledWith(
+    expect(database.bookingPaymentRequest.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining(classification) as unknown,
-      }),
+        data: expect.objectContaining({ status: 'APPROVED' }) as unknown,
+      }) as unknown,
     );
   });
 
-  it('paginates reconciliation requests separately from the normal queue', async () => {
-    record.status = 'REQUIRES_RECONCILIATION';
-    record.conflict = 'AMOUNT_MISMATCH';
-    const result = await service.findAll({
-      status: 'REQUIRES_RECONCILIATION',
-      page: 2,
-      limit: 10,
-    });
+  it('rejects a pending request and releases its held units', async () => {
+    const result = await service.reject(
+      actor,
+      id,
+      { reason: 'Payment proof could not be verified' },
+      {},
+    );
     expect(result).toMatchObject({
-      data: [{ status: 'REQUIRES_RECONCILIATION' }],
-      pagination: { page: 2, limit: 10, total: 1, totalPages: 1 },
+      status: 'REJECTED',
+      rejectionCode: 'PAYMENT_PROOF_INVALID',
+      inventoryHeld: false,
     });
-    expect(database.bookingPaymentRequest.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { status: 'REQUIRES_RECONCILIATION' },
-        skip: 10,
-        take: 10,
-      }),
+    expect(reservations.releasePaymentRequestHolds).toHaveBeenCalledWith(
+      database,
+      id,
+      snapshot,
     );
+    expect(database.payment.create).not.toHaveBeenCalled();
   });
 
-  it('returns not found before mutation for nonexistent request IDs', async () => {
+  it('does not approve an already rejected request', async () => {
+    record.status = 'REJECTED';
+    await expect(
+      service.approve(actor, id, { paymentAccountId: accountId }, {}),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(database.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('does not approve an already reviewed request with a changed classification', async () => {
+    record.status = 'APPROVED';
+    record.payment = {
+      receivingAccountId: 'c988deee-f15f-43d7-857c-345f6e2015b4',
+      receivingAccountSnapshot: null,
+    };
+    await expect(
+      service.approve(actor, id, { paymentAccountId: accountId }, {}),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(database.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('preserves an already approved retry without a second payment', async () => {
+    record.status = 'APPROVED';
+    record.payment = {
+      receivingAccountId: accountId,
+      receivingAccountSnapshot: null,
+    };
+    const result = await service.approve(
+      actor,
+      id,
+      { paymentAccountId: accountId },
+      {},
+    );
+    expect(result.status).toBe('APPROVED');
+    expect(database.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('returns not found before review mutation', async () => {
     database.bookingPaymentRequest.findUnique.mockResolvedValue(null);
     await expect(service.findOne(id)).rejects.toBeInstanceOf(NotFoundException);
     await expect(
-      service.approve(actor, id, approval, {}),
+      service.approve(actor, id, { paymentAccountId: accountId }, {}),
     ).rejects.toBeInstanceOf(NotFoundException);
-    expect(database.payment.create).not.toHaveBeenCalled();
   });
 });

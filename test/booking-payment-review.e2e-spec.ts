@@ -12,7 +12,7 @@ import { BookingPaymentRequestReviewService } from '../src/payments/booking-paym
 import {
   BOOKING_PAYMENT_APPROVED_EXAMPLE,
   BOOKING_PAYMENT_REJECTED_EXAMPLE,
-  BOOKING_PAYMENT_RECONCILIATION_REVIEW_EXAMPLE,
+  BOOKING_PAYMENT_REJECTED_LATE_REVIEW_EXAMPLE,
   BOOKING_PAYMENT_REVIEW_EXAMPLE,
   BOOKING_PAYMENT_REVIEW_QUEUE_EXAMPLE,
 } from '../src/payments/booking-payment-request-review.examples';
@@ -88,7 +88,7 @@ describe('Booking payment review routes (e2e)', () => {
     expect(reviews.reject).not.toHaveBeenCalled();
   });
 
-  it('validates and filters pending/reconciliation queues with pagination', async () => {
+  it('validates and filters pending/rejected queues with pagination', async () => {
     await request(app.getHttpServer())
       .get('/api/v1/booking-payment-requests?status=INVALID')
       .set('Authorization', `Bearer ${reviewToken}`)
@@ -100,16 +100,14 @@ describe('Booking payment review routes (e2e)', () => {
       .expect(BOOKING_PAYMENT_REVIEW_QUEUE_EXAMPLE);
     reviews.findAll.mockResolvedValue({
       ...BOOKING_PAYMENT_REVIEW_QUEUE_EXAMPLE,
-      data: [BOOKING_PAYMENT_RECONCILIATION_REVIEW_EXAMPLE],
+      data: [BOOKING_PAYMENT_REJECTED_LATE_REVIEW_EXAMPLE],
     });
     await request(app.getHttpServer())
-      .get(
-        '/api/v1/booking-payment-requests?status=REQUIRES_RECONCILIATION&page=2&limit=10',
-      )
+      .get('/api/v1/booking-payment-requests?status=REJECTED&page=2&limit=10')
       .set('Authorization', `Bearer ${reviewToken}`)
       .expect(200);
     expect(reviews.findAll).toHaveBeenLastCalledWith({
-      status: 'REQUIRES_RECONCILIATION',
+      status: 'REJECTED',
       page: 2,
       limit: 10,
     });

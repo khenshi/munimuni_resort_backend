@@ -61,10 +61,10 @@ const assignmentSelect = {
       id: true,
       reference: true,
       status: true,
-      conflict: true,
-      startDate: true,
-      endDate: true,
-      bookingSnapshot: true,
+      rejectionCode: true,
+      checkoutHold: {
+        select: { startDate: true, endDate: true, bookingSnapshot: true },
+      },
     },
   },
 } satisfies Prisma.ReservationUnitAssignmentSelect;
@@ -372,7 +372,7 @@ export class UnitDeactivationService {
     let invalid = !reservation && !request;
     if (request) {
       const snapshot = bookingPaymentSnapshotSchema.safeParse(
-        request.bookingSnapshot,
+        request.checkoutHold.bookingSnapshot,
       );
       const requirement = snapshot.success
         ? snapshot.data.package.accommodationRequirements.find(
@@ -383,17 +383,25 @@ export class UnitDeactivationService {
       invalid =
         !requirement ||
         request.status !== 'PENDING_REVIEW' ||
-        request.conflict !== null;
+        request.rejectionCode !== null;
     }
     if (reservation)
       invalid =
         !['CONFIRMED', 'CHECKED_IN'].includes(reservation.status) ||
         row.reservationRequirement?.accommodationTypeId !== typeId;
     const owner = reservation ?? request;
+    const ownerDates = reservation
+      ? { startDate: reservation.startDate, endDate: reservation.endDate }
+      : request
+        ? {
+            startDate: request.checkoutHold.startDate,
+            endDate: request.checkoutHold.endDate,
+          }
+        : null;
     if (
-      owner &&
-      (owner.startDate.getTime() !== row.startDate.getTime() ||
-        owner.endDate.getTime() !== row.endDate.getTime())
+      ownerDates &&
+      (ownerDates.startDate.getTime() !== row.startDate.getTime() ||
+        ownerDates.endDate.getTime() !== row.endDate.getTime())
     )
       invalid = true;
     return {

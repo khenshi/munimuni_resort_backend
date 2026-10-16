@@ -254,8 +254,9 @@ export class NotificationPublisherService {
     if (input.targetType === 'BOOKING_PAYMENT_REQUEST') {
       const request = await tx.bookingPaymentRequest.findUniqueOrThrow({
         where: { id: input.targetId },
+        include: { checkoutHold: { select: { contactEmail: true } } },
       });
-      email = request.contactEmail;
+      email = request.checkoutHold.contactEmail;
       reference = request.reference;
       status = request.status;
       revision = request.status;
@@ -311,9 +312,7 @@ export class NotificationPublisherService {
     let message = `${reference}: ${title.toLowerCase()}. ${statusLabel}: ${status.toLowerCase().replaceAll('_', ' ')}.${suffix}`;
     if (input.action === 'booking_payment_request.submitted')
       message +=
-        status === 'REQUIRES_RECONCILIATION'
-          ? ' Staff reconciliation is required; your booking is not confirmed.'
-          : ' Payment proof is awaiting review; your booking is not confirmed.';
+        ' Payment proof is awaiting review; your booking is not confirmed.';
     const users = await tx.user.findMany({
       where: {
         status: 'ACTIVE',

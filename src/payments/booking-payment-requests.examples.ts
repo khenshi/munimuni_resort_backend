@@ -5,7 +5,7 @@ export const BOOKING_PAYMENT_REQUEST_EXAMPLE: BookingPaymentRequestResponseDto =
   {
     reference: 'PAYREQ-A1B2C3D4E5F60708',
     status: 'PENDING_REVIEW',
-    conflict: null,
+    rejectionCode: null,
     inventoryHeld: true,
     quotedTotalAmount: '1200.00',
     totalAmount: '1200.00',
@@ -61,10 +61,10 @@ export const BOOKING_PAYMENT_REQUEST_EXAMPLE: BookingPaymentRequestResponseDto =
     },
   };
 
-export const BOOKING_PAYMENT_RECONCILIATION_EXAMPLE: BookingPaymentRequestResponseDto =
+export const BOOKING_PAYMENT_REJECTED_LATE_EXAMPLE: BookingPaymentRequestResponseDto =
   {
     ...BOOKING_PAYMENT_REQUEST_EXAMPLE,
-    status: 'REQUIRES_RECONCILIATION',
-    conflict: 'INVENTORY_UNAVAILABLE',
+    status: 'REJECTED',
+    rejectionCode: 'PAYMENT_WINDOW_EXPIRED',
     inventoryHeld: false,
   };

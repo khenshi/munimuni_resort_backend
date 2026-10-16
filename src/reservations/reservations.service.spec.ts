@@ -20,10 +20,15 @@ describe('ReservationsService availability', () => {
       findFirst: jest.fn(),
     },
     reservationAccommodationRequirement: { groupBy: jest.fn() },
-    bookingPaymentRequest: { aggregate: jest.fn() },
+    bookingPaymentRequest: { aggregate: jest.fn(), findMany: jest.fn() },
     reservationUnitAssignment: {
       findMany: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    checkoutHold: {
+      findMany: jest.fn(),
+      aggregate: jest.fn(),
       updateMany: jest.fn(),
     },
     $queryRaw: jest.fn(),
@@ -55,7 +60,12 @@ describe('ReservationsService availability', () => {
     database.bookingPaymentRequest.aggregate.mockResolvedValue({
       _sum: { guestCount: 0 },
     });
+    database.bookingPaymentRequest.findMany.mockResolvedValue([]);
     database.reservationUnitAssignment.findMany.mockResolvedValue([]);
+    database.checkoutHold.findMany.mockResolvedValue([]);
+    database.checkoutHold.aggregate.mockResolvedValue({
+      _sum: { guestCount: 0 },
+    });
     database.$transaction.mockImplementation(
       (operation: (transaction: typeof database) => unknown) =>
         Promise.resolve(operation(database)),
@@ -412,9 +422,9 @@ describe('ReservationsService availability', () => {
     database.reservation.aggregate.mockResolvedValue({
       _sum: { guestCount: 90 },
     });
-    database.bookingPaymentRequest.aggregate.mockResolvedValue({
-      _sum: { guestCount: 8 },
-    });
+    database.bookingPaymentRequest.findMany.mockResolvedValue([
+      { checkoutHold: { guestCount: 8 } },
+    ]);
     const result = await service.checkPackageAvailability('basic-day-tour', {
       startDate: '2026-10-01',
       guestCount: 3,
@@ -423,13 +433,15 @@ describe('ReservationsService availability', () => {
       available: false,
       dayTourCapacity: { reserved: 98, remaining: 2 },
     });
-    expect(database.bookingPaymentRequest.aggregate).toHaveBeenCalledWith({
+    expect(database.bookingPaymentRequest.findMany).toHaveBeenCalledWith({
       where: {
-        packageType: 'DAY_TOUR',
-        startDate: new Date('2026-10-01T00:00:00.000Z'),
         status: 'PENDING_REVIEW',
+        checkoutHold: {
+          packageType: 'DAY_TOUR',
+          startDate: new Date('2026-10-01T00:00:00.000Z'),
+        },
       },
-      _sum: { guestCount: true },
+      select: { checkoutHold: { select: { guestCount: true } } },
     });
   });
 

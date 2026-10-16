@@ -1,15 +1,11 @@
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
-  blockingUnitAssignmentsWhere,
-  findOverdueOccupiedUnits,
-} from '../reservations/unit-occupancy';
-import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
-  Optional,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
@@ -21,7 +17,6 @@ import { MediaProviderError, MediaUploadResult } from '../media/media.types';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   bookingPaymentSnapshotSchema,
-  BookingPaymentSnapshot,
   snapshotStayTimes,
 } from '../reservations/booking-payment-snapshot';
 import { toStaySchedule } from '../reservations/stay-schedule';
@@ -33,22 +28,40 @@ import {
 } from './dto/booking-payment-requests.dto';
 
 export const bookingPaymentRequestSelect = {
+  id: true,
   reference: true,
   status: true,
-  conflict: true,
-  bookingSnapshot: true,
-  quotedTotalAmount: true,
-  totalAmount: true,
-  paymentOption: true,
-  downpaymentPercentage: true,
+  rejectionCode: true,
   requiredInitialAmount: true,
   amount: true,
+  externalReference: true,
   submittedAt: true,
   reviewedAt: true,
   rejectionReason: true,
   evidence: { select: { publicId: true, format: true } },
   idempotencyFingerprint: true,
   reservation: { select: { bookingReference: true } },
+  checkoutHold: {
+    select: {
+      reference: true,
+      status: true,
+      bookingSnapshot: true,
+      totalAmount: true,
+      paymentOption: true,
+      downpaymentPercentage: true,
+      requiredInitialAmount: true,
+      expiresAt: true,
+    },
+  },
+  unitHolds: {
+    where: { blocksAvailability: true },
+    select: {
+      id: true,
+      accommodationUnit: {
+        select: { id: true, code: true, name: true, accommodationTypeId: true },
+      },
+    },
+  },
 } satisfies Prisma.BookingPaymentRequestSelect;
 export type RequestRecord = Prisma.BookingPaymentRequestGetPayload<{
   select: typeof bookingPaymentRequestSelect;
@@ -74,18 +87,15 @@ export class BookingPaymentRequestsService {
     if (!file?.buffer?.length)
       throw new BadRequestException('One payment proof file is required');
     const fingerprint = this.fingerprint(dto, file.buffer);
-    const fingerprints = [fingerprint];
     const existing = await this.prisma.bookingPaymentRequest.findUnique({
       where: { idempotencyKey: dto.idempotencyKey },
       select: bookingPaymentRequestSelect,
     });
-    if (existing)
-      return this.toPublicResponse(
-        this.resolveExisting(existing, fingerprints),
-      );
+    if (existing) {
+      this.resolveExisting(existing, fingerprint);
+      return this.toPublicResponse(existing);
+    }
 
-    // Upload/validation happens before transaction locks, never as evidence of
-    // verified money. The private asset is cleaned up if persistence fails.
     const id = randomUUID();
     const uploaded = await this.uploadProof(file, id);
     let result: { record: RequestRecord; reused: boolean };
@@ -101,66 +111,59 @@ export class BookingPaymentRequestsService {
               select: bookingPaymentRequestSelect,
             },
           );
-          if (concurrent)
-            return {
-              record: this.resolveExisting(concurrent, fingerprints),
-              reused: true,
-            };
-
-          const { snapshot, available } =
-            await this.reservations.preparePaymentRequest(transaction, dto);
-          const total = snapshot.pricing.totalAmount;
-          const paymentOption = dto.paymentOption ?? 'FULL';
-          const downpaymentPercentage =
-            snapshot.policy.downpaymentPercentage ?? 50;
-          const requiredInitialAmount =
-            paymentOption === 'FULL'
-              ? new Prisma.Decimal(total)
-              : new Prisma.Decimal(total)
-                  .mul(downpaymentPercentage)
-                  .div(100)
-                  .toDecimalPlaces(2);
-          if (new Prisma.Decimal(total).lessThanOrEqualTo(0)) {
-            throw new ConflictException(
-              'Package pricing must have a positive booking total',
-            );
+          if (concurrent) {
+            this.resolveExisting(concurrent, fingerprint);
+            return { record: concurrent, reused: true };
           }
-          let conflict:
-            | 'PRICE_CHANGED'
-            | 'AMOUNT_MISMATCH'
-            | 'INVENTORY_UNAVAILABLE'
-            | null =
-            dto.quotedTotalAmount !== total
-              ? 'PRICE_CHANGED'
-              : new Prisma.Decimal(dto.amount).equals(requiredInitialAmount)
-                ? !available
-                  ? 'INVENTORY_UNAVAILABLE'
-                  : null
-                : 'AMOUNT_MISMATCH';
-          const units = conflict
-            ? []
-            : await this.selectUnits(transaction, snapshot);
-          if (!conflict && units === null) conflict = 'INVENTORY_UNAVAILABLE';
-          const record = await transaction.bookingPaymentRequest.create({
+
+          await this.reservations.expireStaleCheckoutHolds(transaction);
+          const hold = await transaction.checkoutHold.findUnique({
+            where: { reference: dto.holdReference },
+            select: {
+              id: true,
+              status: true,
+              bookingSnapshot: true,
+              totalAmount: true,
+              paymentOption: true,
+              downpaymentPercentage: true,
+              requiredInitialAmount: true,
+              expiresAt: true,
+              paymentRequest: { select: { id: true } },
+            },
+          });
+          if (!hold) throw new NotFoundException('Checkout hold not found');
+          if (hold.paymentRequest)
+            throw new ConflictException(
+              'Checkout hold already has a payment request',
+            );
+
+          const active =
+            hold.status === 'ACTIVE' && hold.expiresAt.getTime() > Date.now();
+          const amountMatches = new Prisma.Decimal(dto.amount).equals(
+            hold.requiredInitialAmount,
+          );
+          const rejectionCode = !active
+            ? 'PAYMENT_WINDOW_EXPIRED'
+            : !amountMatches
+              ? 'AMOUNT_MISMATCH'
+              : null;
+          const status = rejectionCode ? 'REJECTED' : 'PENDING_REVIEW';
+          const request = await transaction.bookingPaymentRequest.create({
             data: {
               id,
               reference: `PAYREQ-${randomBytes(8).toString('hex').toUpperCase()}`,
-              status: conflict ? 'REQUIRES_RECONCILIATION' : 'PENDING_REVIEW',
-              conflict,
-              packageId: snapshot.package.id,
-              packageType: snapshot.package.type,
-              startDate: new Date(`${snapshot.stay.startDate}T00:00:00.000Z`),
-              endDate: new Date(`${snapshot.stay.endDate}T00:00:00.000Z`),
-              guestCount: snapshot.stay.guestCount,
-              contactEmail: dto.email,
-              bookingSnapshot: snapshot,
-              quotedTotalAmount: dto.quotedTotalAmount,
-              totalAmount: total,
-              paymentOption,
-              downpaymentPercentage,
-              requiredInitialAmount,
+              status,
+              checkoutHoldId: hold.id,
+              requiredInitialAmount: hold.requiredInitialAmount,
               amount: dto.amount,
-              externalReference: dto.externalReference ?? null,
+              externalReference: dto.externalReference,
+              rejectionCode,
+              reviewedAt: rejectionCode ? new Date() : null,
+              rejectionReason: rejectionCode
+                ? rejectionCode === 'PAYMENT_WINDOW_EXPIRED'
+                  ? 'Payment proof was submitted after the checkout window expired'
+                  : 'Submitted payment amount does not match the required amount'
+                : null,
               evidence: {
                 create: {
                   providerAssetId: uploaded.providerAssetId,
@@ -174,34 +177,38 @@ export class BookingPaymentRequestsService {
               },
               idempotencyKey: dto.idempotencyKey,
               idempotencyFingerprint: fingerprint,
-              unitHolds:
-                !conflict && units?.length
-                  ? {
-                      create: units.map((accommodationUnitId) => ({
-                        accommodationUnitId,
-                        startDate: new Date(
-                          `${snapshot.stay.startDate}T00:00:00.000Z`,
-                        ),
-                        endDate: new Date(
-                          `${snapshot.stay.endDate}T00:00:00.000Z`,
-                        ),
-                        blocksAvailability: true,
-                      })),
-                    }
-                  : undefined,
             },
             select: bookingPaymentRequestSelect,
           });
+          await transaction.checkoutHold.update({
+            where: { id: hold.id },
+            data: {
+              status: 'CONVERTED',
+              convertedAt: new Date(),
+              ...(active ? {} : { expiredAt: hold.expiresAt }),
+            },
+          });
+          if (status === 'PENDING_REVIEW') {
+            await transaction.reservationUnitAssignment.updateMany({
+              where: { checkoutHoldId: hold.id },
+              data: { checkoutHoldId: null, bookingPaymentRequestId: id },
+            });
+          } else {
+            await transaction.reservationUnitAssignment.updateMany({
+              where: { checkoutHoldId: hold.id, blocksAvailability: true },
+              data: { blocksAvailability: false },
+            });
+          }
           await this.audit.record(
             {
               action: 'booking_payment_request.submitted',
               targetType: 'BOOKING_PAYMENT_REQUEST',
               targetId: id,
               details: {
-                packageId: snapshot.package.id,
-                status: record.status,
-                conflict,
-                inventoryHeld: !conflict,
+                checkoutHoldReference: dto.holdReference,
+                status,
+                rejectionCode,
+                inventoryHeld: status === 'PENDING_REVIEW',
               },
               context,
             },
@@ -212,13 +219,13 @@ export class BookingPaymentRequestsService {
             targetType: 'BOOKING_PAYMENT_REQUEST',
             targetId: id,
             details: {
-              packageId: snapshot.package.id,
-              status: record.status,
-              conflict,
-              inventoryHeld: !conflict,
+              checkoutHoldReference: dto.holdReference,
+              status,
+              rejectionCode,
+              inventoryHeld: status === 'PENDING_REVIEW',
             },
           });
-          return { record, reused: false };
+          return { record: request, reused: false };
         },
         { timeout: 10_000 },
       );
@@ -234,15 +241,14 @@ export class BookingPaymentRequestsService {
           where: { idempotencyKey: dto.idempotencyKey },
           select: bookingPaymentRequestSelect,
         });
-        if (winner)
-          return this.toPublicResponse(
-            this.resolveExisting(winner, fingerprints),
-          );
+        if (winner) {
+          this.resolveExisting(winner, fingerprint);
+          return this.toPublicResponse(winner);
+        }
       }
       throw error;
     }
     if (result.reused) await this.cleanup(uploaded.publicId, id);
-    // Signing failure must not delete proof that has already been committed.
     return this.toPublicResponse(result.record);
   }
 
@@ -257,77 +263,58 @@ export class BookingPaymentRequestsService {
     return this.toPublicResponse(record);
   }
 
-  private async selectUnits(
-    transaction: Prisma.TransactionClient,
-    snapshot: BookingPaymentSnapshot,
-  ): Promise<string[] | null> {
-    const requirements = snapshot.package.accommodationRequirements;
-    if (!requirements.length) return [];
-    let candidates = await transaction.accommodationUnit.findMany({
-      where: {
-        status: 'ACTIVE',
-        accommodationTypeId: {
-          in: requirements.map((item) => item.accommodationTypeId),
-        },
-      },
-      select: { id: true, accommodationTypeId: true },
-      orderBy: [{ code: 'asc' }, { id: 'asc' }],
-    });
-    for (const unitId of candidates.map((item) => item.id).sort()) {
-      await transaction.$queryRaw(
-        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-unit:${unitId}`}, 0))::text AS lock`,
-      );
-    }
-    candidates = await transaction.accommodationUnit.findMany({
-      where: {
-        id: { in: candidates.map((item) => item.id) },
-        status: 'ACTIVE',
-      },
-      select: { id: true, accommodationTypeId: true },
-      orderBy: [{ code: 'asc' }, { id: 'asc' }],
-    });
-    const overlaps = await transaction.reservationUnitAssignment.findMany({
-      where: blockingUnitAssignmentsWhere(
-        candidates.map((item) => item.id),
-        new Date(snapshot.stay.startDate + 'T00:00:00.000Z'),
-        new Date(snapshot.stay.endDate + 'T00:00:00.000Z'),
-      ),
-      select: { accommodationUnitId: true },
-    });
-    const unavailable = new Set(
-      overlaps.map((item) => item.accommodationUnitId),
+  toPublicResponse(record: RequestRecord): BookingPaymentRequestResponseDto {
+    const snapshot = bookingPaymentSnapshotSchema.parse(
+      record.checkoutHold.bookingSnapshot,
     );
-    const overdue = await findOverdueOccupiedUnits(
-      transaction,
-      requirements.map((item) => item.accommodationTypeId),
-    );
-    overdue.forEach((row) => unavailable.add(row.accommodationUnitId));
-    const selected: string[] = [];
-    for (const requirement of requirements) {
-      const available = candidates.filter(
-        (item) =>
-          item.accommodationTypeId === requirement.accommodationTypeId &&
-          !unavailable.has(item.id),
-      );
-      if (available.length < requirement.quantity) return null;
-      const ids = available
-        .slice(0, requirement.quantity)
-        .map((item) => item.id);
-      ids.forEach((unitId) => unavailable.add(unitId));
-      selected.push(...ids);
-    }
-    return selected;
+    if (!record.evidence)
+      throw new ConflictException('Booking payment evidence is missing');
+    const proofExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
+    return {
+      reference: record.reference,
+      status: record.status,
+      rejectionCode: record.rejectionCode,
+      inventoryHeld: record.status === 'PENDING_REVIEW',
+      quotedTotalAmount: record.checkoutHold.totalAmount.toFixed(2),
+      totalAmount: record.checkoutHold.totalAmount.toFixed(2),
+      paymentOption: record.checkoutHold.paymentOption,
+      downpaymentPercentage: record.checkoutHold.downpaymentPercentage,
+      requiredInitialAmount: record.requiredInitialAmount.toFixed(2),
+      amount: record.amount.toFixed(2),
+      booking: {
+        package: snapshot.package,
+        stay: snapshot.stay,
+        contact: snapshot.contact,
+        specialRequests: snapshot.specialRequests,
+        extras: snapshot.extras,
+        pricing: snapshot.pricing,
+        schedule: toStaySchedule(
+          snapshot.package.type,
+          snapshot.stay.startDate,
+          snapshot.stay.endDate,
+          snapshotStayTimes(snapshot),
+        ),
+      },
+      submittedAt: record.submittedAt.toISOString(),
+      reviewedAt: record.reviewedAt?.toISOString() ?? null,
+      rejectionReason: record.rejectionReason,
+      bookingReference: record.reservation?.bookingReference ?? null,
+      proof: {
+        url: this.proofUrl(
+          record.evidence.publicId,
+          record.evidence.format,
+          Math.floor(proofExpiresAt.getTime() / 1000),
+        ),
+        expiresAt: proofExpiresAt.toISOString(),
+      },
+    };
   }
 
-  private resolveExisting(
-    record: RequestRecord,
-    fingerprints: string[],
-  ): RequestRecord {
-    if (!fingerprints.includes(record.idempotencyFingerprint))
+  private resolveExisting(record: RequestRecord, fingerprint: string): void {
+    if (record.idempotencyFingerprint !== fingerprint)
       throw new ConflictException(
-        'Idempotency key was already used for a different checkout submission',
+        'Idempotency key was already used for a different payment submission',
       );
-    return record;
   }
 
   private fingerprint(
@@ -337,77 +324,13 @@ export class BookingPaymentRequestsService {
     return createHash('sha256')
       .update(
         JSON.stringify([
-          dto.packageId,
-          dto.startDate,
-          dto.endDate ?? null,
-          dto.guestCount,
-          dto.firstName,
-          dto.lastName,
-          dto.email,
-          dto.phone,
-          dto.specialRequests ?? null,
-          dto.selectedExtras,
-          dto.quotedTotalAmount,
-          dto.paymentOption ?? 'FULL',
+          dto.holdReference,
           dto.amount,
-          dto.externalReference ?? null,
+          dto.externalReference,
           createHash('sha256').update(buffer).digest('hex'),
         ]),
       )
       .digest('hex');
-  }
-
-  toPublicResponse(record: RequestRecord): BookingPaymentRequestResponseDto {
-    const snapshot = bookingPaymentSnapshotSchema.parse(record.bookingSnapshot);
-    const paymentOption = record.paymentOption ?? 'FULL';
-    const downpaymentPercentage = record.downpaymentPercentage ?? 50;
-    const requiredInitialAmount =
-      record.requiredInitialAmount ??
-      (record.paymentOption === 'DOWNPAYMENT'
-        ? record.amount
-        : record.totalAmount);
-    const booking = {
-      package: snapshot.package,
-      stay: snapshot.stay,
-      contact: snapshot.contact,
-      specialRequests: snapshot.specialRequests,
-      extras: snapshot.extras,
-      pricing: snapshot.pricing,
-      schedule: toStaySchedule(
-        snapshot.package.type,
-        snapshot.stay.startDate,
-        snapshot.stay.endDate,
-        snapshotStayTimes(snapshot),
-      ),
-    };
-    if (!record.evidence)
-      throw new ConflictException('Booking payment evidence is missing');
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-    return {
-      reference: record.reference,
-      status: record.status,
-      conflict: record.conflict,
-      inventoryHeld: record.status === 'PENDING_REVIEW',
-      quotedTotalAmount: record.quotedTotalAmount.toFixed(2),
-      totalAmount: record.totalAmount.toFixed(2),
-      paymentOption,
-      downpaymentPercentage,
-      requiredInitialAmount: requiredInitialAmount.toFixed(2),
-      amount: record.amount.toFixed(2),
-      booking,
-      submittedAt: record.submittedAt.toISOString(),
-      reviewedAt: record.reviewedAt?.toISOString() ?? null,
-      rejectionReason: record.rejectionReason,
-      bookingReference: record.reservation?.bookingReference ?? null,
-      proof: {
-        url: this.proofUrl(
-          record.evidence.publicId,
-          record.evidence.format,
-          Math.floor(expiresAt.getTime() / 1000),
-        ),
-        expiresAt: expiresAt.toISOString(),
-      },
-    };
   }
 
   private async uploadProof(

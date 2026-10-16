@@ -1,6 +1,6 @@
 import {
   BOOKING_PAYMENT_REQUEST_EXAMPLE,
-  BOOKING_PAYMENT_RECONCILIATION_EXAMPLE,
+  BOOKING_PAYMENT_REJECTED_LATE_EXAMPLE,
 } from './booking-payment-requests.examples';
 import type {
   StaffBookingPaymentRequestListResponseDto,
@@ -52,10 +52,10 @@ export const BOOKING_PAYMENT_REJECTED_EXAMPLE: StaffBookingPaymentRequestRespons
     reviewedBy: reviewer,
     rejectionReason: 'Payment reference does not match the received transfer',
   };
-export const BOOKING_PAYMENT_RECONCILIATION_REVIEW_EXAMPLE: StaffBookingPaymentRequestResponseDto =
+export const BOOKING_PAYMENT_REJECTED_LATE_REVIEW_EXAMPLE: StaffBookingPaymentRequestResponseDto =
   {
     ...BOOKING_PAYMENT_REVIEW_EXAMPLE,
-    ...BOOKING_PAYMENT_RECONCILIATION_EXAMPLE,
+    ...BOOKING_PAYMENT_REJECTED_LATE_EXAMPLE,
   };
 export const BOOKING_PAYMENT_REVIEW_QUEUE_EXAMPLE: StaffBookingPaymentRequestListResponseDto =
   {

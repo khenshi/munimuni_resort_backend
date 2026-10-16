@@ -15,30 +15,20 @@ export const unifiedBookingSource = z.enum([
 ]);
 export const unifiedBookingStatus = z.enum([
   'PENDING',
-  'NEEDS_RECONCILIATION',
   'REJECTED',
   'CONFIRMED',
   'CHECKED_IN',
   'CHECKED_OUT',
   'CANCELLED',
 ]);
-const requestStatus = z.enum([
-  'PENDING_REVIEW',
-  'REQUIRES_RECONCILIATION',
-  'REJECTED',
-]);
+const requestStatus = z.enum(['PENDING_REVIEW', 'REJECTED']);
 const reservationStatus = z.enum([
   'CONFIRMED',
   'CHECKED_IN',
   'CHECKED_OUT',
   'CANCELLED',
 ]);
-const verificationState = z.enum([
-  'VERIFIED',
-  'PENDING_REVIEW',
-  'NEEDS_RECONCILIATION',
-  'REJECTED',
-]);
+const verificationState = z.enum(['VERIFIED', 'PENDING_REVIEW', 'REJECTED']);
 
 const unit = z.object({
   id,

@@ -48,10 +48,9 @@ export class PublicBookingPaymentRequestsController {
     }),
   )
   @ApiOperation({
-    summary:
-      'Submit checkout details and private full/downpayment proof together',
+    summary: 'Submit private payment proof for an active checkout hold',
     description:
-      'Acceptance holds inventory during review; it does not create a reservation. Price, amount, or inventory conflicts retain proof with REQUIRES_RECONCILIATION and inventoryHeld=false. Do not treat that response as a booked slot.',
+      'A timely exact payment proof becomes pending staff review and keeps the hold. Late or mismatched proof is rejected without creating a payment or reservation.',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -59,50 +58,14 @@ export class PublicBookingPaymentRequestsController {
       type: 'object',
       additionalProperties: false,
       required: [
-        'packageId',
-        'startDate',
-        'guestCount',
-        'firstName',
-        'lastName',
-        'email',
-        'phone',
-        'quotedTotalAmount',
+        'holdReference',
         'amount',
         'externalReference',
         'idempotencyKey',
         'file',
       ],
       properties: {
-        packageId: { type: 'string', format: 'uuid' },
-        startDate: { type: 'string', format: 'date' },
-        endDate: {
-          type: 'string',
-          format: 'date',
-          description: 'Required for overnight; omit for day tours.',
-        },
-        guestCount: { type: 'integer', minimum: 1, maximum: 1000 },
-        firstName: { type: 'string', minLength: 1, maxLength: 100 },
-        lastName: { type: 'string', minLength: 1, maxLength: 100 },
-        email: { type: 'string', format: 'email', maxLength: 320 },
-        phone: { type: 'string', example: '+639171234567' },
-        specialRequests: { type: 'string', maxLength: 2000 },
-        selectedExtras: {
-          type: 'string',
-          description:
-            'JSON array of up to 20 unique { extraId, quantity? } selections. Send quantity only for PER_QUANTITY extras. Omission defaults to an empty array.',
-          example: '[]',
-        },
-        paymentOption: {
-          type: 'string',
-          enum: ['FULL', 'DOWNPAYMENT'],
-          description: 'Initial payment option. Omission defaults to FULL.',
-          example: 'FULL',
-        },
-        quotedTotalAmount: {
-          type: 'string',
-          pattern: '^(?:0|[1-9]\\d{0,9})\\.\\d{2}$',
-          example: '1200.00',
-        },
+        holdReference: { type: 'string', example: 'HOLD-0123456789ABCDEF' },
         amount: {
           type: 'string',
           pattern: '^(?:0|[1-9]\\d{0,9})\\.\\d{2}$',
@@ -119,7 +82,7 @@ export class PublicBookingPaymentRequestsController {
     },
   })
   @ApiValidationError()
-  @ApiNotFoundError('Package not found')
+  @ApiNotFoundError('Checkout hold not found')
   @ApiConflictError(
     'Idempotency key conflicts or package pricing is incomplete',
   )

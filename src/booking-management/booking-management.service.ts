@@ -384,6 +384,7 @@ export class BookingManagementService {
     s: BookingPaymentSnapshot,
     apply: boolean,
   ) {
+    await this.reservations.expireStaleCheckoutHolds(tx);
     const keys = new Set<string>();
     for (const snap of [this.snapshot(b), s]) {
       if (snap.package.type === 'DAY_TOUR')
@@ -420,17 +421,32 @@ export class BookingManagementService {
         },
         _sum: { guestCount: true },
       });
-      const held = await tx.bookingPaymentRequest.aggregate({
+      const held = await tx.bookingPaymentRequest.findMany({
+        where: {
+          status: 'PENDING_REVIEW',
+          checkoutHold: {
+            packageType: 'DAY_TOUR',
+            startDate: new Date(s.stay.startDate),
+          },
+        },
+        select: { checkoutHold: { select: { guestCount: true } } },
+      });
+      const checkoutHolds = await tx.checkoutHold.aggregate({
         where: {
           packageType: 'DAY_TOUR',
           startDate: new Date(s.stay.startDate),
-          status: 'PENDING_REVIEW',
+          status: 'ACTIVE',
+          expiresAt: { gt: new Date() },
         },
         _sum: { guestCount: true },
       });
       if (
         (booked._sum.guestCount ?? 0) +
-          (held._sum.guestCount ?? 0) +
+          held.reduce(
+            (total, request) => total + request.checkoutHold.guestCount,
+            0,
+          ) +
+          (checkoutHolds._sum.guestCount ?? 0) +
           s.stay.guestCount >
         settings.dayTourDailyCapacity
       )

@@ -41,20 +41,33 @@ const reviewSelect = {
   payment: {
     select: { receivingAccountId: true, receivingAccountSnapshot: true },
   },
-  packageId: true,
-  packageType: true,
-  startDate: true,
-  endDate: true,
-  guestCount: true,
-  contactEmail: true,
+  checkoutHold: {
+    select: {
+      reference: true,
+      status: true,
+      expiresAt: true,
+      packageId: true,
+      packageType: true,
+      startDate: true,
+      endDate: true,
+      guestCount: true,
+      contactEmail: true,
+      bookingSnapshot: true,
+      totalAmount: true,
+      paymentOption: true,
+      downpaymentPercentage: true,
+      requiredInitialAmount: true,
+    },
+  },
   reviewedBy: {
     select: { id: true, firstName: true, lastName: true, email: true },
   },
   unitHolds: {
     where: { blocksAvailability: true },
     select: {
+      id: true,
       accommodationUnit: {
-        select: { id: true, code: true, accommodationTypeId: true },
+        select: { id: true, code: true, name: true, accommodationTypeId: true },
       },
     },
     orderBy: { accommodationUnit: { code: 'asc' as const } },
@@ -128,7 +141,7 @@ export class BookingPaymentRequestReviewService {
             );
           return;
         }
-        if (request.status !== 'PENDING_REVIEW' || request.conflict) {
+        if (request.status !== 'PENDING_REVIEW' || request.rejectionCode) {
           throw new ConflictException(
             'Only a pending request with a valid inventory hold can be approved',
           );
@@ -136,15 +149,8 @@ export class BookingPaymentRequestReviewService {
         if (!request.evidence)
           throw new ConflictException('Booking payment evidence is missing');
         const snapshot = this.validateSnapshot(request);
-        const requiredInitialAmount =
-          request.requiredInitialAmount ??
-          (request.paymentOption === 'DOWNPAYMENT'
-            ? request.amount
-            : request.totalAmount);
-        if (
-          !request.amount.equals(requiredInitialAmount) ||
-          !request.quotedTotalAmount.equals(request.totalAmount)
-        ) {
+        const requiredInitialAmount = request.requiredInitialAmount;
+        if (!request.amount.equals(requiredInitialAmount)) {
           throw new ConflictException(
             'The required initial booking payment must be verified',
           );
@@ -257,15 +263,10 @@ export class BookingPaymentRequestReviewService {
           request.rejectionReason === dto.reason
         )
           return;
-        if (
-          request.status !== 'PENDING_REVIEW' &&
-          request.status !== 'REQUIRES_RECONCILIATION'
-        ) {
+        if (request.status !== 'PENDING_REVIEW') {
           throw new ConflictException('Payment request was already reviewed');
         }
-        const snapshot = bookingPaymentSnapshotSchema.parse(
-          request.bookingSnapshot,
-        );
+        const snapshot = this.validateSnapshot(request);
         await this.reservations.releasePaymentRequestHolds(
           transaction,
           id,
@@ -275,6 +276,7 @@ export class BookingPaymentRequestReviewService {
           where: { id },
           data: {
             status: 'REJECTED',
+            rejectionCode: 'PAYMENT_PROOF_INVALID',
             reviewedAt: new Date(),
             reviewedByUserId: actor.sub,
             rejectionReason: dto.reason,
@@ -287,7 +289,7 @@ export class BookingPaymentRequestReviewService {
             targetType: 'BOOKING_PAYMENT_REQUEST',
             targetId: id,
             details: {
-              conflict: request.conflict,
+              rejectionCode: 'PAYMENT_PROOF_INVALID',
               reasonProvided: true,
               inventoryReleased: request.status === 'PENDING_REVIEW',
             },
@@ -301,7 +303,7 @@ export class BookingPaymentRequestReviewService {
           targetType: 'BOOKING_PAYMENT_REQUEST',
           targetId: id,
           details: {
-            conflict: request.conflict,
+            rejectionCode: 'PAYMENT_PROOF_INVALID',
             reasonProvided: true,
             inventoryReleased: request.status === 'PENDING_REVIEW',
           },
@@ -321,7 +323,7 @@ export class BookingPaymentRequestReviewService {
     await this.prisma.$transaction(
       async (transaction) => {
         const request = await this.lockRequest(transaction, id);
-        if (request.status !== 'PENDING_REVIEW' || request.conflict) {
+        if (request.status !== 'PENDING_REVIEW' || request.rejectionCode) {
           throw new ConflictException(
             'Only a pending request with a valid inventory hold can be reassigned',
           );
@@ -367,6 +369,7 @@ export class BookingPaymentRequestReviewService {
     transaction: Prisma.TransactionClient,
     id: string,
   ): Promise<ReviewRecord> {
+    await this.reservations.expireStaleCheckoutHolds(transaction);
     await transaction.$queryRaw(
       Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`booking-payment-request:${id}`}, 0))::text AS lock`,
     );
@@ -379,15 +382,20 @@ export class BookingPaymentRequestReviewService {
   }
 
   private validateSnapshot(record: ReviewRecord): BookingPaymentSnapshot {
-    const snapshot = bookingPaymentSnapshotSchema.parse(record.bookingSnapshot);
+    const snapshot = bookingPaymentSnapshotSchema.parse(
+      record.checkoutHold.bookingSnapshot,
+    );
     if (
-      snapshot.package.id !== record.packageId ||
-      snapshot.package.type !== record.packageType ||
-      snapshot.stay.startDate !== record.startDate.toISOString().slice(0, 10) ||
-      snapshot.stay.endDate !== record.endDate.toISOString().slice(0, 10) ||
-      snapshot.stay.guestCount !== record.guestCount ||
-      snapshot.contact.email !== record.contactEmail ||
-      snapshot.pricing.totalAmount !== record.totalAmount.toFixed(2)
+      snapshot.package.id !== record.checkoutHold.packageId ||
+      snapshot.package.type !== record.checkoutHold.packageType ||
+      snapshot.stay.startDate !==
+        record.checkoutHold.startDate.toISOString().slice(0, 10) ||
+      snapshot.stay.endDate !==
+        record.checkoutHold.endDate.toISOString().slice(0, 10) ||
+      snapshot.stay.guestCount !== record.checkoutHold.guestCount ||
+      snapshot.contact.email !== record.checkoutHold.contactEmail ||
+      snapshot.pricing.totalAmount !==
+        record.checkoutHold.totalAmount.toFixed(2)
     )
       throw new ConflictException(
         'Saved checkout details do not match the payment request',

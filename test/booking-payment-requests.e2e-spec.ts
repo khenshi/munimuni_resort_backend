@@ -7,34 +7,52 @@ import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { BookingPaymentRequestsService } from '../src/payments/booking-payment-requests.service';
+import { CheckoutHoldsService } from '../src/payments/checkout-holds.service';
 import {
   BOOKING_PAYMENT_REQUEST_EXAMPLE,
-  BOOKING_PAYMENT_RECONCILIATION_EXAMPLE,
+  BOOKING_PAYMENT_REJECTED_LATE_EXAMPLE,
 } from '../src/payments/booking-payment-requests.examples';
 import { TINY_VALID_PNG } from './fixtures/images';
 
 describe('Combined checkout/payment-proof routes (e2e)', () => {
   let app: INestApplication<App>;
   const submissions = { submit: jest.fn(), lookup: jest.fn() };
+  const holds = { start: jest.fn(), findOne: jest.fn() };
+  const checkoutHoldExample = {
+    reference: 'HOLD-A1B2C3D4E5F60708',
+    status: 'ACTIVE',
+    expiresAt: '2026-09-12T02:10:00.000Z',
+    totalAmount: '1200.00',
+    paymentOption: 'FULL',
+    downpaymentPercentage: 50,
+    requiredInitialAmount: '1200.00',
+    inventoryHeld: true,
+    booking: BOOKING_PAYMENT_REQUEST_EXAMPLE.booking,
+  } as const;
   const fields = {
     packageId: '0cbf350d-edcf-49d0-b596-6e42a45be829',
     startDate: '2026-10-01',
-    guestCount: '2',
+    guestCount: 2,
     firstName: ' Maria ',
     lastName: ' Santos ',
     email: 'MARIA@EXAMPLE.COM',
     phone: '+63 917 123 4567',
-    quotedTotalAmount: '1200.00',
-    paymentOption: 'FULL',
+    selectedExtras: [],
+    idempotencyKey: '7df3616b-17ce-453b-8754-405011f62f5e',
+  };
+  const proofFields = {
+    holdReference: checkoutHoldExample.reference,
     amount: '1200.00',
     externalReference: 'GCASH-123456789',
-    idempotencyKey: '7df3616b-17ce-453b-8754-405011f62f5e',
+    idempotencyKey: '8ef47272-28f4-564c-9865-516122a73a6f',
   };
 
   beforeAll(async () => {
     const fixture = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(BookingPaymentRequestsService)
       .useValue(submissions)
+      .overrideProvider(CheckoutHoldsService)
+      .useValue(holds)
       .compile();
     app = fixture.createNestApplication();
     configureApp(app, app.get(ConfigService));
@@ -42,6 +60,8 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
   });
   beforeEach(() => {
     jest.clearAllMocks();
+    holds.start.mockResolvedValue(checkoutHoldExample);
+    holds.findOne.mockResolvedValue(checkoutHoldExample);
     submissions.submit.mockResolvedValue(BOOKING_PAYMENT_REQUEST_EXAMPLE);
     submissions.lookup.mockResolvedValue(BOOKING_PAYMENT_REQUEST_EXAMPLE);
   });
@@ -49,10 +69,23 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
   function checkout() {
     return request(app.getHttpServer())
       .post('/api/v1/public/booking-payment-requests')
-      .field(fields);
+      .field(proofFields);
   }
 
-  it('accepts one combined multipart checkout without a reservation reference', async () => {
+  it('creates a timed hold before submitting proof without a reservation reference', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/public/checkout-holds')
+      .send(fields)
+      .expect(201)
+      .expect(checkoutHoldExample);
+    expect(holds.start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        packageId: fields.packageId,
+        guestCount: fields.guestCount,
+        selectedExtras: [],
+      }),
+      expect.any(Object),
+    );
     await checkout()
       .attach('file', TINY_VALID_PNG, {
         filename: 'proof.png',
@@ -63,19 +96,13 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
     expect(submissions.submit).toHaveBeenCalledWith(
       expect.any(Object),
       {
-        ...fields,
-        guestCount: 2,
-        selectedExtras: [],
-        firstName: 'Maria',
-        lastName: 'Santos',
-        email: 'maria@example.com',
-        phone: '+639171234567',
+        ...proofFields,
       },
       expect.any(Object),
     );
   });
 
-  it('accepts all 16 text fields for overnight checkout with extras and downpayment', async () => {
+  it('accepts overnight hold details and downpayment proof', async () => {
     const selectedExtras = [
       { extraId: 'b9271c63-36dc-4c1e-adc6-27d58b019ba8' },
       { extraId: 'c9271c63-36dc-4c1e-adc6-27d58b019ba8', quantity: 2 },
@@ -88,35 +115,36 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
     };
     submissions.submit.mockResolvedValue(response);
     await request(app.getHttpServer())
-      .post('/api/v1/public/booking-payment-requests')
-      .field({
+      .post('/api/v1/public/checkout-holds')
+      .send({
         ...fields,
         endDate: '2026-10-03',
         specialRequests: 'Quiet room requested',
         selectedExtras: JSON.stringify(selectedExtras),
         paymentOption: 'DOWNPAYMENT',
+      })
+      .expect(201)
+      .expect(checkoutHoldExample);
+    await request(app.getHttpServer())
+      .post('/api/v1/public/booking-payment-requests')
+      .field({
+        ...proofFields,
         amount: '600.00',
       })
-      .attach('file', TINY_VALID_PNG, {
-        filename: 'proof.png',
-        contentType: 'image/png',
-      })
+      .attach('file', TINY_VALID_PNG, 'proof.png')
       .expect(201)
       .expect(response);
     expect(submissions.submit).toHaveBeenCalledWith(
       expect.any(Object),
       expect.objectContaining({
-        endDate: '2026-10-03',
-        specialRequests: 'Quiet room requested',
-        selectedExtras,
-        paymentOption: 'DOWNPAYMENT',
+        holdReference: checkoutHoldExample.reference,
         amount: '600.00',
       }),
       expect.any(Object),
     );
   });
 
-  it('rejects checkout without proof before the service can hold inventory', async () => {
+  it('rejects proof submission without a file before the service can accept it', async () => {
     await checkout().expect(400);
     expect(submissions.submit).not.toHaveBeenCalled();
   });
@@ -124,7 +152,7 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
   it('rejects invalid checkout and multiple proof files', async () => {
     await request(app.getHttpServer())
       .post('/api/v1/public/booking-payment-requests')
-      .field({ ...fields, guestCount: '2.5' })
+      .field({ ...proofFields, amount: '0.00' })
       .attach('file', TINY_VALID_PNG, 'proof.png')
       .expect(400);
     await checkout()
@@ -141,14 +169,12 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
     expect(submissions.submit).not.toHaveBeenCalled();
   });
 
-  it('returns explicit reconciliation status without claiming a booked slot', async () => {
-    submissions.submit.mockResolvedValue(
-      BOOKING_PAYMENT_RECONCILIATION_EXAMPLE,
-    );
+  it('returns automatic late-payment rejection without claiming a booked slot', async () => {
+    submissions.submit.mockResolvedValue(BOOKING_PAYMENT_REJECTED_LATE_EXAMPLE);
     await checkout()
       .attach('file', TINY_VALID_PNG, 'proof.png')
       .expect(201)
-      .expect(BOOKING_PAYMENT_RECONCILIATION_EXAMPLE);
+      .expect(BOOKING_PAYMENT_REJECTED_LATE_EXAMPLE);
   });
 
   it('normalizes lookup credentials and strips provider/internal fields', async () => {
@@ -186,16 +212,15 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
           schema: {
             required: expect.arrayContaining([
               'file',
-              'packageId',
+              'holdReference',
               'amount',
-              'quotedTotalAmount',
+              'externalReference',
               'idempotencyKey',
             ]) as unknown,
             properties: {
-              selectedExtras: { type: 'string', example: '[]' },
-              paymentOption: {
+              holdReference: {
                 type: 'string',
-                enum: ['FULL', 'DOWNPAYMENT'],
+                example: 'HOLD-0123456789ABCDEF',
               },
             },
           },

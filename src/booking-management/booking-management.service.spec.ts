@@ -122,12 +122,16 @@ describe('Booking management workflow', () => {
     reservationPackageInclusion: { deleteMany: jest.fn() },
     package: { findUnique: jest.fn() },
     bookingExtra: { findMany: jest.fn() },
-    bookingPaymentRequest: { aggregate: jest.fn() },
+    bookingPaymentRequest: { aggregate: jest.fn(), findMany: jest.fn() },
+    checkoutHold: { aggregate: jest.fn() },
     accommodationUnit: { findMany: jest.fn() },
   };
   const db = { ...tx, $transaction: jest.fn() };
   const config = { get: jest.fn(), getOrThrow: jest.fn() };
-  const reservations = { preparePaymentRequest: jest.fn() };
+  const reservations = {
+    preparePaymentRequest: jest.fn(),
+    expireStaleCheckoutHolds: jest.fn(),
+  };
   const audit = { record: jest.fn() };
   const notifications = { bookingChange: jest.fn() };
   const settings = { get: jest.fn() };
@@ -205,6 +209,8 @@ describe('Booking management workflow', () => {
     tx.bookingChange.findFirst.mockResolvedValue(null);
     tx.bookingChange.findMany.mockResolvedValue([]);
     tx.bookingChange.count.mockResolvedValue(0);
+    tx.bookingPaymentRequest.findMany.mockResolvedValue([]);
+    tx.checkoutHold.aggregate.mockResolvedValue({ _sum: { guestCount: 0 } });
     tx.bookingChange.create.mockImplementation(
       ({ data }: { data: Partial<BookingChange> }) => {
         const c = change({ ...data, id: randomUUID() });

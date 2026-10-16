@@ -19,6 +19,8 @@ import { BookingPaymentRequestReviewService } from './booking-payment-request-re
 import { BookingPaymentRequestReviewController } from './booking-payment-request-review.controller';
 import { AdditionalChargesController } from './additional-charges.controller';
 import { AdditionalChargesService } from './additional-charges.service';
+import { CheckoutHoldsService } from './checkout-holds.service';
+import { PublicCheckoutHoldsController } from './public-checkout-holds.controller';
 
 @Module({
   imports: [AuditModule, MediaModule, ReservationsModule, SettingsModule],
@@ -31,6 +33,7 @@ import { AdditionalChargesService } from './additional-charges.service';
     PublicBookingPaymentRequestsController,
     BookingPaymentRequestReviewController,
     AdditionalChargesController,
+    PublicCheckoutHoldsController,
   ],
   providers: [
     PaymentsService,
@@ -39,6 +42,7 @@ import { AdditionalChargesService } from './additional-charges.service';
     BookingPaymentRequestsService,
     BookingPaymentRequestReviewService,
     AdditionalChargesService,
+    CheckoutHoldsService,
   ],
   exports: [PaymentsService],
 })

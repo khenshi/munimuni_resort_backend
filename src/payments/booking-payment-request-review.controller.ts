@@ -98,9 +98,7 @@ export class BookingPaymentRequestReviewController {
   })
   @ApiValidationError()
   @ApiNotFoundError('Payment request not found')
-  @ApiConflictError(
-    'Request needs reconciliation, was rejected, or has invalid held units',
-  )
+  @ApiConflictError('Request was rejected or has invalid held units')
   @ApiSuccessExample(
     StaffBookingPaymentRequestResponseDto,
     BOOKING_PAYMENT_APPROVED_EXAMPLE,

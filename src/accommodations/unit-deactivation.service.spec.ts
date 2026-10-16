@@ -371,10 +371,12 @@ describe('Booking-safe unit deactivation', () => {
         id: reservationId,
         reference: 'BPR-TEST',
         status: 'PENDING_REVIEW',
-        conflict: null,
-        startDate: new Date('2026-11-01'),
-        endDate: new Date('2026-11-03'),
-        bookingSnapshot,
+        rejectionCode: null,
+        checkoutHold: {
+          startDate: new Date('2026-11-01'),
+          endDate: new Date('2026-11-03'),
+          bookingSnapshot,
+        },
       },
     };
     db.reservationUnitAssignment.findMany.mockImplementation(

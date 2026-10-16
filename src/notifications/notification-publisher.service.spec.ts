@@ -105,8 +105,8 @@ describe('Notification publisher', () => {
   it('selects live staff by payment-review permission, without copying private audit details', async () => {
     tx.bookingPaymentRequest.findUniqueOrThrow.mockResolvedValue({
       reference: 'REQ-TEST',
-      contactEmail: 'guest@example.com',
-      status: 'REQUIRES_RECONCILIATION',
+      status: 'PENDING_REVIEW',
+      checkoutHold: { contactEmail: 'guest@example.com' },
     });
     await service.publish(db, {
       action: 'booking_payment_request.submitted',

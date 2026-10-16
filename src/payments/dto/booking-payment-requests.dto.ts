@@ -1,7 +1,6 @@
 import { receivingAccountSnapshotSchema } from '../../settings/dto/payment-accounts.dto';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
-import { CreatePublicReservationDto } from '../../reservations/dto/reservations.dto';
 import { stayScheduleSchema } from '../../reservations/stay-schedule';
 import { bookingPaymentPublicSnapshotSchema } from '../../reservations/booking-payment-snapshot';
 
@@ -12,14 +11,17 @@ const positiveMoney = z
     message: 'Amount must be greater than zero',
   });
 
+const holdReference = z
+  .string()
+  .trim()
+  .transform((value) => value.toUpperCase())
+  .pipe(z.string().regex(/^HOLD-[A-F0-9]{16}$/));
 // Multipart text fields only. The controller must require and validate exactly
-// one private proof file before accepting this request or acquiring inventory.
+// one private proof file before accepting this request.
 export class SubmitBookingPaymentRequestDto extends createZodDto(
-  CreatePublicReservationDto.schema
-    .safeExtend({
-      guestCount: z.coerce.number<number>().int().min(1).max(1000),
-      quotedTotalAmount: positiveMoney,
-      paymentOption: z.enum(['FULL', 'DOWNPAYMENT']).optional(),
+  z
+    .object({
+      holdReference,
       amount: positiveMoney,
       externalReference: z.string().trim().min(1).max(150),
       idempotencyKey: z.uuid(),
@@ -40,14 +42,15 @@ export class LookupBookingPaymentRequestDto extends createZodDto(
 export class BookingPaymentRequestResponseDto extends createZodDto(
   z.object({
     reference: z.string().regex(/^PAYREQ-[A-F0-9]{16}$/),
-    status: z.enum([
-      'PENDING_REVIEW',
-      'APPROVED',
-      'REJECTED',
-      'REQUIRES_RECONCILIATION',
-    ]),
-    conflict: z
-      .enum(['PRICE_CHANGED', 'INVENTORY_UNAVAILABLE', 'AMOUNT_MISMATCH'])
+    status: z.enum(['PENDING_REVIEW', 'APPROVED', 'REJECTED']),
+    rejectionCode: z
+      .enum([
+        'PAYMENT_WINDOW_EXPIRED',
+        'AMOUNT_MISMATCH',
+        'INVENTORY_UNAVAILABLE',
+        'PAYMENT_PROOF_INVALID',
+        'PRICE_CHANGED',
+      ])
       .nullable(),
     inventoryHeld: z.boolean(),
     quotedTotalAmount: positiveMoney,
@@ -76,12 +79,7 @@ export class ListBookingPaymentRequestsQueryDto extends createZodDto(
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(20),
     status: z
-      .enum([
-        'PENDING_REVIEW',
-        'REQUIRES_RECONCILIATION',
-        'APPROVED',
-        'REJECTED',
-      ])
+      .enum(['PENDING_REVIEW', 'APPROVED', 'REJECTED'])
       .default('PENDING_REVIEW'),
   }),
 ) {}

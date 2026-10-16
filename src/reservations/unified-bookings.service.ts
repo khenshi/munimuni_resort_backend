@@ -55,19 +55,22 @@ const requestSelect = {
   id: true,
   reference: true,
   status: true,
-  packageId: true,
-  packageType: true,
-  startDate: true,
-  endDate: true,
-  guestCount: true,
-  contactEmail: true,
-  bookingSnapshot: true,
-  totalAmount: true,
-  paymentOption: true,
   requiredInitialAmount: true,
   amount: true,
+  externalReference: true,
   submittedAt: true,
   reservationId: true,
+  rejectionCode: true,
+  checkoutHold: {
+    select: {
+      packageType: true,
+      startDate: true,
+      endDate: true,
+      contactEmail: true,
+      bookingSnapshot: true,
+      paymentOption: true,
+    },
+  },
   unitHolds: {
     where: { blocksAvailability: true },
     select: {
@@ -96,11 +99,7 @@ const reservationStatuses = [
   'CHECKED_OUT',
   'CANCELLED',
 ] as const;
-const requestStatuses = [
-  'PENDING_REVIEW',
-  'REQUIRES_RECONCILIATION',
-  'REJECTED',
-] as const;
+const requestStatuses = ['PENDING_REVIEW', 'REJECTED'] as const;
 
 type UnifiedBookingItem = {
   key: string;
@@ -111,7 +110,6 @@ type UnifiedBookingItem = {
   reference: string;
   status:
     | 'PENDING'
-    | 'NEEDS_RECONCILIATION'
     | 'REJECTED'
     | 'CONFIRMED'
     | 'CHECKED_IN'
@@ -119,10 +117,8 @@ type UnifiedBookingItem = {
     | 'CANCELLED';
   reservationStatus:
     'CONFIRMED' | 'CHECKED_IN' | 'CHECKED_OUT' | 'CANCELLED' | null;
-  requestStatus:
-    'PENDING_REVIEW' | 'REQUIRES_RECONCILIATION' | 'REJECTED' | null;
-  verificationState:
-    'VERIFIED' | 'PENDING_REVIEW' | 'NEEDS_RECONCILIATION' | 'REJECTED';
+  requestStatus: 'PENDING_REVIEW' | 'REJECTED' | null;
+  verificationState: 'VERIFIED' | 'PENDING_REVIEW' | 'REJECTED';
   paymentOption: 'FULL' | 'DOWNPAYMENT';
   requiredInitialAmount: string;
   submittedAmount: string | null;
@@ -260,12 +256,15 @@ export class UnifiedBookingsService {
     return {
       reservationId: null,
       status: status ? status : { in: [...requestStatuses] },
-      packageType: query.type,
-      startDate: this.dateRange(query.from, query.to),
+      checkoutHold: {
+        is: {
+          packageType: query.type,
+          startDate: this.dateRange(query.from, query.to),
+        },
+      },
       OR: query.search
         ? [
             { reference: { contains: query.search, mode: 'insensitive' } },
-            { contactEmail: { contains: query.search, mode: 'insensitive' } },
             {
               externalReference: {
                 contains: query.search,
@@ -273,24 +272,13 @@ export class UnifiedBookingsService {
               },
             },
             {
-              bookingSnapshot: {
-                path: ['package', 'name'],
-                string_contains: query.search,
-                mode: 'insensitive',
-              },
-            },
-            {
-              bookingSnapshot: {
-                path: ['contact', 'firstName'],
-                string_contains: query.search,
-                mode: 'insensitive',
-              },
-            },
-            {
-              bookingSnapshot: {
-                path: ['contact', 'lastName'],
-                string_contains: query.search,
-                mode: 'insensitive',
+              checkoutHold: {
+                is: {
+                  contactEmail: {
+                    contains: query.search,
+                    mode: 'insensitive',
+                  },
+                },
               },
             },
           ]
@@ -302,7 +290,6 @@ export class UnifiedBookingsService {
     status: NonNullable<ListUnifiedBookingsQueryDto['status']>,
   ): (typeof requestStatuses)[number] | null {
     if (status === 'PENDING') return 'PENDING_REVIEW';
-    if (status === 'NEEDS_RECONCILIATION') return 'REQUIRES_RECONCILIATION';
     if (status === 'REJECTED') return 'REJECTED';
     return null;
   }
@@ -363,15 +350,12 @@ export class UnifiedBookingsService {
   }
 
   private requestItem(record: RequestRecord): UnifiedBookingItem {
-    const snapshot = bookingPaymentSnapshotSchema.parse(record.bookingSnapshot);
-    const status =
-      record.status === 'PENDING_REVIEW'
-        ? 'PENDING'
-        : record.status === 'REQUIRES_RECONCILIATION'
-          ? 'NEEDS_RECONCILIATION'
-          : 'REJECTED';
+    const snapshot = bookingPaymentSnapshotSchema.parse(
+      record.checkoutHold.bookingSnapshot,
+    );
+    const status = record.status === 'PENDING_REVIEW' ? 'PENDING' : 'REJECTED';
     const persistedRequestStatus = record.status as
-      'PENDING_REVIEW' | 'REQUIRES_RECONCILIATION' | 'REJECTED';
+      'PENDING_REVIEW' | 'REJECTED';
     const units = record.unitHolds.map(
       ({ accommodationUnit }) => accommodationUnit,
     );
@@ -386,12 +370,8 @@ export class UnifiedBookingsService {
       reservationStatus: null,
       requestStatus: persistedRequestStatus,
       verificationState:
-        record.status === 'PENDING_REVIEW'
-          ? 'PENDING_REVIEW'
-          : record.status === 'REQUIRES_RECONCILIATION'
-            ? 'NEEDS_RECONCILIATION'
-            : 'REJECTED',
-      paymentOption: record.paymentOption,
+        record.status === 'PENDING_REVIEW' ? 'PENDING_REVIEW' : 'REJECTED',
+      paymentOption: record.checkoutHold.paymentOption,
       requiredInitialAmount: record.requiredInitialAmount.toFixed(2),
       submittedAmount: record.amount.toFixed(2),
       paymentSummary: null,

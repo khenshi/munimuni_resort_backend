@@ -186,6 +186,7 @@ export class ReservationsService {
     },
     saved?: BookingPaymentSnapshot,
   ): Promise<{ snapshot: BookingPaymentSnapshot; available: boolean }> {
+    await this.expireStaleCheckoutHolds(transaction);
     let packageRecord = await transaction.package.findFirst({
       where: { id: dto.packageId },
       select: reservationPackageSelect,
@@ -302,6 +303,100 @@ export class ReservationsService {
       available:
         packageRecord.status === PackageStatus.ACTIVE && availability.available,
     };
+  }
+
+  async getCheckoutSettings(transaction: Prisma.TransactionClient) {
+    return this.settings.get(transaction);
+  }
+
+  async expireStaleCheckoutHolds(
+    transaction: Prisma.TransactionClient,
+    now = new Date(),
+  ): Promise<void> {
+    const stale = await transaction.checkoutHold.findMany({
+      where: { status: 'ACTIVE', expiresAt: { lte: now } },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+    for (const hold of stale) {
+      await transaction.$queryRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`checkout-hold:${hold.id}`}, 0))::text AS lock`,
+      );
+      const assignments = await transaction.reservationUnitAssignment.findMany({
+        where: { checkoutHoldId: hold.id, blocksAvailability: true },
+        select: { accommodationUnitId: true },
+        orderBy: { accommodationUnitId: 'asc' },
+      });
+      for (const assignment of assignments)
+        await this.lockUnit(transaction, assignment.accommodationUnitId);
+      await transaction.reservationUnitAssignment.updateMany({
+        where: { checkoutHoldId: hold.id, blocksAvailability: true },
+        data: { blocksAvailability: false },
+      });
+      await transaction.checkoutHold.updateMany({
+        where: { id: hold.id, status: 'ACTIVE', expiresAt: { lte: now } },
+        data: { status: 'EXPIRED', expiredAt: now },
+      });
+    }
+  }
+
+  async selectUnitsForSnapshot(
+    transaction: Prisma.TransactionClient,
+    snapshot: BookingPaymentSnapshot,
+  ): Promise<string[] | null> {
+    const requirements = snapshot.package.accommodationRequirements;
+    if (!requirements.length) return [];
+    let candidates = await transaction.accommodationUnit.findMany({
+      where: {
+        status: AccommodationUnitStatus.ACTIVE,
+        accommodationTypeId: {
+          in: requirements.map((item) => item.accommodationTypeId),
+        },
+      },
+      select: { id: true, accommodationTypeId: true },
+      orderBy: [{ code: 'asc' }, { id: 'asc' }],
+    });
+    for (const unitId of candidates.map((item) => item.id).sort())
+      await this.lockUnit(transaction, unitId);
+    candidates = await transaction.accommodationUnit.findMany({
+      where: {
+        id: { in: candidates.map((item) => item.id) },
+        status: AccommodationUnitStatus.ACTIVE,
+      },
+      select: { id: true, accommodationTypeId: true },
+      orderBy: [{ code: 'asc' }, { id: 'asc' }],
+    });
+    const overlaps = await transaction.reservationUnitAssignment.findMany({
+      where: blockingUnitAssignmentsWhere(
+        candidates.map((item) => item.id),
+        new Date(snapshot.stay.startDate + 'T00:00:00.000Z'),
+        new Date(snapshot.stay.endDate + 'T00:00:00.000Z'),
+      ),
+      select: { accommodationUnitId: true },
+    });
+    const unavailable = new Set(
+      overlaps.map((item) => item.accommodationUnitId),
+    );
+    const overdue = await findOverdueOccupiedUnits(
+      transaction,
+      requirements.map((item) => item.accommodationTypeId),
+    );
+    overdue.forEach((row) => unavailable.add(row.accommodationUnitId));
+    const selected: string[] = [];
+    for (const requirement of requirements) {
+      const available = candidates.filter(
+        (item) =>
+          item.accommodationTypeId === requirement.accommodationTypeId &&
+          !unavailable.has(item.id),
+      );
+      if (available.length < requirement.quantity) return null;
+      const ids = available
+        .slice(0, requirement.quantity)
+        .map((item) => item.id);
+      ids.forEach((unitId) => unavailable.add(unitId));
+      selected.push(...ids);
+    }
+    return selected;
   }
 
   async createSnapshotReservation(
@@ -751,117 +846,124 @@ export class ReservationsService {
     slug: string,
     query: CheckPackageAvailabilityQueryDto,
   ): Promise<PackageAvailabilityResponseDto> {
-    const packageRecord = await this.prisma.package.findFirst({
-      where: { slug, status: PackageStatus.ACTIVE },
-      select: reservationPackageSelect,
-    });
-    if (!packageRecord) throw new NotFoundException('Package not found');
+    return this.prisma.$transaction(async (transaction) => {
+      await this.expireStaleCheckoutHolds(transaction);
+      const packageRecord = await transaction.package.findFirst({
+        where: { slug, status: PackageStatus.ACTIVE },
+        select: reservationPackageSelect,
+      });
+      if (!packageRecord) throw new NotFoundException('Package not found');
 
-    const { startDate, endDate } = this.resolveDates(packageRecord, query);
-    const settings = await this.settings.get();
-    return this.calculateAvailability(
-      this.prisma,
-      packageRecord,
-      startDate,
-      endDate,
-      query.guestCount,
-      settings.dayTourDailyCapacity,
-    );
+      const { startDate, endDate } = this.resolveDates(packageRecord, query);
+      const settings = await this.settings.get(transaction);
+      return this.calculateAvailability(
+        transaction,
+        packageRecord,
+        startDate,
+        endDate,
+        query.guestCount,
+        settings.dayTourDailyCapacity,
+      );
+    });
   }
 
   async quotePublic(
     dto: QuotePublicReservationDto,
   ): Promise<PublicReservationQuoteResponseDto> {
-    const packageRecord = await this.prisma.package.findFirst({
-      where: { id: dto.packageId, status: PackageStatus.ACTIVE },
-      select: reservationPackageSelect,
-    });
-    if (!packageRecord) throw new NotFoundException('Package not found');
+    return this.prisma.$transaction(async (transaction) => {
+      await this.expireStaleCheckoutHolds(transaction);
+      const packageRecord = await transaction.package.findFirst({
+        where: { id: dto.packageId, status: PackageStatus.ACTIVE },
+        select: reservationPackageSelect,
+      });
+      if (!packageRecord) throw new NotFoundException('Package not found');
 
-    const { startDate, endDate } = this.resolveDates(packageRecord, dto);
-    const settings = await this.settings.get();
-    const downpaymentPercentage =
-      settings.reservationDownpaymentPercentage ?? 50;
-    const availability = await this.calculateAvailability(
-      this.prisma,
-      packageRecord,
-      startDate,
-      endDate,
-      dto.guestCount,
-      settings.dayTourDailyCapacity,
-    );
-    const pricing = await this.calculatePricing(
-      this.prisma,
-      packageRecord,
-      startDate,
-      endDate,
-      dto.guestCount,
-      dto.selectedExtras,
-    );
+      const { startDate, endDate } = this.resolveDates(packageRecord, dto);
+      const settings = await this.settings.get(transaction);
+      const downpaymentPercentage =
+        settings.reservationDownpaymentPercentage ?? 50;
+      const availability = await this.calculateAvailability(
+        transaction,
+        packageRecord,
+        startDate,
+        endDate,
+        dto.guestCount,
+        settings.dayTourDailyCapacity,
+      );
+      const pricing = await this.calculatePricing(
+        transaction,
+        packageRecord,
+        startDate,
+        endDate,
+        dto.guestCount,
+        dto.selectedExtras,
+      );
 
-    return {
-      package: {
-        id: packageRecord.id,
-        name: packageRecord.name,
-        type: packageRecord.type,
-        pricingMode: packageRecord.pricingMode,
-      },
-      stay: {
-        startDate: this.toDateString(startDate),
-        endDate: this.toDateString(endDate),
-        guestCount: dto.guestCount,
-        numberOfNights: this.numberOfNights(
+      return {
+        package: {
+          id: packageRecord.id,
+          name: packageRecord.name,
+          type: packageRecord.type,
+          pricingMode: packageRecord.pricingMode,
+        },
+        stay: {
+          startDate: this.toDateString(startDate),
+          endDate: this.toDateString(endDate),
+          guestCount: dto.guestCount,
+          numberOfNights: this.numberOfNights(
+            packageRecord.type,
+            startDate,
+            endDate,
+          ),
+        },
+        availability: {
+          available: availability.available,
+          unavailableReasons: availability.unavailableReasons,
+          dayTourCapacity: availability.dayTourCapacity,
+          accommodationCapacity: availability.accommodationCapacity,
+        },
+        pricing: {
+          basePricePerNight:
+            packageRecord.type === PackageType.OVERNIGHT
+              ? (pricing.packageBasePrice?.toFixed(2) ?? null)
+              : null,
+          chargedEntranceGuestCount: pricing.chargedEntranceGuestCount,
+          packageSubtotal: pricing.packageSubtotal.toFixed(2),
+          entranceSubtotal: pricing.entranceSubtotal.toFixed(2),
+          extrasSubtotal: pricing.extrasSubtotal.toFixed(2),
+          totalAmount: pricing.totalAmount.toFixed(2),
+        },
+        extras: pricing.extras,
+        schedule: toStaySchedule(
           packageRecord.type,
-          startDate,
-          endDate,
-        ),
-      },
-      availability: {
-        available: availability.available,
-        unavailableReasons: availability.unavailableReasons,
-        dayTourCapacity: availability.dayTourCapacity,
-        accommodationCapacity: availability.accommodationCapacity,
-      },
-      pricing: {
-        basePricePerNight:
+          this.toDateString(startDate),
+          this.toDateString(endDate),
           packageRecord.type === PackageType.OVERNIGHT
-            ? (pricing.packageBasePrice?.toFixed(2) ?? null)
-            : null,
-        chargedEntranceGuestCount: pricing.chargedEntranceGuestCount,
-        packageSubtotal: pricing.packageSubtotal.toFixed(2),
-        entranceSubtotal: pricing.entranceSubtotal.toFixed(2),
-        extrasSubtotal: pricing.extrasSubtotal.toFixed(2),
-        totalAmount: pricing.totalAmount.toFixed(2),
-      },
-      extras: pricing.extras,
-      schedule: toStaySchedule(
-        packageRecord.type,
-        this.toDateString(startDate),
-        this.toDateString(endDate),
-        packageRecord.type === PackageType.OVERNIGHT
-          ? {
-              checkInTime:
-                pricing.extras.find(
-                  (extra) => extra.effect === BookingExtraEffect.EARLY_CHECK_IN,
-                )?.earlyCheckInTime ?? settings.overnightCheckInTime,
-              checkOutTime: settings.overnightCheckOutTime,
-            }
-          : {
-              checkInTime: settings.dayTourCheckInTime,
-              checkOutTime: settings.dayTourCheckOutTime,
-            },
-      ),
-      payment: {
-        fullPaymentRequired: false,
-        downpaymentPercentage,
-        fullAmount: pricing.totalAmount.toFixed(2),
-        requiredAmount: new Prisma.Decimal(pricing.totalAmount)
-          .mul(downpaymentPercentage)
-          .div(100)
-          .toDecimalPlaces(2)
-          .toFixed(2),
-      },
-    };
+            ? {
+                checkInTime:
+                  pricing.extras.find(
+                    (extra) =>
+                      extra.effect === BookingExtraEffect.EARLY_CHECK_IN,
+                  )?.earlyCheckInTime ?? settings.overnightCheckInTime,
+                checkOutTime: settings.overnightCheckOutTime,
+              }
+            : {
+                checkInTime: settings.dayTourCheckInTime,
+                checkOutTime: settings.dayTourCheckOutTime,
+              },
+        ),
+        payment: {
+          fullPaymentRequired: false,
+          downpaymentPercentage,
+          fullAmount: pricing.totalAmount.toFixed(2),
+          requiredAmount: new Prisma.Decimal(pricing.totalAmount)
+            .mul(downpaymentPercentage)
+            .div(100)
+            .toDecimalPlaces(2)
+            .toFixed(2),
+        },
+      };
+    });
   }
 
   async lookupPublic(
@@ -959,16 +1061,32 @@ export class ReservationsService {
       },
       _sum: { guestCount: true },
     });
-    const reviewHolds = await database.bookingPaymentRequest.aggregate({
+    const reviewHolds = await database.bookingPaymentRequest.findMany({
+      where: {
+        status: 'PENDING_REVIEW',
+        checkoutHold: {
+          packageType: PackageType.DAY_TOUR,
+          startDate,
+        },
+      },
+      select: { checkoutHold: { select: { guestCount: true } } },
+    });
+    const checkoutHolds = await database.checkoutHold.aggregate({
       where: {
         packageType: PackageType.DAY_TOUR,
         startDate,
-        status: 'PENDING_REVIEW',
+        status: 'ACTIVE',
+        expiresAt: { gt: new Date() },
       },
       _sum: { guestCount: true },
     });
     const reserved =
-      (totals._sum.guestCount ?? 0) + (reviewHolds._sum.guestCount ?? 0);
+      (totals._sum.guestCount ?? 0) +
+      reviewHolds.reduce(
+        (total, request) => total + request.checkoutHold.guestCount,
+        0,
+      ) +
+      (checkoutHolds._sum.guestCount ?? 0);
     const remaining = Math.max(dayTourDailyCapacity - reserved, 0);
     const accommodationCapacity = await this.accommodationCapacity(
       database,
@@ -1085,7 +1203,15 @@ export class ReservationsService {
         blocksAvailability: true,
         startDate: { lt: endDate },
         endDate: { gt: startDate },
-        bookingPaymentRequest: { status: 'PENDING_REVIEW' },
+        OR: [
+          { bookingPaymentRequest: { status: 'PENDING_REVIEW' } },
+          {
+            checkoutHold: {
+              status: 'ACTIVE',
+              expiresAt: { gt: new Date() },
+            },
+          },
+        ],
         accommodationUnit: {
           accommodationTypeId: {
             in: packageRecord.requirements.map(
