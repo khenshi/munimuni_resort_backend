@@ -2,6 +2,7 @@ import { BookingManagementService } from '../booking-management/booking-manageme
 import { DirectBookingChangeDto } from '../booking-management/dto/booking-management.dto';
 import {
   Body,
+  BadRequestException,
   Optional,
   ForbiddenException,
   ServiceUnavailableException,
@@ -109,7 +110,7 @@ export class ReservationManagementController {
 
   @Patch(':id/status')
   @RequirePermissions('reservations:update')
-  @ApiOperation({ summary: 'Apply an allowed reservation status transition' })
+  @ApiOperation({ summary: 'Cancel a reservation through the review workflow' })
   @ApiValidationError()
   @ApiNotFoundError('Reservation not found')
   @ApiConflictError('No matching accommodation units are available')
@@ -119,7 +120,6 @@ export class ReservationManagementController {
     @CurrentUser() actor: AccessTokenPayload,
     @Param() params: ReservationIdParamsDto,
     @Body() dto: UpdateReservationStatusDto,
-    @Req() request: Request,
   ): Promise<StaffReservationResponseDto> {
     if (dto.status === 'CANCELLED') {
       if (!actor.permissions.includes('reservations:cancel'))
@@ -131,12 +131,7 @@ export class ReservationManagementController {
         .apply(params.id, null, decision, actor.sub, 'CANCELLATION')
         .then(() => this.reservations.findOne(params.id));
     }
-    return this.reservations.updateStatus(
-      actor,
-      params.id,
-      dto,
-      this.context(request),
-    );
+    throw new BadRequestException('Only cancellation is supported here');
   }
 
   @Patch(':id/notes')

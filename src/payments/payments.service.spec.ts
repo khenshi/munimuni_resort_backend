@@ -5,7 +5,6 @@ import { PrismaService } from '../prisma/prisma.service';
 import { MediaService } from '../media/media.service';
 import { ImageFileValidator } from '../media/image-file.validator';
 import { PaymentsService } from './payments.service';
-import { ReservationConfirmationService } from '../reservations/reservation-confirmation.service';
 
 const reservationId = 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80';
 const actor = {
@@ -87,11 +86,9 @@ describe('PaymentsService', () => {
     $transaction: jest.fn(),
   };
   const audit = { record: jest.fn() };
-  const confirmation = { evaluate: jest.fn() };
   const service = new PaymentsService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
-    confirmation as unknown as ReservationConfirmationService,
   );
   const media = {
     uploadAuthenticatedImage: jest.fn(),
@@ -102,7 +99,6 @@ describe('PaymentsService', () => {
   const evidenceService = new PaymentsService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
-    confirmation as unknown as ReservationConfirmationService,
     undefined,
     media as unknown as MediaService,
     validator as unknown as ImageFileValidator,
@@ -118,7 +114,6 @@ describe('PaymentsService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    confirmation.evaluate.mockResolvedValue({ state: 'NOT_ELIGIBLE' });
     database.$transaction.mockImplementation(
       (operation: (transaction: typeof database) => unknown) =>
         Promise.resolve(operation(database)),
@@ -199,12 +194,6 @@ describe('PaymentsService', () => {
     expect(JSON.stringify(audit.record.mock.calls)).not.toContain('GCASH-123');
     expect(JSON.stringify(audit.record.mock.calls)).not.toContain(
       dto.idempotencyKey,
-    );
-    expect(confirmation.evaluate).toHaveBeenCalledWith(
-      database,
-      reservationId,
-      actor,
-      { ipAddress: '127.0.0.1' },
     );
   });
 

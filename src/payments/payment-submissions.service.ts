@@ -244,12 +244,9 @@ export class PaymentSubmissionsService {
   }
 
   private assertAcceptingSubmissions(status: ReservationStatus): void {
-    if (
-      status !== ReservationStatus.PENDING &&
-      status !== ReservationStatus.CONFIRMED
-    ) {
+    if (status !== ReservationStatus.CONFIRMED) {
       throw new BadRequestException(
-        'This reservation cannot receive payment submissions',
+        'Only confirmed reservations can receive payment submissions',
       );
     }
   }

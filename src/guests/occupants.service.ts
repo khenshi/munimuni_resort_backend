@@ -199,12 +199,9 @@ export class OccupantsService {
     dto: ReplaceReservationOccupantsDto,
     actorUserId?: string,
   ): void {
-    if (
-      reservation.status === ReservationStatus.REJECTED ||
-      reservation.status === ReservationStatus.CANCELLED
-    ) {
+    if (reservation.status === ReservationStatus.CANCELLED) {
       throw new BadRequestException(
-        'Rejected or cancelled reservations cannot update occupants',
+        'Cancelled reservations cannot update occupants',
       );
     }
     if (reservation.status === ReservationStatus.CHECKED_OUT) {

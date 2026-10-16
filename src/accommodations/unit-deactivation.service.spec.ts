@@ -146,7 +146,7 @@ describe('Booking-safe unit deactivation', () => {
       expect.anything(),
     );
   });
-  it.each(['PENDING', 'CONFIRMED'])(
+  it.each(['CONFIRMED'])(
     'moves a %s assignment in place and records actor and reference',
     async (status) => {
       affected = [row(assignmentId, status)];

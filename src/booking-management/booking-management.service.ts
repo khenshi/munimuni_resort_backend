@@ -92,7 +92,7 @@ export class BookingManagementService {
     return b;
   }
   eligible(b: Booking) {
-    if (!['PENDING', 'CONFIRMED'].includes(b.status))
+    if (b.status !== 'CONFIRMED')
       throw new ConflictException(
         'Only bookings before check-in can be changed',
       );
@@ -107,7 +107,7 @@ export class BookingManagementService {
         where: {
           bookingReference: dto.bookingReference,
           contactEmail: dto.email,
-          status: { in: ['PENDING', 'CONFIRMED'] },
+          status: 'CONFIRMED',
         },
         select: { id: true },
       });
@@ -115,10 +115,7 @@ export class BookingManagementService {
       const challenge = await this.prisma.$transaction(async (tx) => {
         await this.lock(tx, candidate.id);
         const b = await this.booking(tx, candidate.id);
-        if (
-          b.contactEmail !== dto.email ||
-          !['PENDING', 'CONFIRMED'].includes(b.status)
-        )
+        if (b.contactEmail !== dto.email || b.status !== 'CONFIRMED')
           return null;
         const previous = await tx.bookingManagement.findUnique({
           where: { reservationId: b.id },
@@ -216,7 +213,7 @@ export class BookingManagementService {
         !state ||
         state.email !== dto.email ||
         b.contactEmail !== dto.email ||
-        !['PENDING', 'CONFIRMED'].includes(b.status) ||
+        b.status !== 'CONFIRMED' ||
         !state.delivered ||
         !state.otpHash ||
         state.otpExpiresAt.getTime() <= Date.now() ||
@@ -419,7 +416,7 @@ export class BookingManagementService {
           id: { not: b.id },
           packageType: 'DAY_TOUR',
           startDate: new Date(s.stay.startDate),
-          status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+          status: { in: ['CONFIRMED', 'CHECKED_IN'] },
         },
         _sum: { guestCount: true },
       });

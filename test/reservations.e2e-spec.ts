@@ -7,11 +7,6 @@ import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { TokenService } from '../src/auth/services/token.service';
-import type {
-  AccessTokenPayload,
-  SessionContext,
-} from '../src/auth/auth.types';
-import type { UpdateReservationStatusDto } from '../src/reservations/dto/reservations.dto';
 import { ReservationManagementService } from '../src/reservations/reservation-management.service';
 import {
   PACKAGE_AVAILABILITY_EXAMPLE,
@@ -174,17 +169,8 @@ describe('Reservation routes (e2e)', () => {
       .patch(`/api/v1/reservations/${STAFF_RESERVATION_EXAMPLE.id}/status`)
       .set('Authorization', `Bearer ${updateToken}`)
       .send({ status: 'CONFIRMED' })
-      .expect(200);
-    const updateCall = management.updateStatus.mock.calls[0] as unknown as [
-      AccessTokenPayload,
-      string,
-      UpdateReservationStatusDto,
-      SessionContext,
-    ];
-    expect(typeof updateCall[0].sub).toBe('string');
-    expect(updateCall[1]).toBe(STAFF_RESERVATION_EXAMPLE.id);
-    expect(updateCall[2]).toEqual({ status: 'CONFIRMED' });
-    expect(typeof updateCall[3].ipAddress).toBe('string');
+      .expect(400);
+    expect(management.updateStatus).not.toHaveBeenCalled();
 
     const assignToken = await accessToken(tokens, ['reservations:assign']);
     await request(app.getHttpServer())

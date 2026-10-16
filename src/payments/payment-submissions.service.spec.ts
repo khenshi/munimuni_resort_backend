@@ -57,11 +57,11 @@ describe('PaymentSubmissionsService', () => {
     );
     database.reservation.findFirst.mockResolvedValue({
       id: reservationId,
-      status: 'PENDING',
+      status: 'CONFIRMED',
     });
     database.reservation.findUnique.mockResolvedValue({
       id: reservationId,
-      status: 'PENDING',
+      status: 'CONFIRMED',
       totalAmount: new Prisma.Decimal('1200.00'),
       payments: [],
       paymentSubmissions: [],

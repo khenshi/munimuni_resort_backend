@@ -95,11 +95,9 @@ enum BookingExtraEffect {
 }
 
 enum ReservationStatus {
-  PENDING
   CONFIRMED
   CHECKED_IN
   CHECKED_OUT
-  REJECTED
   CANCELLED
 }
 
@@ -580,7 +578,7 @@ model Reservation {
   checkedInBy               User?                                 @relation("ReservationCheckInActor", fields: [checkedInByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   checkedOutBy              User?                                 @relation("ReservationCheckOutActor", fields: [checkedOutByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   activeUnitOccupancies     ReservationUnitOccupancy[]
-  status                    ReservationStatus                     @default(PENDING)
+  status                    ReservationStatus                     @default(CONFIRMED)
   inclusions                ReservationPackageInclusion[]
   extras                    ReservationExtra[]
   additionalCharges         ReservationAdditionalCharge[]

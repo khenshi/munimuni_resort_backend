@@ -24,14 +24,7 @@ export type StayBlocker = z.infer<typeof stayBlockerSchema>;
 export class StayReadinessResponseDto extends createZodDto(
   z.object({
     reservationId: z.uuid(),
-    status: z.enum([
-      'PENDING',
-      'CONFIRMED',
-      'CHECKED_IN',
-      'CHECKED_OUT',
-      'REJECTED',
-      'CANCELLED',
-    ]),
+    status: z.enum(['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT', 'CANCELLED']),
     evaluatedAt: z.iso.datetime(),
     schedule: stayScheduleSchema,
     overdue: z.boolean(),

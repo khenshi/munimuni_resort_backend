@@ -387,7 +387,7 @@ export class UnitDeactivationService {
     }
     if (reservation)
       invalid =
-        !['PENDING', 'CONFIRMED', 'CHECKED_IN'].includes(reservation.status) ||
+        !['CONFIRMED', 'CHECKED_IN'].includes(reservation.status) ||
         row.reservationRequirement?.accommodationTypeId !== typeId;
     const owner = reservation ?? request;
     if (

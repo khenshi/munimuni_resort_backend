@@ -70,7 +70,7 @@ export const PUBLIC_RESERVATION_QUOTE_EXAMPLE = {
 export const PUBLIC_RESERVATION_EXAMPLE = {
   bookingType: 'ADVANCE_RESERVATION',
   bookingReference: 'MUNI-A1B2C3D4E5F60708',
-  status: 'PENDING',
+  status: 'CONFIRMED',
   package: {
     id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
     name: 'Basic Day Tour',

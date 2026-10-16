@@ -13,11 +13,9 @@ const nullableAddress = z.preprocess(
   z.string().trim().max(500).nullable().optional(),
 );
 const reservationStatus = z.enum([
-  'PENDING',
   'CONFIRMED',
   'CHECKED_IN',
   'CHECKED_OUT',
-  'REJECTED',
   'CANCELLED',
 ]);
 const pagination = z.object({

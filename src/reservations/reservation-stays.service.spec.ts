@@ -329,7 +329,7 @@ describe('Reservation stay actions (mocked persistence)', () => {
     'incomplete',
     'refunded',
     'voided',
-    'pending',
+    'cancelled',
   ])('rejects %s without state/occupancy/audit mutations', async (reason) => {
     if (reason === 'before arrival')
       jest.setSystemTime(new Date('2026-09-04T23:59:59Z'));
@@ -343,7 +343,7 @@ describe('Reservation stay actions (mocked persistence)', () => {
         { amount: new Prisma.Decimal('1.00'), voidedAt: null },
       ];
     if (reason === 'voided') record.payments[0].voidedAt = new Date();
-    if (reason === 'pending') record.status = 'PENDING';
+    if (reason === 'cancelled') record.status = 'CANCELLED';
     await expect(service.checkIn(actor, id, {})).rejects.toBeInstanceOf(
       ConflictException,
     );

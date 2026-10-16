@@ -1,4 +1,3 @@
-import { bookingFinancialSelect } from '../payments/payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
   blockingUnitAssignmentsWhere,
@@ -12,21 +11,12 @@ import {
   AccommodationUnitStatus,
   ReservationStatus,
 } from '../generated/prisma/enums';
-import {
-  calculatePaymentSummary,
-  paymentSummaryPaymentsSelect,
-} from '../payments/payment-summary';
 
 const confirmationSelect = {
   id: true,
   status: true,
-  packageType: true,
   startDate: true,
   endDate: true,
-  ...bookingFinancialSelect,
-  totalAmount: true,
-  requiredDepositAmount: true,
-  payments: { select: paymentSummaryPaymentsSelect },
   accommodationRequirements: {
     select: {
       id: true,
@@ -51,7 +41,7 @@ const confirmationSelect = {
 } satisfies Prisma.ReservationSelect;
 
 export type ReservationConfirmationOutcome =
-  | { state: 'NOT_ELIGIBLE' | 'ALREADY_FINALIZED' }
+  | { state: 'ALREADY_FINALIZED' }
   | { state: 'CONFIRMED' }
   | { state: 'AWAITING_UNIT_ASSIGNMENT'; accommodationTypeNames: string[] };
 
@@ -73,13 +63,8 @@ export class ReservationConfirmationService {
       where: { id: reservationId },
       select: confirmationSelect,
     });
-    if (!reservation || reservation.status !== ReservationStatus.PENDING) {
+    if (!reservation || reservation.status !== ReservationStatus.CONFIRMED) {
       return { state: 'ALREADY_FINALIZED' };
-    }
-    const netPaidAmount =
-      calculatePaymentSummary(reservation).availablePaidAmount;
-    if (netPaidAmount.lessThan(reservation.requiredDepositAmount)) {
-      return { state: 'NOT_ELIGIBLE' };
     }
 
     if (reservation.accommodationRequirements.length > 0) {
@@ -117,35 +102,6 @@ export class ReservationConfirmationService {
       }
     }
 
-    const confirmedAt = new Date();
-    await transaction.reservation.update({
-      where: { id: reservationId },
-      data: { status: ReservationStatus.CONFIRMED, confirmedAt },
-    });
-    await this.audit.record(
-      {
-        actorUserId: actor.sub,
-        action: 'reservation.auto_confirmed',
-        targetType: 'RESERVATION',
-        targetId: reservationId,
-        details: {
-          requiredDepositAmount: reservation.requiredDepositAmount.toFixed(2),
-          netPaidAmount: netPaidAmount.toFixed(2),
-        },
-        context,
-      },
-      transaction,
-    );
-    await this.notifications?.publish(transaction, {
-      actorUserId: actor.sub,
-      action: 'reservation.auto_confirmed',
-      targetType: 'RESERVATION',
-      targetId: reservationId,
-      details: {
-        requiredDepositAmount: reservation.requiredDepositAmount.toFixed(2),
-        netPaidAmount: netPaidAmount.toFixed(2),
-      },
-    });
     return { state: 'CONFIRMED' };
   }
 
@@ -155,8 +111,7 @@ export class ReservationConfirmationService {
       select: typeof confirmationSelect;
     }>,
   ): Promise<
-    | { completed: true; unitIds: string[] }
-    | { completed: false; accommodationTypeNames: string[] }
+    { completed: true } | { completed: false; accommodationTypeNames: string[] }
   > {
     const typeIds = reservation.accommodationRequirements.map(
       ({ accommodationTypeId }) => accommodationTypeId,
@@ -264,12 +219,7 @@ export class ReservationConfirmationService {
         data: newAssignments,
       });
     }
-    return {
-      completed: true,
-      unitIds: newAssignments.map(
-        ({ accommodationUnitId }) => accommodationUnitId,
-      ),
-    };
+    return { completed: true };
   }
 
   private async lockReservation(

@@ -14,7 +14,7 @@ const actor = {
 };
 const reservation = (overrides: Record<string, unknown> = {}) => ({
   id: reservationId,
-  status: 'PENDING',
+  status: 'CONFIRMED',
   packageType: 'OVERNIGHT',
   startDate: new Date('2026-09-10T00:00:00.000Z'),
   endDate: new Date('2026-09-11T00:00:00.000Z'),
@@ -110,13 +110,8 @@ describe('ReservationConfirmationService', () => {
     expect(createCalls[0][0].data[0].accommodationUnitId).toBe(
       'b0c88b2c-4478-45a8-b504-f90f0969a5e1',
     );
-    const updateCalls = transaction.reservation.update.mock
-      .calls as unknown as Array<[{ data: { status: string } }]>;
-    expect(updateCalls[0][0].data.status).toBe('CONFIRMED');
-    expect(audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'reservation.auto_confirmed' }),
-      transaction,
-    );
+    expect(transaction.reservation.update).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
   });
 
   it('confirms a funded day tour without querying accommodation units', async () => {
@@ -214,9 +209,9 @@ describe('ReservationConfirmationService', () => {
     );
   });
 
-  it('does nothing until the verified deposit threshold is reached', async () => {
+  it('does not assign units for a reservation that is no longer confirmed', async () => {
     transaction.reservation.findUnique.mockResolvedValue(
-      reservation({ payments: [] }),
+      reservation({ status: 'CANCELLED' }),
     );
 
     const result = await service.evaluate(
@@ -226,7 +221,7 @@ describe('ReservationConfirmationService', () => {
       {},
     );
 
-    expect(result).toEqual({ state: 'NOT_ELIGIBLE' });
+    expect(result).toEqual({ state: 'ALREADY_FINALIZED' });
     expect(transaction.accommodationUnit.findMany).not.toHaveBeenCalled();
     expect(transaction.reservation.update).not.toHaveBeenCalled();
   });

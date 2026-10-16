@@ -109,7 +109,7 @@ export function deactivationAssignmentsWhere(
       {
         reservationRequirement: {
           reservation: {
-            status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+            status: { in: ['CONFIRMED', 'CHECKED_IN'] },
           },
         },
       },

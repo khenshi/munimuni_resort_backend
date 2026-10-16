@@ -8,11 +8,9 @@ import { bookingExtraSnapshotSchema } from '../booking-payment-snapshot';
 const id = z.uuid();
 const date = z.iso.date();
 const reservationStatus = z.enum([
-  'PENDING',
   'CONFIRMED',
   'CHECKED_IN',
   'CHECKED_OUT',
-  'REJECTED',
   'CANCELLED',
 ]);
 const packageType = z.enum(['DAY_TOUR', 'OVERNIGHT']);
@@ -311,7 +309,7 @@ export class ListReservationsQueryDto extends createZodDto(
 export class UpdateReservationStatusDto extends createZodDto(
   z
     .object({
-      status: z.enum(['PENDING', 'CONFIRMED', 'REJECTED', 'CANCELLED']),
+      status: z.literal('CANCELLED'),
       cancellation: z
         .object({
           previewToken: z.string().regex(/^[a-f0-9]{64}$/),

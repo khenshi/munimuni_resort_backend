@@ -18,7 +18,6 @@ import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { ReservationStatus } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
-import { ReservationConfirmationService } from '../reservations/reservation-confirmation.service';
 import {
   PaymentHistoryResponseDto,
   PaymentMutationResponseDto,
@@ -127,7 +126,6 @@ export class PaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly confirmation: ReservationConfirmationService,
     @Optional() private readonly notifications?: NotificationPublisherService,
     @Optional() private readonly media?: MediaService,
     @Optional() private readonly imageValidator?: ImageFileValidator,
@@ -176,12 +174,11 @@ export class PaymentsService {
           if (!reservation)
             throw new NotFoundException('Reservation not found');
           if (
-            reservation.status !== ReservationStatus.PENDING &&
             reservation.status !== ReservationStatus.CONFIRMED &&
             reservation.status !== ReservationStatus.CHECKED_IN
           ) {
             throw new BadRequestException(
-              'Only pending, confirmed or checked-in reservations can receive payments',
+              'Only confirmed or checked-in reservations can receive payments',
             );
           }
 
@@ -278,13 +275,6 @@ export class PaymentsService {
               method: payment.method,
             },
           });
-          await this.confirmation.evaluate(
-            transaction,
-            reservationId,
-            actor,
-            context,
-          );
-
           return {
             payment: this.toPaymentResponse(payment),
             paymentSummary: toPaymentSummaryResponse(
@@ -387,12 +377,6 @@ export class PaymentsService {
             reasonProvided: true,
           },
         });
-        await this.confirmation.evaluate(
-          transaction,
-          reservationId,
-          actor,
-          context,
-        );
         return this.toMutationResponse(
           {
             ...reservation,
@@ -586,12 +570,6 @@ export class PaymentsService {
               reasonProvided: true,
             },
           });
-          await this.confirmation.evaluate(
-            transaction,
-            reservationId,
-            actor,
-            context,
-          );
           const updatedPayment = {
             ...payment,
             refunds: [...payment.refunds, refund],
@@ -709,12 +687,6 @@ export class PaymentsService {
             reasonProvided: true,
           },
         });
-        await this.confirmation.evaluate(
-          transaction,
-          reservationId,
-          actor,
-          context,
-        );
         const updatedPayment = {
           ...payment,
           refunds: payment.refunds.map((entry) =>

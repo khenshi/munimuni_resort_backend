@@ -1,9 +1,7 @@
-import { BadRequestException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReservationManagementService } from './reservation-management.service';
-import { ReservationConfirmationService } from './reservation-confirmation.service';
 
 const actor = {
   sub: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
@@ -76,17 +74,16 @@ describe('ReservationManagementService', () => {
     $transaction: jest.fn(),
   };
   const audit = { record: jest.fn() };
-  const confirmation = { evaluate: jest.fn() };
+  const notifications = { publish: jest.fn() };
   const service = new ReservationManagementService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
-    confirmation as unknown as ReservationConfirmationService,
+    notifications as never,
   );
 
   beforeEach(() => {
     jest.useFakeTimers({ now: new Date('2026-08-28T12:00:00.000Z') });
     jest.clearAllMocks();
-    confirmation.evaluate.mockResolvedValue({ state: 'CONFIRMED' });
     database.$transaction.mockImplementation((operation: unknown) => {
       if (typeof operation === 'function') {
         return Promise.resolve(
@@ -191,12 +188,12 @@ describe('ReservationManagementService', () => {
 
   it('lists reservations with filters and pagination', async () => {
     database.reservation.findMany.mockResolvedValue([
-      reservationRecord('PENDING'),
+      reservationRecord('CONFIRMED'),
     ]);
     database.reservation.count.mockResolvedValue(1);
 
     const result = await service.findAll({
-      status: 'PENDING',
+      status: 'CONFIRMED',
       type: 'DAY_TOUR',
       from: '2026-09-01',
       to: '2026-09-30',
@@ -212,7 +209,7 @@ describe('ReservationManagementService', () => {
     });
     expect(result.data[0]).toEqual(
       expect.objectContaining({
-        id: reservationRecord('PENDING').id,
+        id: reservationRecord('CONFIRMED').id,
         occupantRegistration: {
           expectedCount: 4,
           registeredCount: 2,
@@ -258,82 +255,17 @@ describe('ReservationManagementService', () => {
     expect(result).not.toHaveProperty('payments');
   });
 
-  it('delegates confirmation so required units are assigned first', async () => {
-    const paidReservation = {
-      ...reservationRecord('PENDING'),
-      payments: [
-        {
-          amount: new Prisma.Decimal('600.00'),
-          voidedAt: null,
-          refunds: [],
-        },
-      ],
-    };
-    database.reservation.findUnique
-      .mockResolvedValueOnce(paidReservation)
-      .mockResolvedValueOnce(reservationRecord('CONFIRMED'));
-
-    const result = await service.updateStatus(
-      actor,
-      reservationRecord('PENDING').id,
-      { status: 'CONFIRMED' },
-      context,
-    );
-
-    expect(result.status).toBe('CONFIRMED');
-    expect(database.$queryRaw).toHaveBeenCalledTimes(1);
-    expect(confirmation.evaluate).toHaveBeenCalledWith(
-      database,
-      paidReservation.id,
-      actor,
-      context,
-    );
-  });
-
-  it('rejects confirmation before the required deposit is verified', async () => {
-    confirmation.evaluate.mockResolvedValue({ state: 'NOT_ELIGIBLE' });
-    database.reservation.findUnique.mockResolvedValue(
-      reservationRecord('PENDING'),
-    );
-
-    await expect(
-      service.updateStatus(
-        actor,
-        reservationRecord('PENDING').id,
-        { status: 'CONFIRMED' },
-        context,
-      ),
-    ).rejects.toThrow('required deposit');
-    expect(database.reservation.update).not.toHaveBeenCalled();
-  });
-
-  it('does not reopen a rejected reservation', async () => {
-    database.reservation.findUnique.mockResolvedValue(
-      reservationRecord('REJECTED'),
-    );
-
-    await expect(
-      service.updateStatus(
-        actor,
-        reservationRecord('REJECTED').id,
-        { status: 'CONFIRMED' },
-        context,
-      ),
-    ).rejects.toThrow(BadRequestException);
-    expect(database.reservation.update).not.toHaveBeenCalled();
-  });
-
   it('audits a notes update without copying note contents', async () => {
     database.reservation.findUnique.mockResolvedValue(
-      reservationRecord('PENDING'),
+      reservationRecord('CONFIRMED'),
     );
     database.reservation.update.mockResolvedValue(
-      reservationRecord('PENDING', 'Call before arrival.'),
+      reservationRecord('CONFIRMED', 'Call before arrival.'),
     );
 
     await service.updateNotes(
       actor,
-      reservationRecord('PENDING').id,
+      reservationRecord('CONFIRMED').id,
       { internalNotes: 'Call before arrival.' },
       context,
     );
@@ -466,25 +398,6 @@ describe('ReservationManagementService', () => {
       database.reservationUnitAssignment.deleteMany,
     ).not.toHaveBeenCalled();
   });
-  it.each(['CHECKED_IN', 'CHECKED_OUT'])(
-    'blocks generic cancellation of %s reservations',
-    async (status) => {
-      database.reservation.findUnique.mockResolvedValue({
-        ...reservationRecord(status),
-        checkedInAt: new Date('2026-09-05T00:00:00.000Z'),
-      });
-      await expect(
-        service.updateStatus(
-          actor,
-          'reservation-id',
-          { status: 'CANCELLED' },
-          {},
-        ),
-      ).rejects.toThrow('Use the reason-required cancellation workflow');
-      expect(database.reservation.update).not.toHaveBeenCalled();
-    },
-  );
-
   it('serializes actual lifecycle timestamps and staff actor links without deriving attendance from dates', async () => {
     database.reservation.findUnique.mockResolvedValue({
       ...reservationRecord('CHECKED_OUT'),
@@ -515,9 +428,7 @@ describe('ReservationManagementService', () => {
           { assignments: [] },
           {},
         ),
-      ).rejects.toThrow(
-        'Units can only be assigned to pending or confirmed reservations',
-      );
+      ).rejects.toThrow('Units can only be assigned to confirmed reservations');
       expect(
         database.reservationUnitAssignment.deleteMany,
       ).not.toHaveBeenCalled();

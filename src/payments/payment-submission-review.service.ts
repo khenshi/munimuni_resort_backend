@@ -19,7 +19,6 @@ import { Prisma } from '../generated/prisma/client';
 import { ReservationStatus } from '../generated/prisma/enums';
 import { MediaService } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { ReservationConfirmationService } from '../reservations/reservation-confirmation.service';
 import { calculatePaymentSummary } from './payment-summary';
 import {
   ListPaymentSubmissionsQueryDto,
@@ -106,7 +105,6 @@ export class PaymentSubmissionReviewService {
     private readonly prisma: PrismaService,
     private readonly media: MediaService,
     private readonly audit: AuditService,
-    private readonly confirmation: ReservationConfirmationService,
     private readonly accounts: PaymentAccountsService,
     @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
@@ -179,10 +177,7 @@ export class PaymentSubmissionReviewService {
         this.assertPending(submission.status);
         if (!submission.evidence)
           throw new ConflictException('Payment submission evidence is missing');
-        if (
-          submission.reservation.status !== ReservationStatus.PENDING &&
-          submission.reservation.status !== ReservationStatus.CONFIRMED
-        ) {
+        if (submission.reservation.status !== ReservationStatus.CONFIRMED) {
           throw new BadRequestException(
             'This reservation cannot receive an approved payment',
           );
@@ -269,12 +264,6 @@ export class PaymentSubmissionReviewService {
             amount: submission.amount.toFixed(2),
           },
         });
-        await this.confirmation.evaluate(
-          transaction,
-          submission.reservationId,
-          actor,
-          context,
-        );
       },
       { timeout: 10_000 },
     );

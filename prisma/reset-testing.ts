@@ -821,7 +821,7 @@ export async function seedDemoData(
     chargedGuests: 4,
     entranceSubtotal: '1200.00',
     total: '1200.00',
-    status: ReservationStatus.PENDING,
+    status: ReservationStatus.CONFIRMED,
     createdOffset: -2,
     inclusions: ['Swimming pool access'],
   });
@@ -897,7 +897,7 @@ export async function seedDemoData(
     basePrice: '3500.00',
     packageSubtotal: '3500.00',
     total: '3500.00',
-    status: ReservationStatus.REJECTED,
+    status: ReservationStatus.CONFIRMED,
     createdOffset: -4,
     inclusions: ['Use of one poolside cottage', 'Swimming pool access'],
     requirement: { type: cottage, quantity: 1 },

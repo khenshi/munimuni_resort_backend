@@ -32,9 +32,7 @@ import {
   StaffReservationListResponseDto,
   StaffReservationResponseDto,
   UpdateReservationNotesDto,
-  UpdateReservationStatusDto,
 } from './dto/reservations.dto';
-import { ReservationConfirmationService } from './reservation-confirmation.service';
 
 const staffReservationSelect = {
   id: true,
@@ -122,28 +120,11 @@ type StaffReservationRecord = Prisma.ReservationGetPayload<{
   select: typeof staffReservationSelect;
 }>;
 
-const ALLOWED_STATUS_TRANSITIONS: Record<
-  ReservationStatus,
-  readonly ReservationStatus[]
-> = {
-  PENDING: [
-    ReservationStatus.CONFIRMED,
-    ReservationStatus.REJECTED,
-    ReservationStatus.CANCELLED,
-  ],
-  CONFIRMED: [ReservationStatus.CANCELLED],
-  CHECKED_IN: [],
-  CHECKED_OUT: [],
-  REJECTED: [],
-  CANCELLED: [],
-};
-
 @Injectable()
 export class ReservationManagementService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly confirmation: ReservationConfirmationService,
     @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
@@ -250,102 +231,6 @@ export class ReservationManagementService {
     return this.toResponse(record);
   }
 
-  async updateStatus(
-    actor: AccessTokenPayload,
-    id: string,
-    dto: UpdateReservationStatusDto,
-    context: SessionContext,
-  ): Promise<StaffReservationResponseDto> {
-    if (dto.status === 'CANCELLED')
-      throw new BadRequestException(
-        'Use the reason-required cancellation workflow',
-      );
-    return this.prisma.$transaction(async (transaction) => {
-      await this.lockReservation(transaction, id);
-      const before = await transaction.reservation.findUnique({
-        where: { id },
-        select: staffReservationSelect,
-      });
-      if (!before) throw new NotFoundException('Reservation not found');
-      if (before.status === dto.status) return this.toResponse(before);
-      if (!ALLOWED_STATUS_TRANSITIONS[before.status].includes(dto.status)) {
-        throw new BadRequestException(
-          `Reservation cannot move from ${before.status} to ${dto.status}`,
-        );
-      }
-      if (
-        dto.status === 'REJECTED' &&
-        calculatePaymentSummary(before).netPaidAmount.greaterThan(0)
-      )
-        throw new BadRequestException(
-          'Paid bookings require the cancellation workflow',
-        );
-      if (dto.status === ReservationStatus.CONFIRMED) {
-        const outcome = await this.confirmation.evaluate(
-          transaction,
-          id,
-          actor,
-          context,
-        );
-        if (outcome.state === 'NOT_ELIGIBLE') {
-          throw new BadRequestException(
-            'The required deposit must be verified before confirmation',
-          );
-        }
-        if (outcome.state === 'AWAITING_UNIT_ASSIGNMENT') {
-          throw new ConflictException(
-            `No available units for: ${outcome.accommodationTypeNames.join(', ')}`,
-          );
-        }
-        const confirmed = await transaction.reservation.findUnique({
-          where: { id },
-          select: staffReservationSelect,
-        });
-        if (!confirmed) throw new NotFoundException('Reservation not found');
-        return this.toResponse(confirmed);
-      }
-
-      const after = await transaction.reservation.update({
-        where: { id },
-        data: {
-          status: dto.status,
-        },
-        select: staffReservationSelect,
-      });
-      if (
-        dto.status === ReservationStatus.REJECTED ||
-        dto.status === ReservationStatus.CANCELLED
-      ) {
-        await transaction.reservationUnitAssignment.updateMany({
-          where: {
-            reservationRequirement: { reservationId: id },
-            blocksAvailability: true,
-          },
-          data: { blocksAvailability: false },
-        });
-      }
-      await this.audit.record(
-        {
-          actorUserId: actor.sub,
-          action: 'RESERVATION_STATUS_UPDATED',
-          targetType: 'RESERVATION',
-          targetId: id,
-          details: { before: before.status, after: after.status },
-          context,
-        },
-        transaction,
-      );
-      await this.notifications?.publish(transaction, {
-        actorUserId: actor.sub,
-        action: 'RESERVATION_STATUS_UPDATED',
-        targetType: 'RESERVATION',
-        targetId: id,
-        details: { before: before.status, after: after.status },
-      });
-      return this.toResponse(after);
-    });
-  }
-
   async updateNotes(
     actor: AccessTokenPayload,
     id: string,
@@ -397,12 +282,9 @@ export class ReservationManagementService {
           select: staffReservationSelect,
         });
         if (!before) throw new NotFoundException('Reservation not found');
-        if (
-          before.status !== ReservationStatus.PENDING &&
-          before.status !== ReservationStatus.CONFIRMED
-        ) {
+        if (before.status !== ReservationStatus.CONFIRMED) {
           throw new BadRequestException(
-            'Units can only be assigned to pending or confirmed reservations',
+            'Units can only be assigned to confirmed reservations',
           );
         }
         const requestedUnits = dto.assignments.flatMap(
@@ -424,7 +306,6 @@ export class ReservationManagementService {
           },
         );
         if (
-          before.status === ReservationStatus.CONFIRMED &&
           before.accommodationRequirements.some((requirement) => {
             const requested = dto.assignments.find(
               ({ accommodationTypeId }) =>
@@ -516,9 +397,6 @@ export class ReservationManagementService {
               blocksAvailability: true,
             })),
           });
-        }
-        if (before.status === ReservationStatus.PENDING) {
-          await this.confirmation.evaluate(transaction, id, actor, context);
         }
         const after = await transaction.reservation.findUnique({
           where: { id },
