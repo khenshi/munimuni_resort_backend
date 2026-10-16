@@ -3,8 +3,8 @@
 Start with the repository-wide [agent instructions](../AGENTS.md) and the
 [current plan](./plans/current.md).
 
-- [Frontend integration guide](./frontend-integration-guide.md) —
-  booking, operational, and staff/HRIS contracts for the customer and staff frontends
+- [Unified staff bookings guide](./frontend-integrations/unified-bookings.md) —
+  the unified reservation and customer-payment-review contract for the staff frontend
 - [Test accounts](./test-accounts.md) — development-only seeded accounts and
   records
 - [Testing database reset](./guides/testing-database-reset.md) — repeatable scenario

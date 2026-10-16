@@ -6,6 +6,8 @@ path so agents can work from `../current.md` without loading old plans.
 
 - [Revenue, completed sales and guest booking fees](./2026-10-05-revenue-sales-guest-fees.md) — 2026-10-05 backend implementation, local verification and rollout notes
 
+- [Completed backend work](./2026-10-16-completed-backend-work.md) — payment deadline removal, deactivation reasons, receiving accounts and application caching; archived 2026-10-16
+
 ## Completed milestone records
 
 The numbered files are the final implementation records for Milestones 1–22:

@@ -1,13 +1,13 @@
 # Frontend Integration Guide — Payment Deadline Removal
 
 **Updated:** 2026-10-16 (Asia/Manila)
+**Status** admin frontend implemented
 
 This guide covers only the recent removal of reservation payment deadlines and
 the `EXPIRED` reservation status. It is a breaking frontend contract change.
-The development and deployed database used for this rollout is disposable and
-has already been reset and reseeded. Do not reset or reseed it again for
-frontend QA. Do not preserve compatibility code for the old schema or old
-response values.
+The project is development-only with a disposable database, so reset and reseed
+the database before frontend QA. Do not preserve compatibility code for the
+old schema or old response values.
 
 Use the backend base URL and `/api/v1` prefix. Dates use `YYYY-MM-DD`, times
 use `HH:mm` in `Asia/Manila`, and money values are decimal strings with two
@@ -21,8 +21,9 @@ views, fixtures and persisted client state:
 - `paymentDeadline`
 - `expiredAt`
 - `reservationPaymentWindowHours`
+- `BookingPaymentRequest.method`
 
-Remove the staff deadline-extension request:
+Remove the staff deadline-exten  sion request:
 
 ```text
 POST /api/v1/reservations/:id/payment-deadline
@@ -40,7 +41,8 @@ The backend no longer emits these notification or audit values:
 
 Do not include these values in frontend enums, filters, labels or test fixtures.
 For approved booking payment requests, use the saved receiving-account snapshot
-for staff-facing classification details.
+for staff-facing classification details; the booking request itself no longer
+stores or returns a payment method.
 
 ## Current reservation statuses
 
