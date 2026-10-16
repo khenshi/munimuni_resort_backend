@@ -53,6 +53,10 @@ import { UnifiedBookingsService } from './unified-bookings.service';
     ReservationConfirmationService,
     UnifiedBookingsService,
   ],
-  exports: [BookingManagementService, ReservationsService],
+  exports: [
+    BookingManagementService,
+    ReservationsService,
+    ReservationManagementService,
+  ],
 })
 export class ReservationsModule {}

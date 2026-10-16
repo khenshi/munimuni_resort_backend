@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { SessionContext } from '../auth/auth.types';
+import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -16,6 +16,7 @@ import { ReservationsService } from '../reservations/reservations.service';
 import { toStaySchedule } from '../reservations/stay-schedule';
 import {
   CheckoutHoldResponseDto,
+  StaffCheckoutHoldResponseDto,
   StartCheckoutHoldDto,
 } from './dto/checkout-holds.dto';
 
@@ -45,7 +46,41 @@ export class CheckoutHoldsService {
     dto: StartCheckoutHoldDto,
     context: SessionContext,
   ): Promise<CheckoutHoldResponseDto> {
-    const fingerprint = this.fingerprint(dto);
+    const record = await this.startInternal(dto, context, {
+      referencePrefix: 'HOLD-',
+      fingerprintScope: 'PUBLIC',
+    });
+    return this.toResponse(record);
+  }
+
+  async startStaff(
+    actor: AccessTokenPayload,
+    dto: StartCheckoutHoldDto,
+    context: SessionContext,
+  ): Promise<StaffCheckoutHoldResponseDto> {
+    const record = await this.startInternal(dto, context, {
+      referencePrefix: 'STAFF-HOLD-',
+      fingerprintScope: `STAFF:${actor.sub}`,
+    });
+    return this.toStaffResponse(record);
+  }
+
+  async findStaff(reference: string): Promise<StaffCheckoutHoldResponseDto> {
+    const record = await this.findRecord(reference);
+    if (!record.reference.startsWith('STAFF-HOLD-'))
+      throw new NotFoundException('Staff checkout hold not found');
+    return this.toStaffResponse(record);
+  }
+
+  private async startInternal(
+    dto: StartCheckoutHoldDto,
+    context: SessionContext,
+    options: {
+      referencePrefix: 'HOLD-' | 'STAFF-HOLD-';
+      fingerprintScope: string;
+    },
+  ): Promise<HoldRecord> {
+    const fingerprint = this.fingerprint(dto, options.fingerprintScope);
     const existing = await this.prisma.$transaction(async (transaction) => {
       await this.reservations.expireStaleCheckoutHolds(transaction);
       return transaction.checkoutHold.findUnique({
@@ -55,7 +90,8 @@ export class CheckoutHoldsService {
     });
     if (existing) {
       this.assertFingerprint(existing.idempotencyFingerprint, fingerprint);
-      return this.toResponse(existing);
+      this.assertReferencePrefix(existing.reference, options.referencePrefix);
+      return existing;
     }
 
     const id = randomUUID();
@@ -72,6 +108,10 @@ export class CheckoutHoldsService {
           this.assertFingerprint(
             concurrent.idempotencyFingerprint,
             fingerprint,
+          );
+          this.assertReferencePrefix(
+            concurrent.reference,
+            options.referencePrefix,
           );
           return concurrent;
         }
@@ -110,7 +150,7 @@ export class CheckoutHoldsService {
         const record = await transaction.checkoutHold.create({
           data: {
             id,
-            reference: `HOLD-${randomBytes(8).toString('hex').toUpperCase()}`,
+            reference: `${options.referencePrefix}${randomBytes(8).toString('hex').toUpperCase()}`,
             status: 'ACTIVE',
             packageId: snapshot.package.id,
             packageType: snapshot.package.type,
@@ -154,10 +194,17 @@ export class CheckoutHoldsService {
       },
       { timeout: 10_000 },
     );
-    return this.toResponse(record);
+    return record;
   }
 
   async findOne(reference: string): Promise<CheckoutHoldResponseDto> {
+    const record = await this.findRecord(reference);
+    if (!record.reference.startsWith('HOLD-'))
+      throw new NotFoundException('Checkout hold not found');
+    return this.toResponse(record);
+  }
+
+  private async findRecord(reference: string): Promise<HoldRecord> {
     const record = await this.prisma.$transaction(async (transaction) => {
       await this.reservations.expireStaleCheckoutHolds(transaction);
       return transaction.checkoutHold.findUnique({
@@ -166,10 +213,18 @@ export class CheckoutHoldsService {
       });
     });
     if (!record) throw new NotFoundException('Checkout hold not found');
-    return this.toResponse(record);
+    return record;
   }
 
   toResponse(record: HoldRecord): CheckoutHoldResponseDto {
+    return this.mapResponse(record);
+  }
+
+  toStaffResponse(record: HoldRecord): StaffCheckoutHoldResponseDto {
+    return this.mapResponse(record);
+  }
+
+  private mapResponse(record: HoldRecord) {
     const snapshot = bookingPaymentSnapshotSchema.parse(record.bookingSnapshot);
     return {
       reference: record.reference,
@@ -198,24 +253,32 @@ export class CheckoutHoldsService {
     };
   }
 
-  private fingerprint(dto: StartCheckoutHoldDto): string {
-    return createHash('sha256')
-      .update(
-        JSON.stringify([
-          dto.packageId,
-          dto.startDate,
-          dto.endDate ?? null,
-          dto.guestCount,
-          dto.firstName,
-          dto.lastName,
-          dto.email,
-          dto.phone,
-          dto.specialRequests ?? null,
-          dto.selectedExtras,
-          dto.paymentOption ?? 'FULL',
-        ]),
-      )
-      .digest('hex');
+  private fingerprint(dto: StartCheckoutHoldDto, scope: string): string {
+    const values = [
+      dto.packageId,
+      dto.startDate,
+      dto.endDate ?? null,
+      dto.guestCount,
+      dto.firstName,
+      dto.lastName,
+      dto.email,
+      dto.phone,
+      dto.specialRequests ?? null,
+      dto.selectedExtras,
+      dto.paymentOption ?? 'FULL',
+    ];
+    const input = scope === 'PUBLIC' ? values : [scope, ...values];
+    return createHash('sha256').update(JSON.stringify(input)).digest('hex');
+  }
+
+  private assertReferencePrefix(
+    reference: string,
+    prefix: 'HOLD-' | 'STAFF-HOLD-',
+  ) {
+    if (!reference.startsWith(prefix))
+      throw new ConflictException(
+        'Idempotency key was already used by a different checkout workflow',
+      );
   }
 
   private assertFingerprint(

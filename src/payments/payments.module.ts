@@ -21,6 +21,8 @@ import { AdditionalChargesController } from './additional-charges.controller';
 import { AdditionalChargesService } from './additional-charges.service';
 import { CheckoutHoldsService } from './checkout-holds.service';
 import { PublicCheckoutHoldsController } from './public-checkout-holds.controller';
+import { StaffCheckoutHoldsController } from './staff-checkout-holds.controller';
+import { StaffCheckoutHoldsService } from './staff-checkout-holds.service';
 
 @Module({
   imports: [AuditModule, MediaModule, ReservationsModule, SettingsModule],
@@ -34,6 +36,7 @@ import { PublicCheckoutHoldsController } from './public-checkout-holds.controlle
     BookingPaymentRequestReviewController,
     AdditionalChargesController,
     PublicCheckoutHoldsController,
+    StaffCheckoutHoldsController,
   ],
   providers: [
     PaymentsService,
@@ -43,6 +46,7 @@ import { PublicCheckoutHoldsController } from './public-checkout-holds.controlle
     BookingPaymentRequestReviewService,
     AdditionalChargesService,
     CheckoutHoldsService,
+    StaffCheckoutHoldsService,
   ],
   exports: [PaymentsService],
 })
