@@ -2,6 +2,8 @@ import { AuthSessionService } from '../src/auth/services/auth-session.service';
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
+import { SwaggerModule } from '@nestjs/swagger';
+import { cleanupOpenApiDoc } from 'nestjs-zod';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
@@ -19,10 +21,6 @@ describe('Equipment inventory routes (e2e)', () => {
   let tokens: TokenService;
   let createdAssetDto: unknown;
   const equipment = {
-    createCategory: jest.fn(),
-    listCategories: jest.fn(),
-    getCategory: jest.fn(),
-    updateCategory: jest.fn(),
     createType: jest.fn(),
     listTypes: jest.fn(),
     getType: jest.fn(),
@@ -62,6 +60,7 @@ describe('Equipment inventory routes (e2e)', () => {
     createdAssetDto = undefined;
     equipment.listAssets.mockResolvedValue(EQUIPMENT_ASSET_LIST_EXAMPLE);
     equipment.updateStock.mockResolvedValue(EQUIPMENT_TYPE_EXAMPLE);
+    equipment.createType.mockResolvedValue(EQUIPMENT_TYPE_EXAMPLE);
   });
 
   it('requires authentication and equipment read permission', async () => {
@@ -71,6 +70,10 @@ describe('Equipment inventory routes (e2e)', () => {
     const token = await accessToken(tokens, []);
     await request(app.getHttpServer())
       .get('/api/v1/equipment-assets')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+    await request(app.getHttpServer())
+      .get(`/api/v1/equipment-types/${EQUIPMENT_TYPE_EXAMPLE.id}`)
       .set('Authorization', `Bearer ${token}`)
       .expect(403);
   });
@@ -135,6 +138,197 @@ describe('Equipment inventory routes (e2e)', () => {
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ rentalIntervalMinutes: 0 })
       .expect(400);
+  });
+
+  it.each(['PER_USE', 'PER_HOUR', 'PER_DAY', 'PER_INTERVAL'])(
+    'creates a rental type with required %s pricing and no rental toggle',
+    async (pricingMode) => {
+      const token = await accessToken(tokens, ['equipment:create']);
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/equipment-types')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          name: 'Kayak',
+          trackingMode: 'INDIVIDUAL',
+          rentalPrice: '50.00',
+          pricingMode,
+          ...(pricingMode === 'PER_INTERVAL'
+            ? { rentalIntervalMinutes: 3 }
+            : {}),
+        })
+        .expect(201);
+      expect(response.body).not.toHaveProperty('isRentable');
+      expect(response.body).not.toHaveProperty('category');
+      expect(response.body).not.toHaveProperty('categoryId');
+      expect(response.body).toHaveProperty(
+        'rentalPrice',
+        EQUIPMENT_TYPE_EXAMPLE.rentalPrice,
+      );
+    },
+  );
+
+  it.each([
+    { name: 'missing price', fields: { pricingMode: 'PER_USE' } },
+    { name: 'missing pricing mode', fields: { rentalPrice: '50.00' } },
+    {
+      name: 'zero price',
+      fields: { rentalPrice: '0.00', pricingMode: 'PER_USE' },
+    },
+    {
+      name: 'removed rental toggle',
+      fields: {
+        rentalPrice: '50.00',
+        pricingMode: 'PER_USE',
+        isRentable: false,
+      },
+    },
+  ])('rejects $name before catalog creation', async ({ fields }) => {
+    const token = await accessToken(tokens, ['equipment:create']);
+    await request(app.getHttpServer())
+      .post('/api/v1/equipment-types')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Kayak',
+        trackingMode: 'INDIVIDUAL',
+        ...fields,
+      })
+      .expect(400);
+    expect(equipment.createType).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { isRentable: false, status: 'INACTIVE' },
+    { rentalPrice: null },
+    { pricingMode: null },
+  ])(
+    'rejects removed toggle and null pricing on partial updates: %j',
+    async (fields) => {
+      const token = await accessToken(tokens, ['equipment:update']);
+      await request(app.getHttpServer())
+        .patch(`/api/v1/equipment-types/${EQUIPMENT_TYPE_EXAMPLE.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send(fields)
+        .expect(400);
+      expect(equipment.updateType).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects removed categoryId inputs for type creation, update and filtering', async () => {
+    const token = await accessToken(tokens, [
+      'equipment:create',
+      'equipment:update',
+      'equipment:read',
+    ]);
+    const auth = `Bearer ${token}`;
+    const categoryId = 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38';
+    await request(app.getHttpServer())
+      .post('/api/v1/equipment-types')
+      .set('Authorization', auth)
+      .send({
+        name: 'Kayak',
+        trackingMode: 'INDIVIDUAL',
+        rentalPrice: '50.00',
+        pricingMode: 'PER_USE',
+        categoryId,
+      })
+      .expect(400);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/equipment-types/${EQUIPMENT_TYPE_EXAMPLE.id}`)
+      .set('Authorization', auth)
+      .send({ name: 'Kayak', categoryId })
+      .expect(400);
+    await request(app.getHttpServer())
+      .get(`/api/v1/equipment-types?categoryId=${categoryId}`)
+      .set('Authorization', auth)
+      .expect(400);
+    expect(equipment.createType).not.toHaveBeenCalled();
+    expect(equipment.updateType).not.toHaveBeenCalled();
+    expect(equipment.listTypes).not.toHaveBeenCalled();
+  });
+
+  it('removes category endpoints while retaining type and asset permissions', async () => {
+    const token = await accessToken(tokens, [
+      'equipment:create',
+      'equipment:update',
+      'equipment:read',
+    ]);
+    const auth = `Bearer ${token}`;
+    await request(app.getHttpServer())
+      .get('/api/v1/equipment-categories')
+      .set('Authorization', auth)
+      .expect(404);
+    await request(app.getHttpServer())
+      .post('/api/v1/equipment-categories')
+      .set('Authorization', auth)
+      .send({ name: 'Water' })
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/equipment-categories/${EQUIPMENT_TYPE_EXAMPLE.id}`)
+      .set('Authorization', auth)
+      .expect(404);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/equipment-categories/${EQUIPMENT_TYPE_EXAMPLE.id}`)
+      .set('Authorization', auth)
+      .send({ isActive: false })
+      .expect(404);
+  });
+
+  it('documents required rental pricing and omits the removed toggle', () => {
+    const document = cleanupOpenApiDoc(
+      SwaggerModule.createDocument(app, {
+        openapi: '3.0.0',
+        info: { title: 'Test', version: '1' },
+        paths: {},
+      }),
+    );
+    const schemas = document.components?.schemas;
+    expect(schemas?.CreateEquipmentTypeDto).toHaveProperty(
+      'required',
+      expect.arrayContaining(['rentalPrice', 'pricingMode']),
+    );
+    const responseSchema =
+      document.paths['/api/v1/equipment-types/{id}'].get?.responses['200'];
+    expect(responseSchema).toHaveProperty(
+      'content.application/json.schema.$ref',
+    );
+    const responseRef = (
+      responseSchema as {
+        content: Record<string, { schema: { $ref: string } }>;
+      }
+    ).content['application/json'].schema.$ref;
+    const responseName = responseRef.replace('#/components/schemas/', '');
+    expect(schemas?.[responseName]).toHaveProperty(
+      'required',
+      expect.arrayContaining(['rentalPrice', 'pricingMode']),
+    );
+    expect(schemas?.CreateEquipmentTypeDto).not.toHaveProperty(
+      'properties.isRentable',
+    );
+    expect(schemas?.UpdateEquipmentTypeDto).not.toHaveProperty(
+      'properties.isRentable',
+    );
+    expect(schemas?.CreateEquipmentTypeDto).not.toHaveProperty(
+      'properties.categoryId',
+    );
+    expect(schemas?.UpdateEquipmentTypeDto).not.toHaveProperty(
+      'properties.categoryId',
+    );
+    expect(schemas?.[responseName]).not.toHaveProperty('properties.category');
+    expect(schemas?.[responseName]).not.toHaveProperty('properties.categoryId');
+    expect(
+      Object.keys(document.paths).filter((path) =>
+        path.includes('equipment-categories'),
+      ),
+    ).toEqual([]);
+    expect(
+      Object.keys(schemas ?? {}).filter((name) =>
+        name.includes('EquipmentCategor'),
+      ),
+    ).toEqual([]);
+    expect(schemas?.[responseName]).not.toHaveProperty('properties.isRentable');
+    expect(document.paths['/api/v1/equipment-types'].post?.tags).toContain(
+      'Rental Equipment Types',
+    );
   });
   afterAll(async () => app.close());
 });

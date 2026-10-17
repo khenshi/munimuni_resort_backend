@@ -29,6 +29,9 @@ const {
 } = require('../dist/equipment-rentals/dto/equipment-rentals.dto.js');
 const { EquipmentService } = require('../dist/equipment/equipment.service.js');
 const {
+  HousekeepingService,
+} = require('../dist/housekeeping/housekeeping.service.js');
+const {
   ReservationStaysService,
 } = require('../dist/reservations/reservation-stays.service.js');
 const {
@@ -128,7 +131,12 @@ try {
     audit,
     new ReservationConfirmationService(audit),
   );
-  const stays = new ReservationStaysService(db, audit, management);
+  const stays = new ReservationStaysService(
+    db,
+    audit,
+    management,
+    new HousekeepingService(db, audit),
+  );
   await db.resortSetting.findUniqueOrThrow({ where: { id: 1 } });
   const role = await db.role.create({
     data: { key: 'VERIFY', name: 'Verification' },
@@ -192,16 +200,11 @@ try {
       },
     });
   }
-  const category = await db.equipmentCategory.create({
-    data: { name: 'Verification', isActive: true },
-  });
   async function equipment(trackingMode) {
     const type = await db.equipmentType.create({
       data: {
-        categoryId: category.id,
         name: 'Verify-' + randomUUID(),
         trackingMode,
-        isRentable: true,
         rentalPrice: '50.00',
         pricingMode: 'PER_INTERVAL',
         rentalIntervalMinutes: 3,
@@ -217,6 +220,28 @@ try {
       });
     return type;
   }
+  const constrainedType = await equipment('QUANTITY');
+  for (const assignment of [
+    'rental_price = NULL',
+    'pricing_mode = NULL',
+    'rental_price = 0',
+    'rental_price = -1',
+    'rental_interval_minutes = NULL',
+    'rental_interval_minutes = 0',
+    'rental_interval_minutes = 1441',
+    "pricing_mode = 'PER_USE', rental_interval_minutes = 3",
+  ]) {
+    await assert.rejects(
+      admin.query(
+        `UPDATE "${schema}".equipment_types SET ${assignment} WHERE id = $1::uuid`,
+        [constrainedType.id],
+      ),
+      (error) => ['23502', '23514'].includes(error.code),
+    );
+  }
+  results.push(
+    'Database rejects missing/nonpositive rental rates and invalid intervals',
+  );
   globalThis.Date = class extends RealDate {
     constructor(...args) {
       super(...(args.length ? args : [fixed.getTime()]));
@@ -255,6 +280,7 @@ try {
       throw new Error(attempts.map((r) => r.reason?.message).join(' | '));
     assert.equal(attempts.filter((r) => r.status === 'fulfilled').length, 1);
     const failure = attempts.find((r) => r.status === 'rejected');
+    if (typeof failure.reason.getStatus !== 'function') throw failure.reason;
     assert.equal(failure.reason.getStatus(), 409);
     assert.equal(
       await db.equipmentRental.count({ where: { equipmentTypeId: type.id } }),
@@ -349,10 +375,9 @@ try {
   );
   function oneWinner(attempts) {
     assert.equal(attempts.filter((r) => r.status === 'fulfilled').length, 1);
-    assert.equal(
-      attempts.find((r) => r.status === 'rejected').reason.getStatus(),
-      409,
-    );
+    const failure = attempts.find((r) => r.status === 'rejected');
+    if (typeof failure.reason.getStatus !== 'function') throw failure.reason;
+    assert.equal(failure.reason.getStatus(), 409);
   }
   async function checkoutReady() {
     const row = await stay();
@@ -632,39 +657,42 @@ try {
   // Database-generated payment createdAt uses the real clock; advance only this
   // isolated process so the test void timestamp respects that historical clock.
   fixed.setTime(Math.max(fixed.getTime(), new RealDate().getTime() + 1000));
-  oneWinner(
-    await Promise.allSettled([
-      operations.voidPayment(
-        actor,
-        correctingRental.id,
-        correctingRental.payments[0].id,
-        VoidEquipmentRentalPaymentDto.schema.parse({
-          reason: 'Synthetic payment correction',
-          idempotencyKey: randomUUID(),
-        }),
-        {},
-      ),
-      stays.checkOut(actor, correcting.id, {}),
-    ]),
-  );
+  const corrections = await Promise.allSettled([
+    operations.voidPayment(
+      actor,
+      correctingRental.id,
+      correctingRental.payments[0].id,
+      VoidEquipmentRentalPaymentDto.schema.parse({
+        reason: 'Synthetic payment correction',
+        idempotencyKey: randomUUID(),
+      }),
+      {},
+    ),
+    stays.checkOut(actor, correcting.id, {}),
+  ]);
+  assert.equal(corrections[0].status, 'fulfilled');
+  if (corrections[1].status === 'rejected')
+    assert.equal(corrections[1].reason.getStatus(), 409);
   const correctionAfter = await rentals.findOne(correctingRental.id);
   const correctionStay = await db.reservation.findUniqueOrThrow({
     where: { id: correcting.id },
   });
+  assert.equal(correctionAfter.paymentSummary.balanceDue, '50.00');
   assert.equal(
     correctionStay.status,
-    correctionAfter.paymentSummary.balanceDue === '0.00'
-      ? 'CHECKED_OUT'
-      : 'CHECKED_IN',
+    corrections[1].status === 'fulfilled' ? 'CHECKED_OUT' : 'CHECKED_IN',
   );
   results.push(
-    'Payment void versus checkout cannot restore rental debt after departure',
+    'Payment correction versus checkout preserves debt and does not reopen a completed stay',
   );
   console.log(JSON.stringify({ passed: results }, null, 2));
 } catch (error) {
   console.error(
     'Rental concurrency verification failed:',
-    String(error.message).replace(/postgres(?:ql)?:\/\/\S+/g, '[redacted]'),
+    String(error.stack ?? error.message).replace(
+      /postgres(?:ql)?:\/\/\S+/g,
+      '[redacted]',
+    ),
   );
   process.exitCode = 1;
 } finally {
