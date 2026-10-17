@@ -8,6 +8,8 @@ path so agents can work from `../current.md` without loading old plans.
 
 - [Completed backend work](./2026-10-16-completed-backend-work.md) — payment deadline removal, deactivation reasons, receiving accounts and application caching; archived 2026-10-16
 
+- [Customer checkout holds and staff advance booking](./2026-10-17-customer-checkout-holds-and-staff-advance-booking.md) — completed timed customer checkout and protected staff hold/completion implementation, verification and performance observations; archived 2026-10-17
+
 ## Completed milestone records
 
 The numbered files are the final implementation records for Milestones 1–22:

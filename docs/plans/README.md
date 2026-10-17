@@ -1,7 +1,7 @@
 # Plans
 
-- [Current plan](./current.md) — the only active plan and current project
-  state.
+- [Current plan](./current.md) — the active plan, or a notice when none is
+  active.
 - [Archives](./archives/README.md) — completed milestone records and finished
   or historical plans.
 

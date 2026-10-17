@@ -17,6 +17,6 @@ Start with the repository-wide [agent instructions](../AGENTS.md) and the
 - [Plan archives](./plans/archives/README.md) — completed milestones and
   historical plans
 
-The current plan and frontend guide are maintained for active work. Archived
-documents are historical context and must not override runtime behavior or
-current Swagger.
+The current-plan page states when no plan is active. Frontend guides document
+the current API contract. Archived documents are historical context and must
+not override runtime behavior or current Swagger.

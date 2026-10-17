@@ -1,7 +1,7 @@
 # Frontend Integration Guide — Staff Advance Booking
 
 **Updated:** 2026-10-16 (Asia/Manila)
-**Status:** backend contract implemented
+**Status:** backend contract implemented; admin frontend implemented
 
 The Admin frontend uses a protected checkout hold when staff creates an
 advance booking. The hold starts when the Admin user enters the Payment step,
