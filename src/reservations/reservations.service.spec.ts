@@ -10,6 +10,7 @@ import { SettingsService } from '../settings/settings.service';
 
 describe('ReservationsService availability', () => {
   const database = {
+    accommodationUnit: { findMany: jest.fn() },
     reservationUnitOccupancy: { findMany: jest.fn().mockResolvedValue([]) },
     package: { findFirst: jest.fn() },
     bookingExtra: { findMany: jest.fn() },
@@ -62,6 +63,7 @@ describe('ReservationsService availability', () => {
     });
     database.bookingPaymentRequest.findMany.mockResolvedValue([]);
     database.reservationUnitAssignment.findMany.mockResolvedValue([]);
+    database.accommodationUnit.findMany.mockResolvedValue([]);
     database.checkoutHold.findMany.mockResolvedValue([]);
     database.checkoutHold.aggregate.mockResolvedValue({
       _sum: { guestCount: 0 },
@@ -118,6 +120,169 @@ describe('ReservationsService availability', () => {
       totalAmount: '1200.00',
     },
   };
+
+  it('locks candidate units in one ordered database call before assigning them', async () => {
+    const units = [
+      {
+        id: 'b3bbf8cb-7188-4eab-a036-b70842748c34',
+        accommodationTypeId: typeId,
+      },
+      {
+        id: '0c068b60-8ff4-454a-a01b-5e346d6828bc',
+        accommodationTypeId: typeId,
+      },
+    ];
+    database.accommodationUnit.findMany.mockResolvedValue(units);
+
+    const selected = await service.selectUnitsForSnapshot(
+      database as unknown as Prisma.TransactionClient,
+      roomSnapshot,
+    );
+
+    expect(selected).toEqual([units[0].id]);
+    expect(database.$queryRaw).toHaveBeenCalledTimes(1);
+    const calls = database.$queryRaw.mock.calls as unknown as Array<
+      [Prisma.Sql]
+    >;
+    const query = calls[0][0];
+    expect(query.sql).toContain('ORDER BY unit_id');
+    expect(query.values).toEqual([units[1].id, units[0].id]);
+  });
+
+  it('keeps day-tour guest capacity while deferring accommodation checks for a checkout hold', async () => {
+    database.package.findFirst.mockResolvedValue({
+      id: roomSnapshot.package.id,
+      name: 'Day tour with a room',
+      slug: 'day-tour-room',
+      status: 'ACTIVE',
+      type: 'DAY_TOUR',
+      pricingMode: 'PER_PERSON',
+      basePrice: null,
+      weekdayPricePerGuest: new Prisma.Decimal('600.00'),
+      weekendPricePerGuest: new Prisma.Decimal('700.00'),
+      includedGuests: null,
+      maxGuests: null,
+      requirements: [
+        {
+          quantity: 1,
+          accommodationType: {
+            id: typeId,
+            name: 'Room',
+            maxGuests: 2,
+            _count: { units: 2 },
+          },
+        },
+      ],
+      inclusions: [],
+    });
+    database.reservation.aggregate.mockResolvedValue({
+      _sum: { guestCount: 0 },
+    });
+    settings.get.mockResolvedValueOnce({
+      dayTourDailyCapacity: 1,
+      checkoutHoldMinutes: 10,
+      reservationDownpaymentPercentage: 50,
+      dayTourCheckInTime: '08:00',
+      dayTourCheckOutTime: '17:00',
+    });
+
+    const result = await service.preparePaymentRequest(
+      database as unknown as Prisma.TransactionClient,
+      {
+        packageId: roomSnapshot.package.id,
+        startDate: '2026-10-01',
+        guestCount: 2,
+        firstName: 'Maria',
+        lastName: 'Santos',
+        email: 'maria@example.com',
+        phone: '+639171234567',
+        selectedExtras: [],
+      },
+      undefined,
+      { deferAccommodationAvailability: true },
+    );
+
+    expect(result.available).toBe(false);
+    expect(result.checkoutHoldMinutes).toBe(10);
+    expect(result.snapshot.package.accommodationRequirements).toHaveLength(1);
+    expect(
+      database.reservationAccommodationRequirement.groupBy,
+    ).not.toHaveBeenCalled();
+    expect(database.reservationUnitAssignment.findMany).not.toHaveBeenCalled();
+    expect(database.reservationUnitOccupancy.findMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps overnight guest limits while deferring accommodation checks', async () => {
+    database.package.findFirst.mockResolvedValue({
+      id: roomSnapshot.package.id,
+      name: 'Overnight room',
+      slug: 'overnight-room',
+      status: 'ACTIVE',
+      type: 'OVERNIGHT',
+      pricingMode: 'FIXED',
+      basePrice: new Prisma.Decimal('1200.00'),
+      weekdayPricePerGuest: null,
+      weekendPricePerGuest: null,
+      includedGuests: null,
+      maxGuests: 1,
+      requirements: [
+        {
+          quantity: 1,
+          accommodationType: {
+            id: typeId,
+            name: 'Room',
+            maxGuests: 2,
+            _count: { units: 2 },
+          },
+        },
+      ],
+      inclusions: [],
+    });
+
+    const result = await service.preparePaymentRequest(
+      database as unknown as Prisma.TransactionClient,
+      {
+        packageId: roomSnapshot.package.id,
+        startDate: '2026-10-01',
+        endDate: '2026-10-02',
+        guestCount: 2,
+        firstName: 'Maria',
+        lastName: 'Santos',
+        email: 'maria@example.com',
+        phone: '+639171234567',
+        selectedExtras: [],
+      },
+      undefined,
+      { deferAccommodationAvailability: true },
+    );
+
+    expect(result.available).toBe(false);
+    expect(
+      database.reservationAccommodationRequirement.groupBy,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('rejects a concrete unit already blocked by another booking', async () => {
+    const unitId = '0c068b60-8ff4-454a-a01b-5e346d6828bc';
+    database.accommodationUnit.findMany.mockResolvedValue([
+      { id: unitId, accommodationTypeId: typeId },
+    ]);
+    database.reservationUnitAssignment.findMany.mockResolvedValue([
+      { accommodationUnitId: unitId },
+    ]);
+
+    const selected = await service.selectUnitsForSnapshot(
+      database as unknown as Prisma.TransactionClient,
+      roomSnapshot,
+    );
+
+    expect(selected).toBeNull();
+    const calls = database.reservationUnitAssignment.findMany.mock
+      .calls as unknown as Array<
+      [Prisma.ReservationUnitAssignmentFindManyArgs]
+    >;
+    expect(calls[0][0].where).toMatchObject({ blocksAvailability: true });
+  });
   const hold = {
     id: '7df3616b-17ce-453b-8754-405011f62f5e',
     accommodationUnitId: 'f20da8e0-24b0-4379-a13f-fdb3ac7fe607',

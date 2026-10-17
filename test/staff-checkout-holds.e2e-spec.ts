@@ -107,9 +107,11 @@ describe('Staff checkout hold routes (e2e)', () => {
     );
     expect(holds.start).toHaveBeenCalledWith(
       expect.objectContaining({
+        sub: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
+      }),
+      expect.objectContaining({
         packageId: '0cbf350d-edcf-49d0-b596-6e42a45be829',
       }),
-      expect.any(Object),
       expect.any(Object),
     );
   });

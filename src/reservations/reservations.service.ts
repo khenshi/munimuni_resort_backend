@@ -185,7 +185,12 @@ export class ReservationsService {
       paymentOption?: 'FULL' | 'DOWNPAYMENT';
     },
     saved?: BookingPaymentSnapshot,
-  ): Promise<{ snapshot: BookingPaymentSnapshot; available: boolean }> {
+    options?: { deferAccommodationAvailability?: boolean },
+  ): Promise<{
+    snapshot: BookingPaymentSnapshot;
+    available: boolean;
+    checkoutHoldMinutes: number;
+  }> {
     await this.expireStaleCheckoutHolds(transaction);
     let packageRecord = await transaction.package.findFirst({
       where: { id: dto.packageId },
@@ -211,6 +216,7 @@ export class ReservationsService {
       endDate,
       dto.guestCount,
       settings.dayTourDailyCapacity,
+      !options?.deferAccommodationAvailability,
     );
     const pricing = await this.calculatePricing(
       transaction,
@@ -302,11 +308,8 @@ export class ReservationsService {
       snapshot,
       available:
         packageRecord.status === PackageStatus.ACTIVE && availability.available,
+      checkoutHoldMinutes: settings.checkoutHoldMinutes,
     };
-  }
-
-  async getCheckoutSettings(transaction: Prisma.TransactionClient) {
-    return this.settings.get(transaction);
   }
 
   async expireStaleCheckoutHolds(
@@ -356,8 +359,11 @@ export class ReservationsService {
       select: { id: true, accommodationTypeId: true },
       orderBy: [{ code: 'asc' }, { id: 'asc' }],
     });
-    for (const unitId of candidates.map((item) => item.id).sort())
-      await this.lockUnit(transaction, unitId);
+    const unitIds = candidates.map((item) => item.id).sort();
+    if (unitIds.length)
+      await transaction.$queryRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended('accommodation-unit:' || unit_id, 0))::text AS lock FROM unnest(ARRAY[${Prisma.join(unitIds)}]::text[]) AS unit_id ORDER BY unit_id`,
+      );
     candidates = await transaction.accommodationUnit.findMany({
       where: {
         id: { in: candidates.map((item) => item.id) },
@@ -1186,6 +1192,7 @@ export class ReservationsService {
     endDate: Date,
     guestCount: number,
     dayTourDailyCapacity: number,
+    checkAccommodation = true,
   ): Promise<PackageAvailabilityResponseDto> {
     if (packageRecord.type === PackageType.DAY_TOUR) {
       return this.checkDayTourAvailability(
@@ -1195,6 +1202,7 @@ export class ReservationsService {
         endDate,
         guestCount,
         dayTourDailyCapacity,
+        checkAccommodation,
       );
     }
     return this.checkOvernightAvailability(
@@ -1203,6 +1211,7 @@ export class ReservationsService {
       startDate,
       endDate,
       guestCount,
+      checkAccommodation,
     );
   }
 
@@ -1213,6 +1222,7 @@ export class ReservationsService {
     endDate: Date,
     guestCount: number,
     dayTourDailyCapacity: number,
+    checkAccommodation: boolean,
   ): Promise<PackageAvailabilityResponseDto> {
     const totals = await database.reservation.aggregate({
       where: {
@@ -1249,12 +1259,14 @@ export class ReservationsService {
       ) +
       (checkoutHolds._sum.guestCount ?? 0);
     const remaining = Math.max(dayTourDailyCapacity - reserved, 0);
-    const accommodationCapacity = await this.accommodationCapacity(
-      database,
-      packageRecord,
-      startDate,
-      endDate,
-    );
+    const accommodationCapacity = checkAccommodation
+      ? await this.accommodationCapacity(
+          database,
+          packageRecord,
+          startDate,
+          endDate,
+        )
+      : [];
     const unavailableReasons: Array<
       'DAY_TOUR_CAPACITY_EXCEEDED' | 'ACCOMMODATION_UNAVAILABLE'
     > = [];
@@ -1295,13 +1307,16 @@ export class ReservationsService {
     startDate: Date,
     endDate: Date,
     guestCount: number,
+    checkAccommodation: boolean,
   ): Promise<PackageAvailabilityResponseDto> {
-    const accommodationCapacity = await this.accommodationCapacity(
-      database,
-      packageRecord,
-      startDate,
-      endDate,
-    );
+    const accommodationCapacity = checkAccommodation
+      ? await this.accommodationCapacity(
+          database,
+          packageRecord,
+          startDate,
+          endDate,
+        )
+      : [];
     const unavailableReasons: Array<
       'GUEST_LIMIT_EXCEEDED' | 'ACCOMMODATION_UNAVAILABLE'
     > = [];

@@ -1,11 +1,12 @@
 # Customer Checkout Holds and Staff Advance Booking
 
-**Updated:** 2026-10-16 (Asia/Manila)
+**Updated:** 2026-10-17 (Asia/Manila)
 **Status:** Implementation complete in the worktree. The customer timed-hold and
 payment-review flow remains unchanged, and the protected Admin staff
-advance-booking hold/completion flow is implemented without a schema migration.
+advance-booking hold/completion flow is implemented. A follow-up migration
+allows the staff reference format in the checkout-hold table.
 Verification passes; the authorized disposable development reset/reseed was
-completed before this no-schema staff extension.
+completed before the staff extension.
 
 ## Objective
 
@@ -462,8 +463,9 @@ prebooking, dated extras inventory, payroll, reporting or unrelated lifecycle
 features.
 
 The disposable development database was reset/reseeded after Parts 1–5 and
-already matches the final statuses and hold fixtures. Part 6 adds no schema
-change, so it does not require another reset or migration deployment.
+already matches the final statuses and hold fixtures. Part 6 introduced a
+follow-up check-constraint migration for staff references; it needs migration
+deployment but no reset.
 
 ## Implementation record
 
@@ -480,19 +482,39 @@ Implemented in this worktree:
 - Added protected Admin staff advance holds and direct transactional completion;
   staff references cannot be consumed by the public proof route and completion
   retries are fingerprinted across amount, account, reference and proof bytes.
+- Reduced hold-start database round trips by using a direct idempotency lookup,
+  one expiry pass inside booking preparation, and one ordered query to acquire
+  candidate unit locks. Expired idempotent retries still refresh their status.
+- Hold creation now checks shared day-tour guest capacity and package guest
+  limits while leaving accommodation availability to the authoritative concrete
+  unit selection. It reuses the settings already loaded for pricing to set the
+  hold expiry. Walk-ins, previews, and public availability responses retain
+  their full accommodation checks.
+- Staff hold creation emits structured timing for idempotency lookup, transaction
+  wait, key lock, booking preparation, unit selection, persistence and commit.
+  The log contains durations and outcome only; deployed measurements are still
+  needed to identify the next bottleneck.
 - Updated settings, seeds, reset data, staff/frontend docs and the migration.
 
 Verification so far:
 
 - `npm run build` passes.
 - `npm run lint` passes.
-- Full Jest suite passes (`75` suites, `744` tests), including staff hold
+- Full Jest suite passes (`76` suites, `751` tests), including staff hold
   completion and reservation assignment coverage.
-- Staff HTTP E2E coverage is present, but this sandbox cannot bind the Nest test
-  server (`listen EPERM`); run it in the normal CI/test environment.
-- A fresh disposable PostgreSQL database applies all 51 migrations. Prisma
-  diff reports only three pre-existing unrelated foreign-key differences.
+- The ordered unit-lock query executes on local PostgreSQL 17 with a Sort below
+  the advisory-lock projection. Deployed latency has not yet been measured.
+- The available local test database has migrated tables but no packages or
+  accommodation units, so it cannot provide a representative hold-start timing
+  run. The deployed API exposes the staff routes, but the timing changes remain
+  in the worktree and are not yet available in deployed logs.
+- Staff HTTP E2E coverage passes (`4` tests) when run outside the sandbox with
+  booking changes disabled for the isolated test environment.
+- A fresh disposable PostgreSQL database applied the first 51 migrations;
+  the staff-reference follow-up is migration 52 and has not been validated by
+  a full migration deployment in this pass. Prisma diff previously reported
+  only three unrelated foreign-key differences.
 
 The stale unit/E2E fixtures were updated to the hold-reference contract and the
-full Jest suite now passes. The staff extension adds no migration and does not
-require another database reset.
+full Jest suite now passes. The staff-reference constraint migration still
+needs deployment; another database reset is unnecessary.

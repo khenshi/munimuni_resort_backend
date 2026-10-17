@@ -2,8 +2,10 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
@@ -40,6 +42,9 @@ export class CheckoutHoldsService {
     private readonly prisma: PrismaService,
     private readonly reservations: ReservationsService,
     private readonly audit: AuditService,
+    @Optional()
+    @InjectPinoLogger(CheckoutHoldsService.name)
+    private readonly logger?: PinoLogger,
   ) {}
 
   async start(
@@ -80,26 +85,50 @@ export class CheckoutHoldsService {
       fingerprintScope: string;
     },
   ): Promise<HoldRecord> {
+    const staffTiming = options.referencePrefix === 'STAFF-HOLD-';
+    const startedAt = performance.now();
     const fingerprint = this.fingerprint(dto, options.fingerprintScope);
-    const existing = await this.prisma.$transaction(async (transaction) => {
-      await this.reservations.expireStaleCheckoutHolds(transaction);
-      return transaction.checkoutHold.findUnique({
-        where: { idempotencyKey: dto.idempotencyKey },
-        select: holdSelect,
-      });
+    let existing = await this.prisma.checkoutHold.findUnique({
+      where: { idempotencyKey: dto.idempotencyKey },
+      select: holdSelect,
     });
     if (existing) {
+      if (existing.status === 'ACTIVE' && existing.expiresAt <= new Date()) {
+        const existingId = existing.id;
+        existing = await this.prisma.$transaction(async (transaction) => {
+          await this.reservations.expireStaleCheckoutHolds(transaction);
+          return transaction.checkoutHold.findUniqueOrThrow({
+            where: { id: existingId },
+            select: holdSelect,
+          });
+        });
+      }
       this.assertFingerprint(existing.idempotencyFingerprint, fingerprint);
       this.assertReferencePrefix(existing.reference, options.referencePrefix);
+      if (staffTiming)
+        this.logger?.info(
+          {
+            event: 'staff_checkout_hold_timing',
+            outcome: 'reused',
+            totalMs: Math.round(performance.now() - startedAt),
+          },
+          'Staff checkout hold timing',
+        );
       return existing;
     }
 
+    const lookupDoneAt = performance.now();
+    const stages: Record<string, number> = {};
     const id = randomUUID();
     const record = await this.prisma.$transaction(
       async (transaction) => {
+        const transactionStartedAt = performance.now();
+        stages.transactionWaitMs = transactionStartedAt - lookupDoneAt;
         await transaction.$queryRaw(
           Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`checkout-hold-key:${dto.idempotencyKey}`}, 0))::text AS lock`,
         );
+        const lockedAt = performance.now();
+        stages.keyLockMs = lockedAt - transactionStartedAt;
         const concurrent = await transaction.checkoutHold.findUnique({
           where: { idempotencyKey: dto.idempotencyKey },
           select: holdSelect,
@@ -113,26 +142,34 @@ export class CheckoutHoldsService {
             concurrent.reference,
             options.referencePrefix,
           );
+          stages.concurrentLookupMs = performance.now() - lockedAt;
           return concurrent;
         }
 
-        await this.reservations.expireStaleCheckoutHolds(transaction);
-        const { snapshot, available } =
-          await this.reservations.preparePaymentRequest(transaction, dto);
+        const preparedStartedAt = performance.now();
+        stages.concurrentLookupMs = preparedStartedAt - lockedAt;
+        const { snapshot, available, checkoutHoldMinutes } =
+          await this.reservations.preparePaymentRequest(
+            transaction,
+            dto,
+            undefined,
+            { deferAccommodationAvailability: true },
+          );
+        stages.bookingPreparationMs = performance.now() - preparedStartedAt;
         if (!available)
           throw new ConflictException(
             'The selected package is no longer available for these dates',
           );
+        const selectionStartedAt = performance.now();
         const unitIds = await this.reservations.selectUnitsForSnapshot(
           transaction,
           snapshot,
         );
+        stages.unitSelectionMs = performance.now() - selectionStartedAt;
         if (unitIds === null)
           throw new ConflictException(
             'The selected accommodation units are no longer available',
           );
-        const settings =
-          await this.reservations.getCheckoutSettings(transaction);
         const totalAmount = new Prisma.Decimal(snapshot.pricing.totalAmount);
         const paymentOption = dto.paymentOption ?? 'FULL';
         const downpaymentPercentage =
@@ -144,9 +181,8 @@ export class CheckoutHoldsService {
                 .mul(downpaymentPercentage)
                 .div(100)
                 .toDecimalPlaces(2);
-        const expiresAt = new Date(
-          Date.now() + settings.checkoutHoldMinutes * 60_000,
-        );
+        const expiresAt = new Date(Date.now() + checkoutHoldMinutes * 60_000);
+        const persistenceStartedAt = performance.now();
         const record = await transaction.checkoutHold.create({
           data: {
             id,
@@ -190,10 +226,34 @@ export class CheckoutHoldsService {
           },
           transaction,
         );
+        stages.persistenceMs = performance.now() - persistenceStartedAt;
+        stages.transactionWorkDoneAt = performance.now();
         return record;
       },
       { timeout: 10_000 },
     );
+    if (staffTiming) {
+      const finishedAt = performance.now();
+      const { transactionWorkDoneAt, ...durations } = stages;
+      this.logger?.info(
+        {
+          event: 'staff_checkout_hold_timing',
+          outcome: stages.persistenceMs === undefined ? 'reused' : 'created',
+          totalMs: Math.round(finishedAt - startedAt),
+          idempotencyLookupMs: Math.round(lookupDoneAt - startedAt),
+          ...Object.fromEntries(
+            Object.entries(durations).map(([key, value]) => [
+              key,
+              Math.round(value),
+            ]),
+          ),
+          commitMs: transactionWorkDoneAt
+            ? Math.round(finishedAt - transactionWorkDoneAt)
+            : undefined,
+        },
+        'Staff checkout hold timing',
+      );
+    }
     return record;
   }
 
