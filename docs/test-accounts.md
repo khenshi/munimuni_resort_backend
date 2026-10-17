@@ -66,6 +66,12 @@ unit holds and occupancy; active and voided payments/refunds; issued and
 returned equipment rentals; audit events; resort settings; and an expired
 revoked session.
 
+The Rental Equipment catalog contains only priced rental types: Single Kayak,
+Adult Life Vest, and the inactive Double Kayak awaiting stock. There is no
+rentable toggle; inactive types retain their configured rates.
+Equipment types have no category relation; the rental catalog is managed
+directly through types, stock, and physical assets.
+
 Seeded galleries reuse the public Cloudinary image URLs that were present
 before the development database reset. Their provider ownership identifiers are
 deliberately seed-only values, so removing a seeded gallery record cannot

@@ -27,8 +27,9 @@ required by this command.
 The reset reuses foundation and demo account helpers inside its single
 transaction. Any fixture, gallery restoration, or coverage failure rolls back
 all application data changes. The reset does not create the configured
-bootstrap account. The deployed resort database must not receive this reset or
-known-password demo accounts.
+bootstrap account. A production database must not receive this reset or
+known-password demo accounts. A deployed database explicitly designated as
+disposable development/test data may use this guarded workflow.
 
 ## Run
 

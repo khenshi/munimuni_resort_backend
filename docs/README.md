@@ -3,6 +3,9 @@
 Start with the repository-wide [agent instructions](../AGENTS.md) and the
 [current plan](./plans/current.md).
 
+- [Frontend integration guide](./frontend-integration-guide.md) — current frontend contract guides
+- [Rental equipment guide](./frontend-integrations/rental-equipment.md) — rental-only catalog, required rates, and Admin migration checklist
+
 - [Unified staff bookings guide](./frontend-integrations/unified-bookings.md) —
   the unified reservation and customer-payment-review contract for the staff frontend
 - [Customer checkout holds guide](./frontend-integrations/checkout-holds.md) —

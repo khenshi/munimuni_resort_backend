@@ -1,0 +1,11 @@
+# Frontend Integration Guide
+
+Use the current backend OpenAPI document for endpoint schemas and these guides
+for workflow details:
+
+- [Rental equipment](./frontend-integrations/rental-equipment.md)
+- [Unified staff bookings](./frontend-integrations/unified-bookings.md)
+- [Customer checkout holds](./frontend-integrations/checkout-holds.md)
+- [Staff advance booking](./frontend-integrations/staff-checkout-holds.md)
+
+Archived plans describe historical behavior and do not override these contracts.
