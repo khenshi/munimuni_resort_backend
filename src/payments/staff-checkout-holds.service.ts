@@ -74,6 +74,7 @@ export class StaffCheckoutHoldsService {
     file: Express.Multer.File | undefined,
     context: SessionContext,
   ): Promise<StaffCheckoutHoldCompletionResponseDto> {
+    const startedAt = performance.now();
     if (!file?.buffer?.length)
       throw new BadRequestException('One payment proof file is required');
     this.validator.validate(file);
@@ -82,9 +83,17 @@ export class StaffCheckoutHoldsService {
       where: { idempotencyKey: dto.idempotencyKey },
       select: replaySelect,
     });
+    const lookupDoneAt = performance.now();
     if (existing) {
       this.assertReplay(existing, fingerprint);
-      return this.result(existing.reservationId!, existing.id);
+      const result = await this.result(existing.reservationId!, existing.id);
+      this.logCompletionTiming({
+        outcome: 'reused',
+        totalMs: performance.now() - startedAt,
+        lookupMs: lookupDoneAt - startedAt,
+        responseMs: performance.now() - lookupDoneAt,
+      });
+      return result;
     }
 
     const paymentId = randomUUID();
@@ -104,6 +113,7 @@ export class StaffCheckoutHoldsService {
     }
     if (!uploaded) throw new BadGatewayException('Payment proof upload failed');
     const proof = uploaded;
+    const uploadDoneAt = performance.now();
 
     let committed = false;
     let outcome: { reservationId: string; paymentId: string; reused: boolean };
@@ -312,9 +322,47 @@ export class StaffCheckoutHoldsService {
       if (uploaded) await this.cleanup(uploaded.publicId, paymentId);
       throw error;
     }
+    const transactionDoneAt = performance.now();
     if (!committed && uploaded)
       await this.cleanup(uploaded.publicId, paymentId);
-    return this.result(outcome.reservationId, outcome.paymentId);
+    const result = await this.result(outcome.reservationId, outcome.paymentId);
+    this.logCompletionTiming({
+      outcome: committed ? 'created' : 'reused',
+      totalMs: performance.now() - startedAt,
+      lookupMs: lookupDoneAt - startedAt,
+      uploadMs: uploadDoneAt - lookupDoneAt,
+      transactionMs: transactionDoneAt - uploadDoneAt,
+      responseMs: performance.now() - transactionDoneAt,
+    });
+    return result;
+  }
+
+  private logCompletionTiming(timing: {
+    outcome: 'created' | 'reused';
+    totalMs: number;
+    lookupMs: number;
+    uploadMs?: number;
+    transactionMs?: number;
+    responseMs: number;
+  }): void {
+    this.logger?.info(
+      {
+        event: 'staff_checkout_completion_timing',
+        outcome: timing.outcome,
+        totalMs: Math.round(timing.totalMs),
+        lookupMs: Math.round(timing.lookupMs),
+        uploadMs:
+          timing.uploadMs === undefined
+            ? undefined
+            : Math.round(timing.uploadMs),
+        transactionMs:
+          timing.transactionMs === undefined
+            ? undefined
+            : Math.round(timing.transactionMs),
+        responseMs: Math.round(timing.responseMs),
+      },
+      'Staff checkout completion timing',
+    );
   }
 
   private async result(

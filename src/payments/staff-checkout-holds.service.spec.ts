@@ -162,7 +162,7 @@ describe('StaffCheckoutHoldsService', () => {
     const validator = { validate: jest.fn() };
     const audit = { record: jest.fn() };
     const notifications = { publish: jest.fn() };
-    const logger = { error: jest.fn() };
+    const logger = { error: jest.fn(), info: jest.fn() };
     const service = new StaffCheckoutHoldsService(
       prisma as never,
       holds as never,
