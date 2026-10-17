@@ -716,27 +716,12 @@ export async function seedDemoData(
     ],
   });
 
-  const waterSports = await prisma.equipmentCategory.create({
-    data: { name: 'Water Sports', description: 'Water activity equipment' },
-  });
-  const safetyGear = await prisma.equipmentCategory.create({
-    data: { name: 'Safety Gear', description: 'Shared guest safety equipment' },
-  });
-  await prisma.equipmentCategory.create({
-    data: {
-      name: 'Retired Activities',
-      description: 'Inactive category for filters',
-      isActive: false,
-    },
-  });
   const kayak = await prisma.equipmentType.create({
     data: {
-      categoryId: waterSports.id,
       name: 'Single Kayak',
       description: 'One-person recreational kayak',
       trackingMode: EquipmentTrackingMode.INDIVIDUAL,
       capacity: 1,
-      isRentable: true,
       rentalPrice: decimal('350.00'),
       pricingMode: EquipmentPricingMode.PER_HOUR,
       status: EquipmentTypeStatus.ACTIVE,
@@ -767,11 +752,9 @@ export async function seedDemoData(
   });
   const lifeVest = await prisma.equipmentType.create({
     data: {
-      categoryId: safetyGear.id,
       name: 'Adult Life Vest',
       description: 'Quantity-tracked guest safety equipment',
       trackingMode: EquipmentTrackingMode.QUANTITY,
-      isRentable: true,
       rentalPrice: decimal('50.00'),
       pricingMode: EquipmentPricingMode.PER_USE,
       totalQuantity: 30,
@@ -780,13 +763,15 @@ export async function seedDemoData(
       images: { create: image('adult-life-vest', IMAGE.lifeVest) },
     },
   });
+
   await prisma.equipmentType.create({
     data: {
-      categoryId: waterSports.id,
-      name: 'Retired Paddle Board',
-      description: 'Inactive equipment type for admin filtering',
+      name: 'Double Kayak',
+      description: 'Inactive two-person rental awaiting stock',
       trackingMode: EquipmentTrackingMode.QUANTITY,
-      isRentable: false,
+      capacity: 2,
+      rentalPrice: decimal('500.00'),
+      pricingMode: EquipmentPricingMode.PER_HOUR,
       totalQuantity: 0,
       unavailableQuantity: 0,
       status: EquipmentTypeStatus.INACTIVE,
@@ -2695,12 +2680,10 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
   for (const pricingMode of ['PER_DAY', 'PER_INTERVAL'] as const) {
     await db.equipmentType.create({
       data: {
-        categoryId: equipment.categoryId,
         name: `Test ${pricingMode}`,
         trackingMode: 'QUANTITY',
         totalQuantity: 5,
         unavailableQuantity: 0,
-        isRentable: true,
         rentalPrice: '100',
         pricingMode,
         rentalIntervalMinutes: pricingMode === 'PER_INTERVAL' ? 30 : null,

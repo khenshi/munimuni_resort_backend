@@ -53,7 +53,6 @@ export class EquipmentRentalsService {
     return this.prisma.$transaction(async (tx) => {
       const type = await tx.equipmentType.findUnique({
         where: { id },
-        include: { category: true },
       });
       if (!type) throw new NotFoundException('Equipment type not found');
       const policy = await this.settings.get(tx),
@@ -61,12 +60,7 @@ export class EquipmentRentalsService {
       const clock = new Date(now.getTime() + 8 * 3600000)
         .toISOString()
         .slice(11, 16);
-      const rentable =
-        type.status === 'ACTIVE' &&
-        type.category.isActive &&
-        type.isRentable &&
-        type.rentalPrice !== null &&
-        type.pricingMode !== null;
+      const rentable = type.status === 'ACTIVE';
       const available =
         type.trackingMode === 'INDIVIDUAL'
           ? await tx.equipmentAsset.count({ where: freeRentalAssetWhere(id) })
@@ -86,8 +80,8 @@ export class EquipmentRentalsService {
         availableQuantity: rentable ? Math.max(available, 0) : 0,
         rate: rentable
           ? {
-              price: type.rentalPrice!.toFixed(2),
-              pricingMode: type.pricingMode!,
+              price: type.rentalPrice.toFixed(2),
+              pricingMode: type.pricingMode,
               intervalMinutes:
                 type.pricingMode === 'PER_HOUR'
                   ? 60
@@ -209,21 +203,9 @@ export class EquipmentRentalsService {
           await lockEquipmentTypes(tx, [dto.equipmentTypeId]);
           const type = await tx.equipmentType.findUnique({
             where: { id: dto.equipmentTypeId },
-            include: { category: true },
           });
           if (!type) throw new NotFoundException('Equipment type not found');
-          await tx.$queryRaw`SELECT id FROM equipment_categories WHERE id = ${type.categoryId}::uuid FOR SHARE`;
-          const category = await tx.equipmentCategory.findUnique({
-            where: { id: type.categoryId },
-            select: { isActive: true },
-          });
-          if (
-            type.status !== 'ACTIVE' ||
-            !category?.isActive ||
-            !type.isRentable ||
-            !type.rentalPrice ||
-            !type.pricingMode
-          )
+          if (type.status !== 'ACTIVE')
             throw new ConflictException(
               'Equipment is not available for rental',
             );

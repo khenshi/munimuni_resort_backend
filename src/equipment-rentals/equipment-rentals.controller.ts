@@ -80,7 +80,7 @@ export class EquipmentRentalsController {
   @ApiOperation({
     summary: 'Inspect immediate equipment rental capacity',
     description:
-      'Non-binding operational capacity and catalog rate; creates no hold. Availability is advisory; issuance rechecks hours, capacity and guest eligibility.',
+      'Non-binding operational capacity and catalog rate; creates no hold. rentable reflects active type status only; operating hours and stock are reported separately. Inactive entries return zero availableQuantity and a null rate. Issuance rechecks hours, capacity and guest eligibility.',
   })
   @ApiSuccessExample(
     EquipmentRentalAvailabilityDto,

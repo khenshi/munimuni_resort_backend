@@ -6,7 +6,6 @@ import { EquipmentTypeImagesController } from './equipment-type-images.controlle
 import { EquipmentTypeImagesService } from './equipment-type-images.service';
 import {
   EquipmentAssetsController,
-  EquipmentCategoriesController,
   EquipmentTypesController,
 } from './equipment.controller';
 import { EquipmentService } from './equipment.service';
@@ -15,7 +14,6 @@ import { EquipmentService } from './equipment.service';
   imports: [AuthModule, AuditModule, MediaModule],
   controllers: [
     EquipmentTypeImagesController,
-    EquipmentCategoriesController,
     EquipmentTypesController,
     EquipmentAssetsController,
   ],

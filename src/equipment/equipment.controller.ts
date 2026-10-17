@@ -27,26 +27,19 @@ import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
 import {
   EQUIPMENT_ASSET_EXAMPLE,
   EQUIPMENT_ASSET_LIST_EXAMPLE,
-  EQUIPMENT_CATEGORY_EXAMPLE,
-  EQUIPMENT_CATEGORY_LIST_EXAMPLE,
   EQUIPMENT_TYPE_EXAMPLE,
   EQUIPMENT_TYPE_LIST_EXAMPLE,
 } from '../common/http/swagger-success.examples';
 import {
   CreateEquipmentAssetDto,
-  CreateEquipmentCategoryDto,
   CreateEquipmentTypeDto,
   EquipmentAssetListResponseDto,
   EquipmentAssetResponseDto,
-  EquipmentCategoryListResponseDto,
-  EquipmentCategoryResponseDto,
   EquipmentResourceIdParamsDto,
   EquipmentTypeListResponseDto,
   EquipmentTypeResponseDto,
   ListEquipmentAssetsQueryDto,
-  ListEquipmentCategoriesQueryDto,
   ListEquipmentTypesQueryDto,
-  UpdateEquipmentCategoryDto,
   UpdateEquipmentAssetDto,
   UpdateEquipmentStockDto,
   UpdateEquipmentTypeDto,
@@ -63,88 +56,7 @@ abstract class EquipmentControllerBase {
   }
 }
 
-@ApiTags('Equipment Categories')
-@ApiBearerAuth()
-@ApiProtectedErrors()
-@Controller('equipment-categories')
-export class EquipmentCategoriesController extends EquipmentControllerBase {
-  constructor(private readonly equipment: EquipmentService) {
-    super();
-  }
-
-  @Post()
-  @RequirePermissions('equipment:create')
-  @ApiOperation({ summary: 'Create an equipment category' })
-  @ApiValidationError()
-  @ApiConflictError('Equipment category name is already in use')
-  @ApiSuccessExample(
-    EquipmentCategoryResponseDto,
-    EQUIPMENT_CATEGORY_EXAMPLE,
-    HttpStatus.CREATED,
-  )
-  @ZodResponse({
-    status: HttpStatus.CREATED,
-    type: EquipmentCategoryResponseDto,
-  })
-  create(
-    @CurrentUser() actor: AccessTokenPayload,
-    @Body() dto: CreateEquipmentCategoryDto,
-    @Req() request: Request,
-  ) {
-    return this.equipment.createCategory(actor, dto, this.context(request));
-  }
-
-  @Get()
-  @RequirePermissions('equipment:read')
-  @ApiOperation({ summary: 'List equipment categories' })
-  @ApiValidationError()
-  @ApiSuccessExample(
-    EquipmentCategoryListResponseDto,
-    EQUIPMENT_CATEGORY_LIST_EXAMPLE,
-  )
-  @ZodResponse({
-    status: HttpStatus.OK,
-    type: EquipmentCategoryListResponseDto,
-  })
-  list(@Query() query: ListEquipmentCategoriesQueryDto) {
-    return this.equipment.listCategories(query);
-  }
-
-  @Get(':id')
-  @RequirePermissions('equipment:read')
-  @ApiOperation({ summary: 'View an equipment category' })
-  @ApiValidationError()
-  @ApiNotFoundError('Equipment category not found')
-  @ApiSuccessExample(EquipmentCategoryResponseDto, EQUIPMENT_CATEGORY_EXAMPLE)
-  @ZodResponse({ status: HttpStatus.OK, type: EquipmentCategoryResponseDto })
-  get(@Param() params: EquipmentResourceIdParamsDto) {
-    return this.equipment.getCategory(params.id);
-  }
-
-  @Patch(':id')
-  @RequirePermissions('equipment:update')
-  @ApiOperation({ summary: 'Update an equipment category' })
-  @ApiValidationError()
-  @ApiNotFoundError('Equipment category not found')
-  @ApiConflictError('Equipment category name is already in use')
-  @ApiSuccessExample(EquipmentCategoryResponseDto, EQUIPMENT_CATEGORY_EXAMPLE)
-  @ZodResponse({ status: HttpStatus.OK, type: EquipmentCategoryResponseDto })
-  update(
-    @CurrentUser() actor: AccessTokenPayload,
-    @Param() params: EquipmentResourceIdParamsDto,
-    @Body() dto: UpdateEquipmentCategoryDto,
-    @Req() request: Request,
-  ) {
-    return this.equipment.updateCategory(
-      actor,
-      params.id,
-      dto,
-      this.context(request),
-    );
-  }
-}
-
-@ApiTags('Equipment Assets')
+@ApiTags('Rental Equipment Assets')
 @ApiBearerAuth()
 @ApiProtectedErrors()
 @Controller('equipment-assets')
@@ -155,7 +67,9 @@ export class EquipmentAssetsController extends EquipmentControllerBase {
 
   @Post()
   @RequirePermissions('equipment:create')
-  @ApiOperation({ summary: 'Create an individually tracked equipment asset' })
+  @ApiOperation({
+    summary: 'Create an individually tracked rental equipment asset',
+  })
   @ApiValidationError()
   @ApiConflictError('Equipment asset code is already in use')
   @ApiSuccessExample(
@@ -174,7 +88,9 @@ export class EquipmentAssetsController extends EquipmentControllerBase {
 
   @Get()
   @RequirePermissions('equipment:read')
-  @ApiOperation({ summary: 'List individually tracked equipment assets' })
+  @ApiOperation({
+    summary: 'List individually tracked rental equipment assets',
+  })
   @ApiValidationError()
   @ApiSuccessExample(
     EquipmentAssetListResponseDto,
@@ -187,7 +103,7 @@ export class EquipmentAssetsController extends EquipmentControllerBase {
 
   @Get(':id')
   @RequirePermissions('equipment:read')
-  @ApiOperation({ summary: 'View an equipment asset' })
+  @ApiOperation({ summary: 'View a rental equipment asset' })
   @ApiValidationError()
   @ApiNotFoundError('Equipment asset not found')
   @ApiSuccessExample(EquipmentAssetResponseDto, EQUIPMENT_ASSET_EXAMPLE)
@@ -198,7 +114,7 @@ export class EquipmentAssetsController extends EquipmentControllerBase {
 
   @Patch(':id')
   @RequirePermissions('equipment:update')
-  @ApiOperation({ summary: 'Update an equipment asset' })
+  @ApiOperation({ summary: 'Update a rental equipment asset' })
   @ApiValidationError()
   @ApiNotFoundError('Equipment asset not found')
   @ApiConflictError('Equipment asset code is already in use')
@@ -219,7 +135,7 @@ export class EquipmentAssetsController extends EquipmentControllerBase {
   }
 }
 
-@ApiTags('Equipment Types')
+@ApiTags('Rental Equipment Types')
 @ApiBearerAuth()
 @ApiProtectedErrors()
 @Controller('equipment-types')
@@ -230,7 +146,11 @@ export class EquipmentTypesController extends EquipmentControllerBase {
 
   @Post()
   @RequirePermissions('equipment:create')
-  @ApiOperation({ summary: 'Create an inactive equipment type profile' })
+  @ApiOperation({
+    summary: 'Create an inactive rental equipment type profile',
+    description:
+      'Every type requires a positive rentalPrice and pricingMode. isRentable is rejected; use status to control rental availability.',
+  })
   @ApiValidationError()
   @ApiConflictError('Equipment type name is already in use')
   @ApiSuccessExample(
@@ -250,7 +170,7 @@ export class EquipmentTypesController extends EquipmentControllerBase {
   @Get()
   @RequirePermissions('equipment:read')
   @ApiOperation({
-    summary: 'List equipment type profiles and calculated stock',
+    summary: 'List rental equipment type profiles and calculated stock',
   })
   @ApiValidationError()
   @ApiSuccessExample(EquipmentTypeListResponseDto, EQUIPMENT_TYPE_LIST_EXAMPLE)
@@ -261,7 +181,7 @@ export class EquipmentTypesController extends EquipmentControllerBase {
 
   @Get(':id')
   @RequirePermissions('equipment:read')
-  @ApiOperation({ summary: 'View an equipment type profile' })
+  @ApiOperation({ summary: 'View a rental equipment type profile' })
   @ApiValidationError()
   @ApiNotFoundError('Equipment type not found')
   @ApiSuccessExample(EquipmentTypeResponseDto, EQUIPMENT_TYPE_EXAMPLE)
@@ -273,7 +193,7 @@ export class EquipmentTypesController extends EquipmentControllerBase {
   @Patch(':id')
   @RequirePermissions('equipment:update')
   @ApiOperation({
-    summary: 'Update an equipment type profile',
+    summary: 'Update a rental equipment type profile',
     description:
       'PER_INTERVAL uses rentalPrice per rentalIntervalMinutes (1–1440 whole minutes), e.g. 50.00 per 3 minutes. PER_HOUR remains per 60 minutes. Intervals apply only to PER_INTERVAL.',
   })
@@ -298,7 +218,9 @@ export class EquipmentTypesController extends EquipmentControllerBase {
 
   @Patch(':id/stock')
   @RequirePermissions('equipment:update')
-  @ApiOperation({ summary: 'Set stock counts for quantity-tracked equipment' })
+  @ApiOperation({
+    summary: 'Set stock counts for quantity-tracked rental equipment',
+  })
   @ApiValidationError()
   @ApiNotFoundError('Equipment type not found')
   @ApiSuccessExample(EquipmentTypeResponseDto, EQUIPMENT_TYPE_EXAMPLE)

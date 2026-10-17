@@ -73,9 +73,7 @@ function fixture(): Rental {
 function typeFixture() {
   return {
     id: RENTAL_EXAMPLE.equipmentTypeId,
-    categoryId: RENTAL_EXAMPLE.equipmentTypeId,
     status: 'ACTIVE',
-    isRentable: true,
     rentalPrice: new Prisma.Decimal('50'),
     rentalIntervalMinutes: 3,
     pricingMode: 'PER_INTERVAL',
@@ -123,7 +121,6 @@ describe('Rental returns and financial operations (mocked persistence)', () => {
       deleteMany: jest.fn(),
     },
     equipmentType: { findUnique: jest.fn(), update: jest.fn() },
-    equipmentCategory: { findUnique: jest.fn() },
     equipmentAsset: { update: jest.fn(), count: jest.fn() },
     reservation: { findUnique: jest.fn() },
     $queryRaw: jest.fn(),
@@ -287,7 +284,6 @@ describe('Rental returns and financial operations (mocked persistence)', () => {
         ).length,
       ),
     );
-    db.equipmentCategory.findUnique.mockResolvedValue({ isActive: true });
     db.reservation.findUnique.mockResolvedValue({ status: 'CHECKED_IN' });
     settings.get.mockResolvedValue({
       rentalOpeningTime: '06:00',

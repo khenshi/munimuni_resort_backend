@@ -53,7 +53,7 @@ import {
 } from './dto/equipment-type-images.dto';
 import { EquipmentTypeImagesService } from './equipment-type-images.service';
 
-@ApiTags('Equipment Type Images')
+@ApiTags('Rental Equipment Type Images')
 @ApiBearerAuth()
 @ApiProtectedErrors()
 @Controller('equipment-types/:id/images')
@@ -68,7 +68,7 @@ export class EquipmentTypeImagesController {
       limits: { fileSize: MAX_IMAGE_SIZE_BYTES, files: 1, fields: 2 },
     }),
   )
-  @ApiOperation({ summary: 'Upload one equipment type image' })
+  @ApiOperation({ summary: 'Upload one rental equipment type image' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -109,7 +109,7 @@ export class EquipmentTypeImagesController {
 
   @Put('order')
   @RequirePermissions('equipment:update')
-  @ApiOperation({ summary: 'Replace the equipment type image order' })
+  @ApiOperation({ summary: 'Replace the rental equipment type image order' })
   @ApiValidationError()
   @ApiNotFoundError('Equipment type not found')
   @ApiConflictError('Equipment type image gallery changed; retry the request')
@@ -133,7 +133,7 @@ export class EquipmentTypeImagesController {
   @Patch(':imageId')
   @RequirePermissions('equipment:update')
   @ApiOperation({
-    summary: 'Update equipment type image alt text or cover selection',
+    summary: 'Update rental equipment type image alt text or cover selection',
   })
   @ApiValidationError()
   @ApiNotFoundError('Equipment type image not found')
@@ -158,7 +158,7 @@ export class EquipmentTypeImagesController {
   @Delete(':imageId')
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequirePermissions('equipment:update')
-  @ApiOperation({ summary: 'Delete one equipment type image' })
+  @ApiOperation({ summary: 'Delete one rental equipment type image' })
   @ApiNotFoundError('Equipment type image not found')
   @ApiConflictError('Equipment type image gallery changed; retry the request')
   @ApiBadGatewayError('Media storage deletion failed')

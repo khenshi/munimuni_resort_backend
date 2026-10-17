@@ -1,4 +1,3 @@
-import { BadRequestException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -13,7 +12,7 @@ const actor = {
   mustChangePassword: false,
 };
 const context = { ipAddress: '127.0.0.1', userAgent: 'test' };
-const categoryId = 'e6734efe-802d-4c48-85cc-b8ee524c23c4';
+const resourceId = 'e6734efe-802d-4c48-85cc-b8ee524c23c4';
 
 describe('EquipmentService', () => {
   const database = {
@@ -23,11 +22,6 @@ describe('EquipmentService', () => {
     },
     equipmentRentalAssetAssignment: {
       findFirst: jest.fn().mockResolvedValue(null),
-    },
-    equipmentCategory: {
-      findFirst: jest.fn(),
-      findUnique: jest.fn(),
-      update: jest.fn(),
     },
     equipmentType: {
       create: jest.fn(),
@@ -62,16 +56,13 @@ describe('EquipmentService', () => {
   });
 
   it('starts quantity-tracked equipment inactive with zero stock', async () => {
-    database.equipmentCategory.findFirst.mockResolvedValue({ id: categoryId });
     database.equipmentType.create.mockImplementation(
       ({ data }: { data: Record<string, unknown> }) => ({
         id: '6e5a64b5-7e6e-48bc-b13c-4b29a0245d52',
         ...data,
         description: null,
         capacity: null,
-        rentalPrice: null,
-        pricingMode: null,
-        category: { id: categoryId, name: 'Safety', isActive: true },
+        rentalPrice: new Prisma.Decimal(data.rentalPrice as string),
         _count: { assets: 0 },
         assets: [],
         images: [],
@@ -83,15 +74,17 @@ describe('EquipmentService', () => {
     const result = await service.createType(
       actor,
       {
-        categoryId,
         name: 'Life Vest',
         trackingMode: 'QUANTITY',
-        isRentable: false,
+        rentalPrice: '50.00',
+        pricingMode: 'PER_USE',
       },
       context,
     );
 
     expect(result.status).toBe('INACTIVE');
+    expect(result).not.toHaveProperty('category');
+    expect(result).not.toHaveProperty('categoryId');
     expect(result.stock).toEqual({
       total: 0,
       unavailable: 0,
@@ -109,19 +102,17 @@ describe('EquipmentService', () => {
 
   it('merges interval edits against the saved rate and rejects missing minutes', async () => {
     const record = {
-      id: categoryId,
+      id: resourceId,
       name: 'Kayak',
       description: null,
       trackingMode: 'INDIVIDUAL',
       capacity: 1,
-      isRentable: true,
       rentalPrice: new Prisma.Decimal('50.00'),
       pricingMode: 'PER_INTERVAL',
       rentalIntervalMinutes: 3,
       totalQuantity: null,
       unavailableQuantity: null,
       status: 'INACTIVE',
-      category: { id: categoryId, name: 'Water', isActive: true },
       _count: { assets: 0 },
       assets: [],
       images: [],
@@ -136,7 +127,7 @@ describe('EquipmentService', () => {
     await expect(
       service.updateType(
         actor,
-        categoryId,
+        resourceId,
         { rentalIntervalMinutes: 10 },
         context,
       ),
@@ -149,6 +140,52 @@ describe('EquipmentService', () => {
       { data: { rentalIntervalMinutes: number } },
     ][];
     expect(calls[0][0].data.rentalIntervalMinutes).toBe(10);
+    database.equipmentType.update.mockImplementation(
+      ({ data }: { data: Record<string, unknown> }) => ({
+        ...record,
+        ...data,
+        rentalPrice: new Prisma.Decimal(data.rentalPrice as string),
+      }),
+    );
+    await expect(
+      service.updateType(
+        actor,
+        resourceId,
+        { pricingMode: 'PER_HOUR' },
+        context,
+      ),
+    ).resolves.toMatchObject({
+      pricingMode: 'PER_HOUR',
+      rentalIntervalMinutes: null,
+      rentalPrice: '50.00',
+    });
+    await expect(
+      service.updateType(
+        actor,
+        resourceId,
+        { pricingMode: 'PER_HOUR', rentalIntervalMinutes: 10 },
+        context,
+      ),
+    ).rejects.toThrow('Minutes require interval pricing');
+    await expect(
+      service.updateType(
+        actor,
+        resourceId,
+        { rentalIntervalMinutes: null },
+        context,
+      ),
+    ).rejects.toThrow('Interval pricing requires minutes');
+    await expect(
+      service.updateType(actor, resourceId, { rentalPrice: '0.00' }, context),
+    ).rejects.toThrow('Price must be greater than zero');
+    await expect(
+      service.updateType(actor, resourceId, { status: 'INACTIVE' }, context),
+    ).resolves.toMatchObject({
+      status: 'INACTIVE',
+      rentalPrice: '50.00',
+      pricingMode: 'PER_INTERVAL',
+      rentalIntervalMinutes: 3,
+    });
     database.equipmentType.findUnique.mockResolvedValue({
       ...record,
       pricingMode: 'PER_HOUR',
@@ -157,7 +194,7 @@ describe('EquipmentService', () => {
     await expect(
       service.updateType(
         actor,
-        categoryId,
+        resourceId,
         { pricingMode: 'PER_INTERVAL' },
         context,
       ),
@@ -166,19 +203,17 @@ describe('EquipmentService', () => {
 
   it('prevents stock reductions below outstanding rented quantity and reports rented stock separately', async () => {
     const record = {
-      id: categoryId,
+      id: resourceId,
       name: 'Vests',
       description: null,
       trackingMode: 'QUANTITY',
       capacity: null,
-      isRentable: true,
       rentalPrice: new Prisma.Decimal('50'),
       rentalIntervalMinutes: null,
       pricingMode: 'PER_USE',
       totalQuantity: 10,
       unavailableQuantity: 2,
       status: 'ACTIVE',
-      category: { id: categoryId, name: 'Safety', isActive: true },
       _count: { assets: 0 },
       assets: [],
       images: [],
@@ -191,63 +226,42 @@ describe('EquipmentService', () => {
     await expect(
       service.updateStock(
         actor,
-        categoryId,
+        resourceId,
         { totalQuantity: 5, unavailableQuantity: 2 },
         context,
       ),
     ).rejects.toThrow('lower than outstanding');
     expect(database.equipmentType.update).not.toHaveBeenCalled();
-    expect((await service.getType(categoryId)).stock).toEqual({
+    expect((await service.getType(resourceId)).stock).toEqual({
       total: 10,
       unavailable: 2,
       rented: 4,
       available: 4,
     });
     await expect(
-      service.updateType(actor, categoryId, { status: 'INACTIVE' }, context),
-    ).rejects.toThrow('Return outstanding');
-    await expect(
-      service.updateType(actor, categoryId, { isRentable: false }, context),
+      service.updateType(actor, resourceId, { status: 'INACTIVE' }, context),
     ).rejects.toThrow('Return outstanding');
   });
   it('prevents maintenance/type/identity edits to a physically rented asset', async () => {
     database.equipmentAsset.findUnique.mockResolvedValue({
-      id: categoryId,
+      id: resourceId,
       status: 'AVAILABLE',
       condition: 'GOOD',
-      equipmentType: { id: categoryId, status: 'ACTIVE' },
+      equipmentType: { id: resourceId, status: 'ACTIVE' },
     });
     database.equipmentRentalAssetOccupancy.findUnique.mockResolvedValue({
-      rentalId: categoryId,
+      rentalId: resourceId,
     });
     await expect(
       service.updateAsset(
         actor,
-        categoryId,
+        resourceId,
         { status: 'MAINTENANCE' },
         context,
       ),
     ).rejects.toThrow('Return rented');
     expect(database.equipmentAsset.update).not.toHaveBeenCalled();
   });
-  it('does not deactivate a category that still has active types', async () => {
-    database.equipmentCategory.findUnique.mockResolvedValue({
-      id: categoryId,
-      name: 'Water Sports',
-      description: null,
-      isActive: true,
-      _count: { types: 1 },
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-    database.equipmentType.count.mockResolvedValue(1);
-
-    await expect(
-      service.updateCategory(actor, categoryId, { isActive: false }, context),
-    ).rejects.toThrow(BadRequestException);
-    expect(database.equipmentCategory.update).not.toHaveBeenCalled();
-  });
-
   it('does not activate an equipment type without available stock', async () => {
     database.equipmentType.findUnique.mockResolvedValue({
       id: '6e5a64b5-7e6e-48bc-b13c-4b29a0245d52',
@@ -255,19 +269,16 @@ describe('EquipmentService', () => {
       description: null,
       trackingMode: 'INDIVIDUAL',
       capacity: 1,
-      isRentable: true,
       rentalPrice: new Prisma.Decimal('350.00'),
       pricingMode: 'PER_HOUR',
       totalQuantity: null,
       unavailableQuantity: null,
       status: 'INACTIVE',
-      category: { id: categoryId, name: 'Water Sports', isActive: true },
       _count: { assets: 0 },
       assets: [],
       createdAt: new Date(),
       updatedAt: new Date(),
     });
-    database.equipmentCategory.findFirst.mockResolvedValue({ id: categoryId });
 
     await expect(
       service.updateType(
@@ -356,13 +367,11 @@ describe('EquipmentService', () => {
       description: null,
       trackingMode: 'INDIVIDUAL',
       capacity: 1,
-      isRentable: true,
       rentalPrice: new Prisma.Decimal('350.00'),
       pricingMode: 'PER_HOUR',
       totalQuantity: null,
       unavailableQuantity: null,
       status: 'ACTIVE',
-      category: { id: categoryId, name: 'Water Sports', isActive: true },
       _count: { assets: 1 },
       assets: [{ id: '61532103-f237-4b09-883f-04c20d969e27' }],
       images: [

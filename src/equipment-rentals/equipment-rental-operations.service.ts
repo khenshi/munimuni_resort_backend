@@ -454,20 +454,11 @@ export class EquipmentRentalOperationsService {
         if (
           !type ||
           type.status !== 'ACTIVE' ||
-          !type.isRentable ||
-          !type.rentalPrice ||
-          !type.pricingMode ||
           !['PER_INTERVAL', 'PER_HOUR'].includes(type.pricingMode)
         )
           throw new ConflictException(
             'Equipment is not available for timed extension',
           );
-        await tx.$queryRaw`SELECT id FROM equipment_categories WHERE id = ${type.categoryId}::uuid FOR SHARE`;
-        const category = await tx.equipmentCategory.findUnique({
-          where: { id: type.categoryId },
-        });
-        if (!category?.isActive)
-          throw new ConflictException('Equipment category is inactive');
         const interval =
           type.pricingMode === 'PER_HOUR' ? 60 : type.rentalIntervalMinutes;
         if (

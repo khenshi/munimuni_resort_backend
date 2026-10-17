@@ -62,7 +62,11 @@ export class EquipmentRentalAvailabilityDto extends createZodDto(
     openingTime: z.string(),
     cutoffTime: z.string(),
     withinOperatingHours: z.boolean(),
-    rentable: z.boolean(),
+    rentable: z
+      .boolean()
+      .describe(
+        'Calculated from active type status; does not guarantee stock or an open rental window',
+      ),
     trackingMode: z.enum(['INDIVIDUAL', 'QUANTITY']),
     availableQuantity: z.number().int().nonnegative(),
     rate: rentalCatalogRateSchema.nullable(),

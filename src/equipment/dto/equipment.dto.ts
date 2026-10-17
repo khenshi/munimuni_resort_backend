@@ -20,28 +20,15 @@ const pagination = z.object({
   total: z.number().int().nonnegative(),
   totalPages: z.number().int().nonnegative(),
 });
-const categorySummary = z.object({
-  id,
-  name: z.string(),
-  isActive: z.boolean(),
-});
-const categoryResponse = categorySummary.extend({
-  description: z.string().nullable(),
-  typeCount: z.number().int().nonnegative(),
-  createdAt: z.iso.datetime(),
-  updatedAt: z.iso.datetime(),
-});
 const equipmentTypeResponse = z.object({
   id,
-  category: categorySummary,
   name: z.string(),
   description: z.string().nullable(),
   trackingMode,
   capacity: z.number().int().positive().nullable(),
-  isRentable: z.boolean(),
   rentalIntervalMinutes: z.number().int().positive().nullable(),
-  rentalPrice: z.string().nullable(),
-  pricingMode: pricingMode.nullable(),
+  rentalPrice: z.string(),
+  pricingMode,
   status: typeStatus,
   images: z.array(mediaImageResponseSchema),
   stock: z.object({
@@ -75,53 +62,10 @@ export class EquipmentResourceIdParamsDto extends createZodDto(
   z.object({ id }),
 ) {}
 
-export class CreateEquipmentCategoryDto extends createZodDto(
-  z.object({
-    name: z.string().trim().min(1).max(100),
-    description: nullableText(500),
-  }),
-) {}
-
-export class UpdateEquipmentCategoryDto extends createZodDto(
-  z
-    .object({
-      name: z.string().trim().min(1).max(100).optional(),
-      description: nullableText(500),
-      isActive: z.boolean().optional(),
-    })
-    .refine(
-      (data) => Object.values(data).some((value) => value !== undefined),
-      {
-        message: 'At least one field must be provided',
-      },
-    ),
-) {}
-
-export class ListEquipmentCategoriesQueryDto extends createZodDto(
-  z.object({
-    search: z.string().trim().min(1).max(100).optional(),
-    isActive: z
-      .enum(['true', 'false'])
-      .transform((value) => value === 'true')
-      .optional(),
-    page: z.coerce.number().int().positive().default(1),
-    limit: z.coerce.number().int().min(1).max(100).default(20),
-  }),
-) {}
-
-export class EquipmentCategoryResponseDto extends createZodDto(
-  categoryResponse,
-) {}
-export class EquipmentCategoryListResponseDto extends createZodDto(
-  z.object({ data: z.array(categoryResponse), pagination }),
-) {}
-
 const validateRentalPolicy = (
   data: {
-    isRentable: boolean;
     rentalIntervalMinutes?: number | null;
-    rentalPrice?: string | null;
-    pricingMode?: 'PER_USE' | 'PER_HOUR' | 'PER_DAY' | 'PER_INTERVAL' | null;
+    pricingMode: 'PER_USE' | 'PER_HOUR' | 'PER_DAY' | 'PER_INTERVAL';
   },
   context: z.RefinementCtx,
 ) => {
@@ -142,80 +86,100 @@ const validateRentalPolicy = (
       path: ['rentalIntervalMinutes'],
     });
   }
-  if (data.isRentable && (!data.rentalPrice || !data.pricingMode)) {
+};
+
+const rejectRemovedCatalogFields = (
+  value: unknown,
+  context: z.RefinementCtx,
+) => {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    Object.hasOwn(value, 'isRentable')
+  ) {
     context.addIssue({
       code: 'custom',
-      message: 'Rentable equipment requires a rental price and pricing mode',
-      path: ['rentalPrice'],
+      message:
+        'isRentable is no longer supported; use status to control rental availability',
+      path: ['isRentable'],
     });
   }
-  if (!data.isRentable && (data.rentalPrice || data.pricingMode)) {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    Object.hasOwn(value, 'categoryId')
+  ) {
     context.addIssue({
       code: 'custom',
-      message: 'Non-rentable equipment cannot have rental pricing',
-      path: ['rentalPrice'],
+      message: 'Equipment categories are no longer supported',
+      path: ['categoryId'],
     });
   }
+  return value;
 };
 
 export class CreateEquipmentTypeDto extends createZodDto(
-  z
-    .object({
-      categoryId: id,
-      name: z.string().trim().min(1).max(150),
-      description: nullableText(1000),
-      trackingMode,
-      capacity: z.number().int().min(1).max(1000).nullable().optional(),
-      isRentable: z.boolean().default(false),
-      rentalIntervalMinutes: z
-        .number()
-        .int()
-        .min(1)
-        .max(1440)
-        .nullable()
-        .optional(),
-      rentalPrice: money.nullable().optional(),
-      pricingMode: pricingMode.nullable().optional(),
-    })
-    .superRefine(validateRentalPolicy),
+  z.preprocess(
+    rejectRemovedCatalogFields,
+    z
+      .object({
+        name: z.string().trim().min(1).max(150),
+        description: nullableText(1000),
+        trackingMode,
+        capacity: z.number().int().min(1).max(1000).nullable().optional(),
+        rentalIntervalMinutes: z
+          .number()
+          .int()
+          .min(1)
+          .max(1440)
+          .nullable()
+          .optional(),
+        rentalPrice: money,
+        pricingMode,
+      })
+      .superRefine(validateRentalPolicy),
+  ),
 ) {}
 
 export class UpdateEquipmentTypeDto extends createZodDto(
-  z
-    .object({
-      categoryId: id.optional(),
-      name: z.string().trim().min(1).max(150).optional(),
-      description: nullableText(1000),
-      capacity: z.number().int().min(1).max(1000).nullable().optional(),
-      isRentable: z.boolean().optional(),
-      rentalIntervalMinutes: z
-        .number()
-        .int()
-        .min(1)
-        .max(1440)
-        .nullable()
-        .optional(),
-      rentalPrice: money.nullable().optional(),
-      pricingMode: pricingMode.nullable().optional(),
-      status: typeStatus.optional(),
-    })
-    .refine(
-      (data) => Object.values(data).some((value) => value !== undefined),
-      {
-        message: 'At least one field must be provided',
-      },
-    ),
+  z.preprocess(
+    rejectRemovedCatalogFields,
+    z
+      .object({
+        name: z.string().trim().min(1).max(150).optional(),
+        description: nullableText(1000),
+        capacity: z.number().int().min(1).max(1000).nullable().optional(),
+        rentalIntervalMinutes: z
+          .number()
+          .int()
+          .min(1)
+          .max(1440)
+          .nullable()
+          .optional(),
+        rentalPrice: money.optional(),
+        pricingMode: pricingMode.optional(),
+        status: typeStatus.optional(),
+      })
+      .refine(
+        (data) => Object.values(data).some((value) => value !== undefined),
+        {
+          message: 'At least one field must be provided',
+        },
+      ),
+  ),
 ) {}
 
 export class ListEquipmentTypesQueryDto extends createZodDto(
-  z.object({
-    search: z.string().trim().min(1).max(150).optional(),
-    categoryId: id.optional(),
-    trackingMode: trackingMode.optional(),
-    status: typeStatus.optional(),
-    page: z.coerce.number().int().positive().default(1),
-    limit: z.coerce.number().int().min(1).max(100).default(20),
-  }),
+  z.preprocess(
+    rejectRemovedCatalogFields,
+    z.object({
+      search: z.string().trim().min(1).max(150).optional(),
+      trackingMode: trackingMode.optional(),
+      status: typeStatus.optional(),
+      page: z.coerce.number().int().positive().default(1),
+      limit: z.coerce.number().int().min(1).max(100).default(20),
+    }),
+  ),
 ) {}
 
 export class EquipmentTypeResponseDto extends createZodDto(

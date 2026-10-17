@@ -29,11 +29,8 @@ const input = () =>
 function typeFixture() {
   return {
     id,
-    categoryId: id,
-    category: { isActive: true },
     name: 'Kayak',
     status: 'ACTIVE',
-    isRentable: true,
     rentalPrice: new Prisma.Decimal('50.00'),
     rentalIntervalMinutes: 3,
     pricingMode: 'PER_INTERVAL',
@@ -76,7 +73,6 @@ describe('Paid on-site issuance (mocked persistence)', () => {
     tail = Promise.resolve();
   const db = {
     reservation: { findUnique: jest.fn() },
-    equipmentCategory: { findUnique: jest.fn() },
     equipmentType: { findUnique: jest.fn() },
     equipmentAsset: { findMany: jest.fn(), count: jest.fn() },
     equipmentRental: {
@@ -107,7 +103,6 @@ describe('Paid on-site issuance (mocked persistence)', () => {
       rentalCutoffTime: '17:00',
     });
     db.reservation.findUnique.mockResolvedValue({ status: 'CHECKED_IN' });
-    db.equipmentCategory.findUnique.mockResolvedValue({ isActive: true });
     db.equipmentType.findUnique.mockImplementation(() => Promise.resolve(type));
     db.equipmentAsset.findMany.mockImplementation(() =>
       Promise.resolve(
@@ -245,23 +240,13 @@ describe('Paid on-site issuance (mocked persistence)', () => {
       expect(occupied).toBe(false);
     },
   );
-  it('rejects stale price and time intervals, inactive/non-rentable equipment, and inactive categories', async () => {
+  it('rejects stale price and time intervals and inactive equipment', async () => {
     type.rentalIntervalMinutes = 10;
     await expect(service.issue(actor, input(), {})).rejects.toThrow(
       'rate changed',
     );
     type = typeFixture();
-    type.isRentable = false;
-    await expect(service.issue(actor, input(), {})).rejects.toThrow(
-      'not available',
-    );
-    type = typeFixture();
     type.status = 'INACTIVE';
-    await expect(service.issue(actor, input(), {})).rejects.toThrow(
-      'not available',
-    );
-    type = typeFixture();
-    db.equipmentCategory.findUnique.mockResolvedValue({ isActive: false });
     await expect(service.issue(actor, input(), {})).rejects.toThrow(
       'not available',
     );
@@ -329,6 +314,25 @@ describe('Paid on-site issuance (mocked persistence)', () => {
       rate: input().expectedRate,
     });
     expect(db.equipmentRental.create).not.toHaveBeenCalled();
+  });
+  it('reports an inactive type as unavailable without clearing the catalog rate', async () => {
+    type.status = 'INACTIVE';
+    expect(await service.availability(id)).toMatchObject({
+      availableQuantity: 0,
+      rentable: false,
+      rate: null,
+    });
+    expect(type.rentalPrice.toFixed(2)).toBe('50.00');
+  });
+  it('keeps rental eligibility separate from operating hours and stock', async () => {
+    jest.setSystemTime(new Date('2026-09-13T09:00:00Z'));
+    db.equipmentAsset.count.mockResolvedValue(0);
+    expect(await service.availability(id)).toMatchObject({
+      rentable: true,
+      withinOperatingHours: false,
+      availableQuantity: 0,
+      rate: input().expectedRate,
+    });
   });
   it('converts database uniqueness errors into a reviewable conflict', async () => {
     db.equipmentRentalAssetOccupancy.createMany.mockRejectedValue(

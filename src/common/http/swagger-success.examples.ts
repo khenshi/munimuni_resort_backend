@@ -373,21 +373,6 @@ export const PUBLIC_PACKAGE_LIST_EXAMPLE = {
   pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
 };
 
-export const EQUIPMENT_CATEGORY_EXAMPLE = {
-  id: 'e6734efe-802d-4c48-85cc-b8ee524c23c4',
-  name: 'Water Sports',
-  description: 'Equipment intended for water activities',
-  isActive: true,
-  typeCount: 1,
-  createdAt: '2026-08-21T08:00:00.000Z',
-  updatedAt: '2026-08-21T08:00:00.000Z',
-};
-
-export const EQUIPMENT_CATEGORY_LIST_EXAMPLE = {
-  data: [EQUIPMENT_CATEGORY_EXAMPLE],
-  pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
-};
-
 export const EQUIPMENT_TYPE_IMAGE_EXAMPLE = {
   id: '9f64d38c-1f42-4c52-b5d0-485ce642bf80',
   url: 'https://res.cloudinary.com/munimuni/image/upload/single-kayak.jpg',
@@ -417,16 +402,10 @@ export const EQUIPMENT_TYPE_IMAGE_LIST_EXAMPLE = {
 
 export const EQUIPMENT_TYPE_EXAMPLE = {
   id: '6e5a64b5-7e6e-48bc-b13c-4b29a0245d52',
-  category: {
-    id: EQUIPMENT_CATEGORY_EXAMPLE.id,
-    name: EQUIPMENT_CATEGORY_EXAMPLE.name,
-    isActive: true,
-  },
   name: 'Single Kayak',
   description: 'One-person recreational kayak',
   trackingMode: 'INDIVIDUAL',
   capacity: 1,
-  isRentable: true,
   rentalIntervalMinutes: null,
   rentalPrice: '350.00',
   pricingMode: 'PER_HOUR',
