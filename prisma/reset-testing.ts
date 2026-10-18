@@ -2410,7 +2410,7 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
   const checkedOut = await db.reservation.findFirstOrThrow({
     where: { status: 'CHECKED_OUT' },
   });
-  const tasks = [];
+  const tasks: Array<{ id: string; accommodationUnitId: string }> = [];
   for (const [index, status] of [
     'PENDING',
     'IN_PROGRESS',
@@ -2449,10 +2449,18 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
     data: {
       sku: 'TEST-TOWEL',
       name: 'Test Towels',
-      kind: 'LINEN',
-      unitOfMeasure: 'piece',
+      kind: 'REUSABLE',
+      unitOfMeasure: 'PIECE',
       lowStockThreshold: '5',
-      onHandQuantity: '10',
+    },
+  });
+  const consumable = await db.housekeepingMaterial.create({
+    data: {
+      sku: 'TEST-DETERGENT',
+      name: 'Test Detergent',
+      kind: 'CONSUMABLE',
+      unitOfMeasure: 'LITER',
+      lowStockThreshold: '2',
     },
   });
   await db.housekeepingMaterial.create({
@@ -2461,52 +2469,139 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       name: 'Retired Soap',
       kind: 'CONSUMABLE',
       status: 'INACTIVE',
-      unitOfMeasure: 'bottle',
+      unitOfMeasure: 'BOTTLE',
     },
   });
-  let balance = 0;
-  let issueId: string | undefined;
-  for (const [index, type] of (
-    [
-      'STOCK_IN',
-      'ISSUE',
-      'RETURN_TO_STOCK',
-      'ADJUSTMENT_IN',
-      'ADJUSTMENT_OUT',
-    ] as const
-  ).entries()) {
-    const quantity = [10, 2, 1, 2, 1][index];
-    const after =
-      balance +
-      (['ISSUE', 'ADJUSTMENT_OUT'].includes(type) ? -quantity : quantity);
-    const movement = await db.housekeepingMaterialMovement.create({
-      data: {
-        type,
-        createdByUserId: actor.id,
-        housekeepingTaskId: ['ISSUE', 'RETURN_TO_STOCK'].includes(type)
-          ? tasks[1].id
-          : null,
-        sourceMovementId: type === 'RETURN_TO_STOCK' ? issueId : null,
-        reason: 'Test stock movement',
-        idempotencyKey: randomUUID(),
-        idempotencyFingerprint: createHash('sha256').update(type).digest('hex'),
-        lines: {
-          create: {
-            materialId: material.id,
-            quantity,
-            beforeQuantity: balance,
-            afterQuantity: after,
-          },
+  async function seedMaterialMovement(
+    materialId: string,
+    type: Prisma.HousekeepingMaterialMovementCreateInput['type'],
+    amount: string,
+    sourceHoldingId?: string,
+    location?: Prisma.HousekeepingMaterialHoldingCreateInput['location'],
+  ) {
+    return db.$transaction(async (tx) => {
+      const before = await tx.housekeepingMaterial.findUniqueOrThrow({
+        where: { id: materialId },
+      });
+      const source = sourceHoldingId
+        ? await tx.housekeepingMaterialHolding.findUniqueOrThrow({
+            where: { id: sourceHoldingId },
+          })
+        : null;
+      const quantity = new Prisma.Decimal(amount);
+      const onHandQuantity = ['ISSUE', 'ADJUSTMENT_OUT'].includes(type)
+        ? before.onHandQuantity.sub(quantity)
+        : ['STOCK_IN', 'RETURN_TO_STOCK', 'ADJUSTMENT_IN'].includes(type)
+          ? before.onHandQuantity.add(quantity)
+          : before.onHandQuantity;
+      const inUseQuantity =
+        type === 'ISSUE'
+          ? before.inUseQuantity.add(quantity)
+          : ['CONSUME', 'RETURN_TO_STOCK', 'DISPOSE'].includes(type)
+            ? before.inUseQuantity.sub(quantity)
+            : before.inUseQuantity;
+      const movement = await tx.housekeepingMaterialMovement.create({
+        data: {
+          type,
+          createdByUserId: actor.id,
+          housekeepingTaskId: location === 'ROOM' ? tasks[1].id : null,
+          sourceMovementId: source?.originMovementId ?? null,
+          reason: 'Test stock movement',
+          idempotencyKey: randomUUID(),
+          idempotencyFingerprint: createHash('sha256')
+            .update(randomUUID())
+            .digest('hex'),
         },
-      },
+      });
+      const holding = location
+        ? await tx.housekeepingMaterialHolding.create({
+            data: {
+              materialId,
+              originMovementId: source?.originMovementId ?? movement.id,
+              quantity,
+              location,
+              accommodationUnitId:
+                location === 'ROOM' ? tasks[1].accommodationUnitId : null,
+              housekeepingTaskId: location === 'ROOM' ? tasks[1].id : null,
+            },
+          })
+        : null;
+      if (source)
+        await tx.housekeepingMaterialHolding.update({
+          where: { id: source.id },
+          data: { quantity: source.quantity.sub(quantity) },
+        });
+      await tx.housekeepingMaterialMovementLine.create({
+        data: {
+          movementId: movement.id,
+          materialId,
+          quantity,
+          beforeQuantity: before.onHandQuantity,
+          afterQuantity: onHandQuantity,
+          beforeInUseQuantity: before.inUseQuantity,
+          afterInUseQuantity: inUseQuantity,
+          sourceHoldingId: source?.id ?? null,
+          destinationHoldingId: holding?.id ?? null,
+        },
+      });
+      await tx.housekeepingMaterial.update({
+        where: { id: materialId },
+        data: { onHandQuantity, inUseQuantity },
+      });
+      return holding;
     });
-    if (type === 'ISSUE') issueId = movement.id;
-    balance = after;
   }
-  await db.housekeepingMaterial.update({
-    where: { id: material.id },
-    data: { onHandQuantity: balance },
-  });
+  await seedMaterialMovement(material.id, 'STOCK_IN', '20');
+  const roomHolding = await seedMaterialMovement(
+    material.id,
+    'ISSUE',
+    '6',
+    undefined,
+    'ROOM',
+  );
+  const laundryHolding = await seedMaterialMovement(
+    material.id,
+    'TRANSFER',
+    '4',
+    roomHolding!.id,
+    'LAUNDRY',
+  );
+  const maintenanceHolding = await seedMaterialMovement(
+    material.id,
+    'TRANSFER',
+    '1',
+    laundryHolding!.id,
+    'MAINTENANCE',
+  );
+  await seedMaterialMovement(
+    material.id,
+    'RETURN_TO_STOCK',
+    '1',
+    laundryHolding!.id,
+  );
+  await seedMaterialMovement(
+    material.id,
+    'DISPOSE',
+    '1',
+    maintenanceHolding!.id,
+  );
+  await seedMaterialMovement(material.id, 'ADJUSTMENT_IN', '2');
+  await seedMaterialMovement(material.id, 'ADJUSTMENT_OUT', '1');
+  await seedMaterialMovement(consumable.id, 'STOCK_IN', '10');
+  const supplyHolding = await seedMaterialMovement(
+    consumable.id,
+    'ISSUE',
+    '10',
+    undefined,
+    'GENERAL_USE',
+  );
+  await seedMaterialMovement(consumable.id, 'CONSUME', '6', supplyHolding!.id);
+  await seedMaterialMovement(
+    consumable.id,
+    'RETURN_TO_STOCK',
+    '4',
+    supplyHolding!.id,
+  );
   const reservation = await db.reservation.findFirstOrThrow({
     where: { status: 'CHECKED_IN' },
   });

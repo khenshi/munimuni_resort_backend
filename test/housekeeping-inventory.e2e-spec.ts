@@ -1,5 +1,5 @@
 import { AuthSessionService } from '../src/auth/services/auth-session.service';
-import { INestApplication } from '@nestjs/common';
+import { ConflictException, INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
@@ -124,6 +124,132 @@ describe('Housekeeping material routes (e2e)', () => {
       })
       .expect(201);
     expect(inventory.createMovement).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['consume', 'CONSUME', 'housekeeping-inventory:issue'],
+    ['transfer', 'TRANSFER', 'housekeeping-inventory:issue'],
+    ['dispose', 'DISPOSE', 'housekeeping-inventory:adjust'],
+  ])(
+    'protects %s and exposes in-use/holding movement details',
+    async (route, type, permission) => {
+      const body = {
+        type,
+        idempotencyKey: '8d72a85c-c221-4c37-9b94-bc27fd9f1285',
+        ...(type === 'TRANSFER'
+          ? { destination: { location: 'LAUNDRY' } }
+          : {}),
+        ...(type === 'DISPOSE' ? { reason: 'Damaged during use' } : {}),
+        lines: [
+          {
+            materialId: HOUSEKEEPING_MATERIAL_EXAMPLE.id,
+            quantity: '1',
+            sourceHoldingId: 'b9f29b69-551a-4822-8838-ea1c31dfdd25',
+          },
+        ],
+      };
+      await request(app.getHttpServer())
+        .post(`/api/v1/housekeeping/material-movements/${route}`)
+        .send(body)
+        .expect(401);
+      const read = await token(['housekeeping-inventory:read']);
+      await request(app.getHttpServer())
+        .post(`/api/v1/housekeeping/material-movements/${route}`)
+        .set('Authorization', `Bearer ${read}`)
+        .send(body)
+        .expect(403);
+      const authorized = await token([permission]);
+      const result = await request(app.getHttpServer())
+        .post(`/api/v1/housekeeping/material-movements/${route}`)
+        .set('Authorization', `Bearer ${authorized}`)
+        .send(body)
+        .expect(201);
+      expect((result.body as { lines: unknown[] }).lines[0]).toMatchObject({
+        beforeInUseQuantity: '0.000',
+        afterInUseQuantity: '1.500',
+        destinationHolding: { location: 'GENERAL_USE' },
+      });
+      expect(inventory.createMovement).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining(body),
+        expect.anything(),
+      );
+    },
+  );
+
+  it('requires sources/destinations and refuses mismatched route movement types', async () => {
+    const authorized = await token(['housekeeping-inventory:issue']);
+    for (const [route, body] of [
+      ['issue', { type: 'ISSUE' }],
+      ['consume', { type: 'CONSUME' }],
+      ['consume', { type: 'ISSUE', destination: { location: 'GENERAL_USE' } }],
+    ] as const) {
+      await request(app.getHttpServer())
+        .post(`/api/v1/housekeeping/material-movements/${route}`)
+        .set('Authorization', `Bearer ${authorized}`)
+        .send({
+          ...body,
+          idempotencyKey: '8d72a85c-c221-4c37-9b94-bc27fd9f1285',
+          lines: [
+            { materialId: HOUSEKEEPING_MATERIAL_EXAMPLE.id, quantity: '1' },
+          ],
+        })
+        .expect(400);
+    }
+    expect(inventory.createMovement).not.toHaveBeenCalled();
+  });
+
+  it('rejects the retired material kind and accepts REUSABLE', async () => {
+    const manage = await token(['housekeeping-inventory:manage']);
+    const body = { sku: 'TOWEL', name: 'Towel', unitOfMeasure: 'PIECE' };
+    await request(app.getHttpServer())
+      .post('/api/v1/housekeeping/materials')
+      .set('Authorization', `Bearer ${manage}`)
+      .send({ ...body, kind: 'LINEN' })
+      .expect(400);
+    inventory.createMaterial.mockResolvedValue({
+      ...HOUSEKEEPING_MATERIAL_EXAMPLE,
+      kind: 'REUSABLE',
+    });
+    await request(app.getHttpServer())
+      .post('/api/v1/housekeeping/materials')
+      .set('Authorization', `Bearer ${manage}`)
+      .send({ ...body, kind: 'REUSABLE' })
+      .expect(201)
+      .expect(({ body: result }) => {
+        expect(result).toMatchObject({
+          kind: 'REUSABLE',
+          inUseQuantity: '1.500',
+          holdings: [expect.objectContaining({ location: 'GENERAL_USE' })],
+        });
+      });
+  });
+
+  it('returns a structured conflict for exhausted source holdings', async () => {
+    const authorized = await token(['housekeeping-inventory:issue']);
+    inventory.createMovement.mockRejectedValueOnce(
+      new ConflictException(
+        'Insufficient holding quantity for material TEST-01',
+      ),
+    );
+    const result = await request(app.getHttpServer())
+      .post('/api/v1/housekeeping/material-movements/consume')
+      .set('Authorization', `Bearer ${authorized}`)
+      .send({
+        type: 'CONSUME',
+        idempotencyKey: '8d72a85c-c221-4c37-9b94-bc27fd9f1285',
+        lines: [
+          {
+            materialId: HOUSEKEEPING_MATERIAL_EXAMPLE.id,
+            quantity: '1',
+            sourceHoldingId: 'b9f29b69-551a-4822-8838-ea1c31dfdd25',
+          },
+        ],
+      })
+      .expect(409);
+    expect((result.body as { message: string }).message).toBe(
+      'Insufficient holding quantity for material TEST-01',
+    );
   });
 
   afterAll(async () => app.close());
