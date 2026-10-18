@@ -6,7 +6,7 @@ for workflow details:
 - [Housekeeping inventory](./frontend-integrations/housekeeping-inventory.md) — available/in-use balances, room and processing holdings, consumption, and returns
 - [Rental equipment](./frontend-integrations/rental-equipment.md)
 - [Unified staff bookings](./frontend-integrations/unified-bookings.md)
-- [Customer checkout holds](./frontend-integrations/checkout-holds.md)
+- [Customer checkout holds, expiry and cancellation](./frontend-integrations/checkout-holds.md)
 - [Staff advance booking](./frontend-integrations/staff-checkout-holds.md)
 
 Archived plans describe historical behavior and do not override these contracts.

@@ -17,6 +17,7 @@ import {
 import { ReservationsService } from '../reservations/reservations.service';
 import { toStaySchedule } from '../reservations/stay-schedule';
 import {
+  CancelCheckoutHoldDto,
   CheckoutHoldResponseDto,
   StaffCheckoutHoldResponseDto,
   StartCheckoutHoldDto,
@@ -261,6 +262,68 @@ export class CheckoutHoldsService {
     const record = await this.findRecord(reference);
     if (!record.reference.startsWith('HOLD-'))
       throw new NotFoundException('Checkout hold not found');
+    return this.toResponse(record);
+  }
+
+  async cancel(
+    reference: string,
+    dto: CancelCheckoutHoldDto,
+    context: SessionContext,
+  ): Promise<CheckoutHoldResponseDto> {
+    if (!reference.startsWith('HOLD-'))
+      throw new NotFoundException('Checkout hold not found');
+    const record = await this.prisma.$transaction(async (transaction) => {
+      const where = { reference, idempotencyKey: dto.idempotencyKey };
+      const initial = await transaction.checkoutHold.findUnique({
+        where,
+        select: { id: true },
+      });
+      if (!initial) throw new NotFoundException('Checkout hold not found');
+      await transaction.$queryRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`checkout-hold:${initial.id}`}, 0))::text AS lock`,
+      );
+      const hold = await transaction.checkoutHold.findUniqueOrThrow({
+        where,
+        select: holdSelect,
+      });
+      if (hold.status === 'CONVERTED')
+        throw new ConflictException('Checkout hold has already been submitted');
+      if (hold.status === 'EXPIRED') return hold;
+      const assignments = await transaction.reservationUnitAssignment.findMany({
+        where: { checkoutHoldId: hold.id, blocksAvailability: true },
+        select: { accommodationUnitId: true },
+        orderBy: { accommodationUnitId: 'asc' },
+      });
+      for (const assignment of assignments)
+        await transaction.$queryRaw(
+          Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-unit:${assignment.accommodationUnitId}`}, 0))::text AS lock`,
+        );
+      const now = new Date();
+      await transaction.reservationUnitAssignment.updateMany({
+        where: { checkoutHoldId: hold.id, blocksAvailability: true },
+        data: { blocksAvailability: false },
+      });
+      const expired = await transaction.checkoutHold.update({
+        where: { id: hold.id },
+        data: {
+          status: 'EXPIRED',
+          expiresAt: hold.expiresAt < now ? hold.expiresAt : now,
+          expiredAt: now,
+        },
+        select: holdSelect,
+      });
+      await this.audit.record(
+        {
+          action: 'checkout_hold.cancelled',
+          targetType: 'CHECKOUT_HOLD',
+          targetId: hold.id,
+          details: { reference: hold.reference },
+          context,
+        },
+        transaction,
+      );
+      return expired;
+    });
     return this.toResponse(record);
   }
 

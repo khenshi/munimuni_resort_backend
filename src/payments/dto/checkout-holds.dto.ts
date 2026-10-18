@@ -34,6 +34,10 @@ export class StartCheckoutHoldDto extends createZodDto(
     .strict(),
 ) {}
 
+export class CancelCheckoutHoldDto extends createZodDto(
+  z.object({ idempotencyKey: z.uuid() }).strict(),
+) {}
+
 export class CheckoutHoldReferenceDto extends createZodDto(
   z.object({ reference: holdReference }),
 ) {}

@@ -1,6 +1,6 @@
 # Frontend Integration Guide — Customer Checkout Holds
 
-**Updated:** 2026-10-16 (Asia/Manila)
+**Updated:** 2026-10-18 (Asia/Manila)
 **Status:** backend contract implemented; admin frontend implemented
 
 Customer checkout uses a server-enforced payment window. The default window is
@@ -51,6 +51,53 @@ The public payment-account route remains the source for current receiving
 account instructions. Do not persist or invent an account selection in the
 checkout hold.
 
+## Cancel checkout
+
+Offer an explicit **Cancel checkout** action before proof submission:
+
+```text
+POST /api/v1/public/checkout-holds/:reference/cancel
+Content-Type: application/json
+
+{"idempotencyKey":"7df3616b-17ce-453b-8754-405011f62f5e"}
+```
+
+Send the **original hold creation** idempotency key, not the payment-proof key
+or a newly generated key. Treat this client-held key as a cancellation
+credential: retain it with the hold reference across refreshes, do not put it
+in URLs, analytics or logs, and never display it. Reference alone cannot cancel.
+No customer account or staff permission is required. This route has the same
+public hold rate limit (20 requests per minute).
+
+A successful response is HTTP `200` with the existing checkout-hold response
+shape: `status: EXPIRED`, `inventoryHeld: false`, and `expiresAt` at or before
+the server's cancellation time. Inventory is released in the same transaction.
+Repeated cancellation and cancellation after natural expiry return the expired
+hold without extending it. A cancelled hold cannot be restarted with its old
+idempotency key; a new checkout needs a new key and availability validation.
+
+Errors:
+
+- `400`: missing/invalid key, invalid hold reference or unexpected fields.
+- `404`: missing hold or incorrect key (same response for both).
+- `409`: proof already submitted and the hold converted; cancellation cannot
+  remove a payment-review request or its inventory.
+- `429`: rate limit exceeded.
+
+Cancellation and payment submission are serialized. If cancellation wins,
+subsequent proof follows the existing expired-window rejection behavior; if
+submission wins, cancellation returns `409`. Disable Cancel while uploading or
+submitting proof, and do not offer it after a transfer has already been made;
+show instructions to submit proof or contact support instead.
+
+For deliberate in-app navigation away from payment, ask the customer to
+confirm abandoning checkout, then await cancellation before leaving. Do not
+cancel on refresh, tab hiding, switching to a bank app, or generic page unload.
+Customers often leave the page temporarily to make their transfer, and browser
+unload requests are unreliable. Keep server expiry as the fallback when a tab
+closes, connectivity is lost, or cancellation fails. A countdown continues from
+the original expiry after returning to the page.
+
 ## Submit payment proof
 
 During the active window, submit one manual-transfer proof file:
@@ -98,7 +145,8 @@ reservation expiry.
 ## Client checklist
 
 - Start one hold when the customer proceeds to payment.
-- Preserve the hold reference across page refreshes and retries.
+- Preserve the hold reference and original creation key across page refreshes and retries.
+- Provide explicit cancellation before payment; await cancellation on confirmed in-app abandonment.
 - Show the server `expiresAt` countdown and refresh the hold before submission.
 - Disable submission after expiry, while still handling a server-side expiry
   response for stale clients.

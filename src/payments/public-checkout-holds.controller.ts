@@ -1,4 +1,12 @@
-import { Body, Controller, Get, HttpStatus, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+} from '@nestjs/common';
 import {
   ApiConflictError,
   ApiNotFoundError,
@@ -12,6 +20,7 @@ import type { Request } from 'express';
 import { Req } from '@nestjs/common';
 import { CheckoutHoldsService } from './checkout-holds.service';
 import {
+  CancelCheckoutHoldDto,
   CheckoutHoldReferenceDto,
   CheckoutHoldResponseDto,
   StartCheckoutHoldDto,
@@ -34,6 +43,30 @@ export class PublicCheckoutHoldsController {
     @Req() request: Request,
   ): Promise<CheckoutHoldResponseDto> {
     return this.holds.start(dto, {
+      ipAddress: request.ip,
+      userAgent: request.headers['user-agent'],
+    });
+  }
+
+  @Post(':reference/cancel')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Cancel a customer checkout hold and release inventory',
+    description:
+      'Requires the original hold creation idempotencyKey. Repeated cancellation returns the expired hold. A hold already submitted for payment review cannot be cancelled.',
+  })
+  @ApiValidationError()
+  @ApiNotFoundError(
+    'Checkout hold not found or cancellation credentials invalid',
+  )
+  @ApiConflictError('Checkout hold has already been submitted')
+  @ZodResponse({ status: HttpStatus.OK, type: CheckoutHoldResponseDto })
+  cancel(
+    @Param() params: CheckoutHoldReferenceDto,
+    @Body() dto: CancelCheckoutHoldDto,
+    @Req() request: Request,
+  ): Promise<CheckoutHoldResponseDto> {
+    return this.holds.cancel(params.reference, dto, {
       ipAddress: request.ip,
       userAgent: request.headers['user-agent'],
     });

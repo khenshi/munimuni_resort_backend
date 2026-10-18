@@ -30,6 +30,7 @@ export const AUDIT_ACTIONS = [
   'ACCOMMODATION_UNIT_DEACTIVATED',
   'booking_payment_request.units_reassigned',
   'checkout_hold.created',
+  'checkout_hold.cancelled',
   'checkout_hold.staff_completed',
   'ACCOMMODATION_UNIT_DELETED',
   'AMENITY_CREATED',

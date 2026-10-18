@@ -17,7 +17,7 @@ import { TINY_VALID_PNG } from './fixtures/images';
 describe('Combined checkout/payment-proof routes (e2e)', () => {
   let app: INestApplication<App>;
   const submissions = { submit: jest.fn(), lookup: jest.fn() };
-  const holds = { start: jest.fn(), findOne: jest.fn() };
+  const holds = { start: jest.fn(), findOne: jest.fn(), cancel: jest.fn() };
   const checkoutHoldExample = {
     reference: 'HOLD-A1B2C3D4E5F60708',
     status: 'ACTIVE',
@@ -62,6 +62,11 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
     jest.clearAllMocks();
     holds.start.mockResolvedValue(checkoutHoldExample);
     holds.findOne.mockResolvedValue(checkoutHoldExample);
+    holds.cancel.mockResolvedValue({
+      ...checkoutHoldExample,
+      status: 'EXPIRED',
+      inventoryHeld: false,
+    });
     submissions.submit.mockResolvedValue(BOOKING_PAYMENT_REQUEST_EXAMPLE);
     submissions.lookup.mockResolvedValue(BOOKING_PAYMENT_REQUEST_EXAMPLE);
   });
@@ -100,6 +105,39 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
       },
       expect.any(Object),
     );
+  });
+
+  it('cancels publicly with the original hold creation key', async () => {
+    await request(app.getHttpServer())
+      .post(
+        `/api/v1/public/checkout-holds/${checkoutHoldExample.reference}/cancel`,
+      )
+      .send({ idempotencyKey: fields.idempotencyKey })
+      .expect(200)
+      .expect({
+        ...checkoutHoldExample,
+        status: 'EXPIRED',
+        inventoryHeld: false,
+      });
+    expect(holds.cancel).toHaveBeenCalledWith(
+      checkoutHoldExample.reference,
+      { idempotencyKey: fields.idempotencyKey },
+      expect.any(Object),
+    );
+  });
+
+  it('requires a cancellation key and rejects staff references', async () => {
+    await request(app.getHttpServer())
+      .post(
+        `/api/v1/public/checkout-holds/${checkoutHoldExample.reference}/cancel`,
+      )
+      .send({})
+      .expect(400);
+    await request(app.getHttpServer())
+      .post('/api/v1/public/checkout-holds/STAFF-HOLD-A1B2C3D4E5F60708/cancel')
+      .send({ idempotencyKey: fields.idempotencyKey })
+      .expect(400);
+    expect(holds.cancel).not.toHaveBeenCalled();
   });
 
   it('accepts overnight hold details and downpayment proof', async () => {
@@ -204,6 +242,11 @@ describe('Combined checkout/payment-proof routes (e2e)', () => {
       app,
       new DocumentBuilder().setTitle('Test API').build(),
     );
+    const cancellation =
+      document.paths['/api/v1/public/checkout-holds/{reference}/cancel']?.post;
+    expect(cancellation?.requestBody).toBeDefined();
+    for (const code of ['200', '400', '404', '409'])
+      expect(cancellation?.responses[code]).toBeDefined();
     const operation =
       document.paths['/api/v1/public/booking-payment-requests']?.post;
     expect(operation?.requestBody).toMatchObject({

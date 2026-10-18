@@ -1,5 +1,5 @@
 import { Prisma } from '../generated/prisma/client';
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { BOOKING_PAYMENT_REQUEST_EXAMPLE } from './booking-payment-requests.examples';
 import { CheckoutHoldsService } from './checkout-holds.service';
@@ -7,7 +7,6 @@ import { CheckoutHoldsService } from './checkout-holds.service';
 describe('CheckoutHoldsService start', () => {
   const snapshot = {
     version: 3,
-    schedule: { checkInTime: '08:00', checkOutTime: '17:00' },
     ...BOOKING_PAYMENT_REQUEST_EXAMPLE.booking,
     policy: {
       fullPaymentRequired: true,
@@ -68,9 +67,14 @@ describe('CheckoutHoldsService start', () => {
   function setup() {
     const transaction = {
       $queryRaw: jest.fn(),
+      reservationUnitAssignment: {
+        findMany: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn(),
+      },
       checkoutHold: {
         findUnique: jest.fn().mockResolvedValue(null),
         findUniqueOrThrow: jest.fn(),
+        update: jest.fn(),
         create: jest
           .fn()
           .mockImplementation((input: { data: { reference: string } }) =>
@@ -101,7 +105,7 @@ describe('CheckoutHoldsService start', () => {
       reservations as never,
       audit as never,
     );
-    return { service, prisma, transaction, reservations };
+    return { service, prisma, transaction, reservations, audit };
   }
 
   it('uses one transaction and one expiry pass for a new staff hold', async () => {
@@ -145,5 +149,102 @@ describe('CheckoutHoldsService start', () => {
     expect(result.status).toBe('EXPIRED');
     expect(reservations.expireStaleCheckoutHolds).toHaveBeenCalledTimes(1);
     expect(transaction.checkoutHold.create).not.toHaveBeenCalled();
+  });
+  describe('customer cancellation', () => {
+    const publicRecord = { ...record, reference: 'HOLD-A1B2C3D4E5F60708' };
+
+    it('authenticates with the original key and releases held units transactionally', async () => {
+      const { service, transaction, audit } = setup();
+      transaction.checkoutHold.findUnique.mockResolvedValue(publicRecord);
+      transaction.checkoutHold.findUniqueOrThrow.mockResolvedValue(
+        publicRecord,
+      );
+      transaction.reservationUnitAssignment.findMany.mockResolvedValue([
+        { accommodationUnitId: 'unit-1' },
+      ]);
+      transaction.checkoutHold.update.mockImplementation(
+        ({ data }: { data: object }) =>
+          Promise.resolve({ ...publicRecord, ...data }),
+      );
+      const result = await service.cancel(
+        publicRecord.reference,
+        {
+          idempotencyKey: dto.idempotencyKey,
+        },
+        {},
+      );
+      expect(result.status).toBe('EXPIRED');
+      expect(result.inventoryHeld).toBe(false);
+      expect(Date.parse(result.expiresAt)).toBeLessThanOrEqual(Date.now());
+      expect(transaction.checkoutHold.findUnique).toHaveBeenCalledWith({
+        where: {
+          reference: publicRecord.reference,
+          idempotencyKey: dto.idempotencyKey,
+        },
+        select: { id: true },
+      });
+      expect(
+        transaction.reservationUnitAssignment.updateMany,
+      ).toHaveBeenCalledWith({
+        where: { checkoutHoldId: record.id, blocksAvailability: true },
+        data: { blocksAvailability: false },
+      });
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'checkout_hold.cancelled',
+        }),
+        transaction,
+      );
+      expect(transaction.$queryRaw).toHaveBeenCalledTimes(2);
+      expect(transaction.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        transaction.checkoutHold.findUniqueOrThrow.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('returns the already expired hold on repeated cancellation without writes', async () => {
+      const { service, transaction, audit } = setup();
+      transaction.checkoutHold.findUnique.mockResolvedValue(publicRecord);
+      transaction.checkoutHold.findUniqueOrThrow.mockResolvedValue({
+        ...publicRecord,
+        status: 'EXPIRED',
+        expiresAt: new Date(0),
+      });
+      const result = await service.cancel(publicRecord.reference, dto, {});
+      expect(result.status).toBe('EXPIRED');
+      expect(transaction.checkoutHold.update).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('does not expose or mutate a hold when its key is incorrect', async () => {
+      const { service, transaction } = setup();
+      await expect(
+        service.cancel(publicRecord.reference, dto, {}),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(transaction.checkoutHold.update).not.toHaveBeenCalled();
+      expect(transaction.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('rejects a hold that converted while waiting for the lock', async () => {
+      const { service, transaction } = setup();
+      transaction.checkoutHold.findUnique.mockResolvedValue(publicRecord);
+      transaction.checkoutHold.findUniqueOrThrow.mockResolvedValue({
+        ...publicRecord,
+        status: 'CONVERTED',
+      });
+      await expect(
+        service.cancel(publicRecord.reference, dto, {}),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(
+        transaction.reservationUnitAssignment.updateMany,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('does not permit cancelling staff holds', async () => {
+      const { service, prisma } = setup();
+      await expect(
+        service.cancel(record.reference, dto, {}),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
   });
 });

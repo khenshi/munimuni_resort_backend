@@ -117,6 +117,15 @@ export class BookingPaymentRequestsService {
           }
 
           await this.reservations.expireStaleCheckoutHolds(transaction);
+          const holdIdentity = await transaction.checkoutHold.findUnique({
+            where: { reference: dto.holdReference },
+            select: { id: true },
+          });
+          if (!holdIdentity)
+            throw new NotFoundException('Checkout hold not found');
+          await transaction.$queryRaw(
+            Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`checkout-hold:${holdIdentity.id}`}, 0))::text AS lock`,
+          );
           const hold = await transaction.checkoutHold.findUnique({
             where: { reference: dto.holdReference },
             select: {

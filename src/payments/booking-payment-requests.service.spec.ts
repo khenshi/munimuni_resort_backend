@@ -213,6 +213,19 @@ describe('BookingPaymentRequestsService', () => {
     );
   });
 
+  it('rereads the hold after acquiring its lock so cancellation cannot be overwritten', async () => {
+    database.checkoutHold.findUnique
+      .mockResolvedValueOnce(hold())
+      .mockResolvedValueOnce(hold('EXPIRED'));
+    const response = await service.submit(file, input, {});
+    expect(response.status).toBe('REJECTED');
+    expect(response.rejectionCode).toBe('PAYMENT_WINDOW_EXPIRED');
+    expect(database.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(
+      database.checkoutHold.findUnique.mock.invocationCallOrder[1],
+    );
+    expect(database.checkoutHold.findUnique).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects a proof submitted after the hold expires and releases inventory', async () => {
     database.checkoutHold.findUnique.mockResolvedValue(hold('EXPIRED'));
     const response = await service.submit(file, input, {});
