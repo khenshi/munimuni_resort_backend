@@ -45,7 +45,14 @@ enum HousekeepingTaskPriority {
 
 enum HousekeepingMaterialKind {
   CONSUMABLE
-  LINEN
+  REUSABLE
+}
+
+enum HousekeepingMaterialLocation {
+  ROOM
+  LAUNDRY
+  MAINTENANCE
+  GENERAL_USE
 }
 
 enum HousekeepingMaterialStatus {
@@ -56,6 +63,9 @@ enum HousekeepingMaterialStatus {
 enum HousekeepingMaterialMovementType {
   STOCK_IN
   ISSUE
+  TRANSFER
+  CONSUME
+  DISPOSE
   RETURN_TO_STOCK
   ADJUSTMENT_IN
   ADJUSTMENT_OUT
@@ -415,6 +425,7 @@ model AccommodationUnit {
   status                 AccommodationUnitStatus     @default(ACTIVE)
   activeOccupancy        ReservationUnitOccupancy?
   reservationAssignments ReservationUnitAssignment[]
+  materialHoldings       HousekeepingMaterialHolding[]
   housekeepingTasks      HousekeepingTask[]
   createdAt              DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -630,6 +641,7 @@ model HousekeepingTask {
   cancelledByUserId   String?                  @map("cancelled_by_user_id") @db.Uuid
   cancelledBy         User?                    @relation("HousekeepingCanceller", fields: [cancelledByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   cancellationReason  String?                  @map("cancellation_reason") @db.VarChar(500)
+  materialHoldings    HousekeepingMaterialHolding[]
   materialMovements   HousekeepingMaterialMovement[]
   createdAt           DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -642,18 +654,20 @@ model HousekeepingTask {
 }
 
 model HousekeepingMaterial {
-  id                 String                         @id @default(uuid()) @db.Uuid
-  sku                String                         @unique @db.VarChar(64)
-  name               String                         @db.VarChar(150)
-  description        String?                        @db.VarChar(1000)
-  kind               HousekeepingMaterialKind
-  unitOfMeasure      String                         @map("unit_of_measure") @db.VarChar(32)
-  lowStockThreshold  Decimal                        @default(0) @map("low_stock_threshold") @db.Decimal(14, 3)
-  onHandQuantity     Decimal                        @default(0) @map("on_hand_quantity") @db.Decimal(14, 3)
-  status             HousekeepingMaterialStatus     @default(ACTIVE)
-  movements          HousekeepingMaterialMovementLine[]
-  createdAt          DateTime                       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                String                             @id @default(uuid()) @db.Uuid
+  sku               String                             @unique @db.VarChar(64)
+  name              String                             @db.VarChar(150)
+  description       String?                            @db.VarChar(1000)
+  kind              HousekeepingMaterialKind
+  unitOfMeasure     String                             @map("unit_of_measure") @db.VarChar(32)
+  lowStockThreshold Decimal                            @default(0) @map("low_stock_threshold") @db.Decimal(14, 3)
+  onHandQuantity    Decimal                            @default(0) @map("on_hand_quantity") @db.Decimal(14, 3)
+  inUseQuantity     Decimal                            @default(0) @map("in_use_quantity") @db.Decimal(14, 3)
+  holdings          HousekeepingMaterialHolding[]
+  status            HousekeepingMaterialStatus         @default(ACTIVE)
+  movements         HousekeepingMaterialMovementLine[]
+  createdAt         DateTime                           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime                           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([kind, status])
   @@index([status])
@@ -661,21 +675,22 @@ model HousekeepingMaterial {
 }
 
 model HousekeepingMaterialMovement {
-  id                     String                            @id @default(uuid()) @db.Uuid
+  id                     String                             @id @default(uuid()) @db.Uuid
   type                   HousekeepingMaterialMovementType
-  housekeepingTaskId     String?                           @map("housekeeping_task_id") @db.Uuid
-  housekeepingTask       HousekeepingTask?                 @relation(fields: [housekeepingTaskId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movements_task_fkey")
-  sourceMovementId       String?                           @map("source_movement_id") @db.Uuid
-  sourceMovement         HousekeepingMaterialMovement?     @relation("MaterialMovementReturns", fields: [sourceMovementId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movements_source_fkey")
-  returns                HousekeepingMaterialMovement[]    @relation("MaterialMovementReturns")
-  reference              String?                           @db.VarChar(150)
-  reason                 String?                           @db.VarChar(500)
-  idempotencyKey         String                            @unique @map("idempotency_key") @db.Uuid
-  idempotencyFingerprint String                            @map("idempotency_fingerprint") @db.VarChar(64)
-  createdByUserId        String                            @map("created_by_user_id") @db.Uuid
-  createdBy              User                              @relation("HousekeepingMaterialMovementActor", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movements_actor_fkey")
+  housekeepingTaskId     String?                            @map("housekeeping_task_id") @db.Uuid
+  housekeepingTask       HousekeepingTask?                  @relation(fields: [housekeepingTaskId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movements_task_fkey")
+  sourceMovementId       String?                            @map("source_movement_id") @db.Uuid
+  sourceMovement         HousekeepingMaterialMovement?      @relation("MaterialMovementReturns", fields: [sourceMovementId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movements_source_fkey")
+  returns                HousekeepingMaterialMovement[]     @relation("MaterialMovementReturns")
+  issuedHoldings         HousekeepingMaterialHolding[]
+  reference              String?                            @db.VarChar(150)
+  reason                 String?                            @db.VarChar(500)
+  idempotencyKey         String                             @unique @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint String                             @map("idempotency_fingerprint") @db.VarChar(64)
+  createdByUserId        String                             @map("created_by_user_id") @db.Uuid
+  createdBy              User                               @relation("HousekeepingMaterialMovementActor", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movements_actor_fkey")
   lines                  HousekeepingMaterialMovementLine[]
-  createdAt              DateTime                          @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt              DateTime                           @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([type, createdAt])
   @@index([housekeepingTaskId, createdAt], map: "housekeeping_material_movements_task_created_at_idx")
@@ -685,18 +700,48 @@ model HousekeepingMaterialMovement {
 }
 
 model HousekeepingMaterialMovementLine {
-  id                String                       @id @default(uuid()) @db.Uuid
-  movementId        String                       @map("movement_id") @db.Uuid
-  movement          HousekeepingMaterialMovement @relation(fields: [movementId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movement_lines_movement_fkey")
-  materialId        String                       @map("material_id") @db.Uuid
-  material          HousekeepingMaterial         @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movement_lines_material_fkey")
-  quantity          Decimal                      @db.Decimal(14, 3)
-  beforeQuantity    Decimal                      @map("before_quantity") @db.Decimal(14, 3)
-  afterQuantity     Decimal                      @map("after_quantity") @db.Decimal(14, 3)
+  id                   String                       @id @default(uuid()) @db.Uuid
+  movementId           String                       @map("movement_id") @db.Uuid
+  movement             HousekeepingMaterialMovement @relation(fields: [movementId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movement_lines_movement_fkey")
+  materialId           String                       @map("material_id") @db.Uuid
+  material             HousekeepingMaterial         @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "housekeeping_material_movement_lines_material_fkey")
+  quantity             Decimal                      @db.Decimal(14, 3)
+  beforeQuantity       Decimal                      @map("before_quantity") @db.Decimal(14, 3)
+  afterQuantity        Decimal                      @map("after_quantity") @db.Decimal(14, 3)
+  beforeInUseQuantity  Decimal                      @map("before_in_use_quantity") @db.Decimal(14, 3)
+  afterInUseQuantity   Decimal                      @map("after_in_use_quantity") @db.Decimal(14, 3)
+  sourceHoldingId      String?                      @map("source_holding_id") @db.Uuid
+  sourceHolding        HousekeepingMaterialHolding? @relation("HoldingSource", fields: [sourceHoldingId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  destinationHoldingId String?                      @map("destination_holding_id") @db.Uuid
+  destinationHolding   HousekeepingMaterialHolding? @relation("HoldingDestination", fields: [destinationHoldingId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@unique([movementId, materialId], map: "housekeeping_material_movement_lines_movement_id_material_id_ke")
   @@index([materialId, id])
   @@map("housekeeping_material_movement_lines")
+}
+
+model HousekeepingMaterialHolding {
+  id                  String                             @id @default(uuid()) @db.Uuid
+  materialId          String                             @map("material_id") @db.Uuid
+  material            HousekeepingMaterial               @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  originMovementId    String                             @map("origin_movement_id") @db.Uuid
+  originMovement      HousekeepingMaterialMovement       @relation(fields: [originMovementId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  quantity            Decimal                            @db.Decimal(14, 3)
+  location            HousekeepingMaterialLocation
+  accommodationUnitId String?                            @map("accommodation_unit_id") @db.Uuid
+  accommodationUnit   AccommodationUnit?                 @relation(fields: [accommodationUnitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  housekeepingTaskId  String?                            @map("housekeeping_task_id") @db.Uuid
+  housekeepingTask    HousekeepingTask?                  @relation(fields: [housekeepingTaskId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  outgoingLines       HousekeepingMaterialMovementLine[] @relation("HoldingSource")
+  incomingLines       HousekeepingMaterialMovementLine[] @relation("HoldingDestination")
+  createdAt           DateTime                           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime                           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([materialId, quantity])
+  @@index([location, accommodationUnitId])
+  @@index([housekeepingTaskId])
+  @@index([originMovementId])
+  @@map("housekeeping_material_holdings")
 }
 
 model ReservationExtra {
