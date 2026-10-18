@@ -10,7 +10,7 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { ZodResponse } from 'nestjs-zod';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
@@ -26,6 +26,7 @@ import {
 } from '../common/http/swagger-error.decorators';
 import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
 import {
+  HOUSEKEEPING_MOVEMENT_REQUEST_EXAMPLES,
   HOUSEKEEPING_MATERIAL_EXAMPLE,
   HOUSEKEEPING_MATERIAL_MOVEMENT_EXAMPLE,
 } from './housekeeping-inventory.examples';
@@ -103,7 +104,9 @@ export class HousekeepingMaterialsController {
   @Patch(':id')
   @RequirePermissions('housekeeping-inventory:manage')
   @ApiOperation({ summary: 'Update material metadata or status' })
-  @ApiConflictError('Material cannot be deactivated while stock remains')
+  @ApiConflictError(
+    'Material cannot be deactivated while available or in-use stock remains',
+  )
   @ZodResponse({ status: HttpStatus.OK, type: HousekeepingMaterialResponseDto })
   update(
     @CurrentUser() actor: AccessTokenPayload,
@@ -189,6 +192,10 @@ export class HousekeepingMaterialMovementsController {
   }
 
   @Post('issue')
+  @ApiBody({
+    type: CreateHousekeepingMaterialMovementDto,
+    examples: { issue: HOUSEKEEPING_MOVEMENT_REQUEST_EXAMPLES.issue },
+  })
   @RequirePermissions('housekeeping-inventory:issue')
   @ApiOperation({ summary: 'Issue materials for housekeeping use' })
   @ApiConflictError(
@@ -212,10 +219,17 @@ export class HousekeepingMaterialMovementsController {
   }
 
   @Post('return')
+  @ApiBody({
+    type: CreateHousekeepingMaterialMovementDto,
+    examples: { return: HOUSEKEEPING_MOVEMENT_REQUEST_EXAMPLES.return },
+  })
   @RequirePermissions('housekeeping-inventory:return')
-  @ApiOperation({ summary: 'Return unused materials or clean linens to stock' })
+  @ApiOperation({
+    summary:
+      'Return outstanding reusable or unused consumable materials to stock',
+  })
   @ApiConflictError(
-    'The return exceeds the original issue or conflicts with stock',
+    'The source holding is insufficient or the material is inactive',
   )
   @ApiSuccessExample(
     HousekeepingMaterialMovementResponseDto,
@@ -232,6 +246,79 @@ export class HousekeepingMaterialMovementsController {
     @Req() request: Request,
   ) {
     return this.postExpected(actor, dto, 'RETURN_TO_STOCK', request);
+  }
+
+  @Post('consume')
+  @ApiBody({
+    type: CreateHousekeepingMaterialMovementDto,
+    examples: { consume: HOUSEKEEPING_MOVEMENT_REQUEST_EXAMPLES.consume },
+  })
+  @RequirePermissions('housekeeping-inventory:issue')
+  @ApiOperation({
+    summary: 'Record consumption of issued consumable materials',
+  })
+  @ApiConflictError(
+    'The source holding is insufficient, the material is inactive, or the idempotency key conflicts',
+  )
+  @ZodResponse({
+    status: HttpStatus.CREATED,
+    type: HousekeepingMaterialMovementResponseDto,
+  })
+  consume(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Body() dto: CreateHousekeepingMaterialMovementDto,
+    @Req() request: Request,
+  ) {
+    return this.postExpected(actor, dto, 'CONSUME', request);
+  }
+
+  @Post('transfer')
+  @ApiBody({
+    type: CreateHousekeepingMaterialMovementDto,
+    examples: { transfer: HOUSEKEEPING_MOVEMENT_REQUEST_EXAMPLES.transfer },
+  })
+  @RequirePermissions('housekeeping-inventory:issue')
+  @ApiOperation({
+    summary:
+      'Move issued reusable materials between rooms and processing locations',
+  })
+  @ApiConflictError(
+    'The source holding is insufficient, the material is inactive, or the idempotency key conflicts',
+  )
+  @ZodResponse({
+    status: HttpStatus.CREATED,
+    type: HousekeepingMaterialMovementResponseDto,
+  })
+  transfer(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Body() dto: CreateHousekeepingMaterialMovementDto,
+    @Req() request: Request,
+  ) {
+    return this.postExpected(actor, dto, 'TRANSFER', request);
+  }
+
+  @Post('dispose')
+  @ApiBody({
+    type: CreateHousekeepingMaterialMovementDto,
+    examples: { dispose: HOUSEKEEPING_MOVEMENT_REQUEST_EXAMPLES.dispose },
+  })
+  @RequirePermissions('housekeeping-inventory:adjust')
+  @ApiOperation({
+    summary: 'Dispose of issued damaged or lost materials with a reason',
+  })
+  @ApiConflictError(
+    'The source holding is insufficient, the material is inactive, or the idempotency key conflicts',
+  )
+  @ZodResponse({
+    status: HttpStatus.CREATED,
+    type: HousekeepingMaterialMovementResponseDto,
+  })
+  dispose(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Body() dto: CreateHousekeepingMaterialMovementDto,
+    @Req() request: Request,
+  ) {
+    return this.postExpected(actor, dto, 'DISPOSE', request);
   }
 
   @Post('adjustment')
@@ -263,7 +350,13 @@ export class HousekeepingMaterialMovementsController {
   private postExpected(
     actor: AccessTokenPayload,
     dto: CreateHousekeepingMaterialMovementDto,
-    expected: 'STOCK_IN' | 'ISSUE' | 'RETURN_TO_STOCK',
+    expected:
+      | 'STOCK_IN'
+      | 'ISSUE'
+      | 'RETURN_TO_STOCK'
+      | 'CONSUME'
+      | 'TRANSFER'
+      | 'DISPOSE',
     request: Request,
   ) {
     if (dto.type !== expected) {

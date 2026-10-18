@@ -61,7 +61,7 @@ export const permissions = [
   },
   {
     key: 'housekeeping-inventory:read',
-    description: 'View housekeeping materials and stock movements',
+    description: 'View housekeeping materials, holdings, and stock movements',
   },
   {
     key: 'housekeeping-inventory:manage',
@@ -73,15 +73,15 @@ export const permissions = [
   },
   {
     key: 'housekeeping-inventory:issue',
-    description: 'Issue housekeeping materials for use',
+    description: 'Issue, transfer, and consume housekeeping materials',
   },
   {
     key: 'housekeeping-inventory:return',
-    description: 'Return unused materials or clean linens to stock',
+    description: 'Return reusable or unused consumable materials to stock',
   },
   {
     key: 'housekeeping-inventory:adjust',
-    description: 'Record manager stock adjustments',
+    description: 'Record manager stock adjustments and disposal',
   },
   { key: 'booking-extras:read', description: 'View booking extra definitions' },
   { key: 'booking-extras:create', description: 'Create booking extras' },
