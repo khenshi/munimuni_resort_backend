@@ -31,6 +31,23 @@ const auditResponse = {
   pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
 };
 
+const systemAuditResponse = {
+  data: [
+    {
+      id: '59c383d5-73da-4e39-89a6-f34d687fb378',
+      actor: null,
+      action: 'DEMO_DATA_SEEDED',
+      targetType: 'SYSTEM',
+      targetId: null,
+      details: { scope: 'development' },
+      ipAddress: null,
+      userAgent: null,
+      createdAt: '2026-10-17T16:09:21.433Z',
+    },
+  ],
+  pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+};
+
 describe('Audit log routes (e2e)', () => {
   let app: INestApplication<App>;
   let tokens: TokenService;
@@ -98,6 +115,28 @@ describe('Audit log routes (e2e)', () => {
     expect(audit.findAll).toHaveBeenCalledWith(
       expect.objectContaining({ role: 'SUPERADMIN' }),
       { action: 'USER_CREATED', page: 1, limit: 20 },
+    );
+  });
+
+  it('serializes seeded system audit records', async () => {
+    audit.findAll.mockResolvedValueOnce(systemAuditResponse);
+
+    await request(app.getHttpServer())
+      .get(
+        '/api/v1/audit-logs?action=DEMO_DATA_SEEDED&targetType=SYSTEM&page=1&limit=20',
+      )
+      .set('Authorization', `Bearer ${superadminToken}`)
+      .expect(200)
+      .expect(systemAuditResponse);
+
+    expect(audit.findAll).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'SUPERADMIN' }),
+      {
+        action: 'DEMO_DATA_SEEDED',
+        targetType: 'SYSTEM',
+        page: 1,
+        limit: 20,
+      },
     );
   });
 
