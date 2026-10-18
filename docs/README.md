@@ -4,6 +4,7 @@ Start with the repository-wide [agent instructions](../AGENTS.md) and the
 [current plan](./plans/current.md).
 
 - [Frontend integration guide](./frontend-integration-guide.md) — current frontend contract guides
+- [Housekeeping inventory](./frontend-integrations/housekeeping-inventory.md) — available/in-use balances, room and processing holdings, consumption, and returns
 - [Rental equipment guide](./frontend-integrations/rental-equipment.md) — rental-only catalog, required rates, and Admin migration checklist
 
 - [Unified staff bookings guide](./frontend-integrations/unified-bookings.md) —

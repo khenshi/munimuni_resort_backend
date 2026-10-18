@@ -1,6 +1,7 @@
 # Rental Equipment — Admin Integration
 
 **Updated:** 2026-10-17 (Asia/Manila)
+**Status:** admin frontend implemented
 
 The equipment catalog contains rental equipment exclusively. Every type has a
 positive rental rate, including inactive types. Remove the editable rentable

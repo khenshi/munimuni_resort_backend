@@ -152,3 +152,8 @@ has a zero agreed refund and an explicit obligation adjustment. Preview and OTP
 state is expired with no usable management token; sample email uses `.invalid`.
 These fixtures do not send email, upload media or demonstrate real payouts.
 Run the reset only against an explicitly approved disposable target.
+
+Housekeeping material fixtures use `CONSUMABLE` and `REUSABLE`, include both
+available and in-use balance snapshots, and reconcile current holdings to the
+in-use aggregate. Towels remain in a room and laundry; detergent demonstrates
+partial consumption followed by an unused return.

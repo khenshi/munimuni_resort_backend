@@ -96,3 +96,9 @@ distinct evidence instead of copying evidence IDs or ownership links.
 These updated fixture definitions were not run against the deployed resort-data
 database during the shared-evidence migration. Only existing evidence was
 backfilled there. Production-mode bootstrap skips demo fixtures.
+
+The complete reset includes `TEST-TOWEL` (`REUSABLE`) with 16 available and 4
+in use (2 in a room and 2 in laundry), `TEST-DETERGENT` (`CONSUMABLE`) with
+4 available after consuming 6 and returning 4 from an issue of 10, and retired
+zero-balance `TEST-SOAP`. Movement history covers transfer, consume, dispose,
+return, receipt, and adjustments.

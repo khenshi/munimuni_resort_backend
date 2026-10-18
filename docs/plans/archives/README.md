@@ -10,6 +10,8 @@ path so agents can work from `../current.md` without loading old plans.
 
 - [Customer checkout holds and staff advance booking](./2026-10-17-customer-checkout-holds-and-staff-advance-booking.md) — completed timed customer checkout and protected staff hold/completion implementation, verification and performance observations; archived 2026-10-17
 
+- [Housekeeping material in-use and consumption tracking](./2026-10-18-housekeeping-material-in-use-tracking.md) — available/in-use balances, room and processing holdings, movement workflows, concurrency verification, and development reset; archived 2026-10-18
+
 ## Completed milestone records
 
 The numbered files are the final implementation records for Milestones 1–22:

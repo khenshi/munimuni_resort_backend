@@ -3,6 +3,7 @@
 Use the current backend OpenAPI document for endpoint schemas and these guides
 for workflow details:
 
+- [Housekeeping inventory](./frontend-integrations/housekeeping-inventory.md) — available/in-use balances, room and processing holdings, consumption, and returns
 - [Rental equipment](./frontend-integrations/rental-equipment.md)
 - [Unified staff bookings](./frontend-integrations/unified-bookings.md)
 - [Customer checkout holds](./frontend-integrations/checkout-holds.md)
