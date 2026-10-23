@@ -4,7 +4,15 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Environment } from '../config/environment.schema';
 import { Prisma } from '../generated/prisma/client';
-import { createGuestEmailBody } from './email/guest-email';
+import {
+  createGuestEmailBody,
+  createConfirmationEmailBody,
+} from './email/guest-email';
+import {
+  confirmationVisitDetails,
+  confirmationVisitReservationSelect,
+} from './email/confirmation-details';
+import type { EmailView } from './email/email-layout';
 
 export interface NotificationTrigger {
   action: string;
@@ -323,6 +331,18 @@ export class NotificationPublisherService {
       },
       select: { id: true },
     });
+    let bookingDetails: EmailView['details'];
+    if (
+      confirmed &&
+      email &&
+      this.config.get('NOTIFICATION_EMAIL_ENABLED', { infer: true })
+    ) {
+      const reservation = await tx.reservation.findUniqueOrThrow({
+        where: { id: reservationId! },
+        select: confirmationVisitReservationSelect,
+      });
+      bookingDetails = confirmationVisitDetails(reservation);
+    }
     await this.persist(
       tx,
       { key, type, resourceType, resourceId, title, message },
@@ -331,6 +351,7 @@ export class NotificationPublisherService {
         requiredPermission: rule.permission,
       })),
       rule.guest ? email : null,
+      bookingDetails,
     );
   }
 
@@ -527,6 +548,7 @@ export class NotificationPublisherService {
       staffScopeId?: string;
     }[],
     email: string | null,
+    bookingDetails?: EmailView['details'],
   ) {
     const record = await tx.notificationEvent.upsert({
       where: { deduplicationKey: event.key },
@@ -559,7 +581,14 @@ export class NotificationPublisherService {
           recipient: email,
           sender: this.config.getOrThrow('RESEND_FROM_EMAIL', { infer: true }),
           subject: `MuniMuni: ${record.title}`,
-          body: createGuestEmailBody(record.message, record.createdAt),
+          body: bookingDetails
+            ? createConfirmationEmailBody(
+                record.message,
+                record.createdAt,
+                bookingDetails,
+                true,
+              )
+            : createGuestEmailBody(record.message, record.createdAt),
         },
       });
   }

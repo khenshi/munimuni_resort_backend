@@ -7,6 +7,9 @@ export const EMAIL_BRAND = {
   logoUrl: 'https://munimuni-resort.vercel.app/assets/logo-BsD_0C6v.png',
   bookingUrl: 'https://munimuni-resort.vercel.app/manage-booking',
   supportEmail: 'munimuni.resort@gmail.com',
+  address: 'Brgy. Tagbay, Samal Island, 8119 Davao del Norte',
+  directionsUrl: 'https://maps.app.goo.gl/Ukzys2Q58NGMzrad7',
+  policiesUrl: 'https://munimuni-resort.vercel.app/policies',
   colors: {
     background: '#f8f6ed',
     sand: '#e8d7b7',
@@ -34,7 +37,8 @@ export interface EmailView {
   message?: string;
   details?: { label: string; value: string }[];
   notice?: string;
-  cta?: { label: string; url: string };
+  visitReminders?: boolean;
+  cta?: { label: string; url: string; referencePrefilled?: boolean };
   code?: string;
 }
 
@@ -91,9 +95,17 @@ export function renderEmail(view: EmailView) {
   const tone = tones[view.tone];
   const details = (view.details ?? []).filter((row) => row.value.trim());
   const ctaUrl = view.cta && safeEmailUrl(view.cta.url);
-  const cta =
-    view.cta && ctaUrl ? { label: view.cta.label, url: ctaUrl } : undefined;
+  const cta = view.cta && ctaUrl ? { ...view.cta, url: ctaUrl } : undefined;
+  const ctaHint = cta?.referencePrefilled
+    ? 'Your reference will be filled in. Select View status to see your current details. Keep this link and your reference private.'
+    : 'Enter your reference on the booking website. Keep your reference private.';
   const paragraph = (value: string) => e(value).replace(/\r?\n/g, '<br>');
+  const directionsUrl = safeEmailUrl(EMAIL_BRAND.directionsUrl);
+  const policiesUrl = safeEmailUrl(EMAIL_BRAND.policiesUrl);
+  const balanceReminder =
+    'Please settle any remaining balance before check-in.';
+  const changesReminder =
+    'Need to change or cancel? Contact our team before check-in. Requests are subject to staff approval and resort policies.';
   const text = [
     EMAIL_BRAND.headerName,
     view.title,
@@ -104,9 +116,16 @@ export function renderEmail(view: EmailView) {
     view.code ? `Your code: ${view.code}` : undefined,
     ...details.map((row) => `${row.label}: ${row.value}`),
     view.notice,
-    cta
-      ? `${cta.label}: ${cta.url}\nEnter your reference on the booking website. Keep your reference private.`
-      : undefined,
+    cta ? `${cta.label}: ${cta.url}\n${ctaHint}` : undefined,
+    ...(view.visitReminders
+      ? [
+          'Before your visit',
+          balanceReminder,
+          `${EMAIL_BRAND.address}${directionsUrl ? `\nGet directions: ${directionsUrl}` : ''}`,
+          `Resort Policies & Guidelines${policiesUrl ? `\nView Terms & Conditions and resort guidelines: ${policiesUrl}` : ''}`,
+          changesReminder,
+        ]
+      : []),
     `Need a hand? Contact our resort team at ${EMAIL_BRAND.supportEmail}.`,
     `With warm regards,\nThe ${EMAIL_BRAND.name} team`,
     'This is a transactional email about your resort booking or request.',
@@ -137,10 +156,19 @@ ${view.message ? `<p style="margin:0 0 24px;color:${c.ink};font-size:15px;line-h
 ${view.code ? `<table role="presentation" width="100%"><tr><td align="center" style="padding:22px 8px;background-color:${c.background};border:1px solid ${c.sand};"><p style="margin:0 0 10px;font-size:12px;line-height:18px;color:${c.muted};">YOUR VERIFICATION CODE</p><p style="margin:0;font-family:'Courier New',monospace;font-size:36px;line-height:44px;letter-spacing:6px;color:${c.ink};">${e(view.code)}</p></td></tr></table>` : ''}
 ${details.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;margin:0 0 24px;border-top:1px solid #ece8df;">${details.map((row) => `<tr><td class="detail-label" width="38%" valign="top" style="width:38%;padding:13px 12px 13px 0;border-bottom:1px solid #ece8df;font-size:13px;line-height:21px;color:${c.muted};overflow-wrap:anywhere;">${e(row.label)}</td><td valign="top" style="padding:13px 0;border-bottom:1px solid #ece8df;font-size:14px;line-height:21px;color:${c.ink};font-weight:bold;overflow-wrap:anywhere;word-break:break-word;">${e(row.value)}</td></tr>`).join('')}</table>` : ''}
 ${view.notice ? `<table role="presentation" width="100%" style="margin:22px 0 26px;"><tr><td style="padding:16px 18px;border-left:3px solid ${c.sand};background-color:${c.background};font-size:14px;line-height:23px;color:${c.ink};">${paragraph(view.notice)}</td></tr></table>` : ''}
-${cta ? `<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td align="left"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${c.ocean}" style="border-radius:5px;mso-padding-alt:14px 22px;"><a class="cta" href="${e(cta.url)}" style="display:inline-block;padding:14px 22px;min-height:20px;font-size:15px;line-height:22px;font-weight:bold;text-decoration:none;color:#ffffff;">${e(cta.label)}</a></td></tr></table><p style="margin:14px 0 0;color:${c.muted};font-size:12px;line-height:20px;">Enter your reference on the booking website. Keep your reference private.<br>If the button doesn't open, visit:<br><a href="${e(cta.url)}" style="color:${c.ocean};text-decoration:underline;overflow-wrap:anywhere;word-break:break-word;">${e(cta.url)}</a></p></td></tr></table>` : ''}
-<p style="margin:30px 0 0;font-size:14px;line-height:23px;color:${c.muted};">With warm regards,<br><strong style="color:${c.ink};">The Muni-Muni Resort team</strong></p>
+${cta ? `<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td align="left"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${c.ocean}" style="border-radius:5px;mso-padding-alt:14px 22px;"><a class="cta" href="${e(cta.url)}" style="display:inline-block;padding:14px 22px;min-height:20px;font-size:15px;line-height:22px;font-weight:bold;text-decoration:none;color:#ffffff;">${e(cta.label)}</a></td></tr></table><p style="margin:14px 0 0;color:${c.muted};font-size:12px;line-height:20px;">${e(ctaHint)}<br>If the button doesn't open, visit:<br><a href="${e(cta.url)}" style="color:${c.ocean};text-decoration:underline;overflow-wrap:anywhere;word-break:break-word;">${e(cta.url)}</a></p></td></tr></table>` : ''}
+${
+  view.visitReminders
+    ? `<table role="presentation" width="100%" style="margin:28px 0 0;border-top:1px solid #ece8df;"><tr><td style="padding:20px 0 0;font-size:13px;line-height:22px;color:${c.muted};">
+<h2 style="margin:0 0 10px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:24px;color:${c.ink};">Before your visit</h2>
+<p style="margin:0 0 12px;">${balanceReminder}</p>
+<p style="margin:0 0 12px;">${e(EMAIL_BRAND.address)}${directionsUrl ? `<br><a href="${e(directionsUrl)}" style="color:${c.ocean};text-decoration:underline;">Get directions</a>` : ''}</p>
+<p style="margin:0;"><strong style="color:${c.ink};">Resort Policies &amp; Guidelines</strong>${policiesUrl ? `<br><a href="${e(policiesUrl)}" style="color:${c.ocean};text-decoration:underline;">View Terms &amp; Conditions and resort guidelines</a>` : ''}</p>
+</td></tr></table>`
+    : ''
+}<p style="margin:30px 0 0;font-size:14px;line-height:23px;color:${c.muted};">With warm regards,<br><strong style="color:${c.ink};">The Muni-Muni Resort team</strong></p>
 </td></tr><tr><td class="pad" style="padding:24px 36px;background-color:#f4f3ee;border-top:1px solid #ece8df;overflow-wrap:anywhere;">
-<p style="margin:0 0 6px;color:${c.ink};font-size:15px;line-height:23px;font-weight:bold;">Need a hand?</p><p style="margin:0;color:${c.muted};font-size:13px;line-height:22px;">Our resort team is here to help.<br><a href="mailto:${EMAIL_BRAND.supportEmail}" style="color:${c.ocean};text-decoration:underline;word-break:break-word;">${EMAIL_BRAND.supportEmail}</a></p></td></tr></table>
+<p style="margin:0 0 6px;color:${c.ink};font-size:15px;line-height:23px;font-weight:bold;">Need a hand?</p>${view.visitReminders ? `<p style="margin:0 0 10px;color:${c.muted};font-size:13px;line-height:22px;">${changesReminder}</p>` : ''}<p style="margin:0;color:${c.muted};font-size:13px;line-height:22px;">Our resort team is here to help.<br><a href="mailto:${EMAIL_BRAND.supportEmail}" style="color:${c.ocean};text-decoration:underline;word-break:break-word;">${EMAIL_BRAND.supportEmail}</a></p></td></tr></table>
 <!--[if mso]></td></tr></table><![endif]-->
 <p style="margin:18px auto 0;max-width:560px;color:${c.muted};font-size:11px;line-height:18px;">Muni-Muni Resort<br>This is a transactional email about your resort booking or request.</p>
 </td></tr></table></body></html>`;

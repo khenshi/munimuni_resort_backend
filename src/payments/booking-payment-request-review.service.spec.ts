@@ -4,6 +4,7 @@ import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReservationsService } from '../reservations/reservations.service';
 import { PaymentAccountsService } from '../settings/payment-accounts.service';
+import type { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import { BookingPaymentRequestsService } from './booking-payment-requests.service';
 import {
   BookingPaymentRequestReviewService,
@@ -118,12 +119,14 @@ describe('BookingPaymentRequestReviewService', () => {
   };
   const requests = { toPublicResponse: jest.fn() };
   const accounts = { resolveForApproval: jest.fn() };
+  const notifications = { publish: jest.fn() };
   const service = new BookingPaymentRequestReviewService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
     reservations as unknown as ReservationsService,
     requests as unknown as BookingPaymentRequestsService,
     accounts as unknown as PaymentAccountsService,
+    notifications as unknown as NotificationPublisherService,
   );
   let record: ReviewRecord;
 
@@ -205,6 +208,16 @@ describe('BookingPaymentRequestReviewService', () => {
       {},
     );
     expect(database.payment.create).toHaveBeenCalledTimes(1);
+    expect(notifications.publish).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({
+        action: 'RESERVATION_CREATED',
+        targetId: 'f20da8e0-24b0-4379-a13f-fdb3ac7fe607',
+      }),
+    );
+    expect(notifications.publish.mock.invocationCallOrder[0]).toBeGreaterThan(
+      database.payment.create.mock.invocationCallOrder[0],
+    );
     expect(database.bookingPaymentRequest.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: 'APPROVED' }) as unknown,
@@ -266,6 +279,7 @@ describe('BookingPaymentRequestReviewService', () => {
     );
     expect(result.status).toBe('APPROVED');
     expect(database.payment.create).not.toHaveBeenCalled();
+    expect(notifications.publish).not.toHaveBeenCalled();
   });
 
   it('returns not found before review mutation', async () => {

@@ -1,5 +1,5 @@
 // Local rendering only. Does not load .env, initialize Nest/Prisma, or send email.
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -7,10 +7,20 @@ const require = createRequire(import.meta.url);
 const {
   GUEST_EMAIL_COPY,
   createGuestEmailBody,
+  createConfirmationEmailBody,
   renderBookingOtp,
   renderGuestNotification,
 } = require('../dist/notifications/email/guest-email.js');
-const { escapeHtml } = require('../dist/notifications/email/email-layout.js');
+const {
+  EMAIL_BRAND,
+  escapeHtml,
+} = require('../dist/notifications/email/email-layout.js');
+// Embed the bundled logo in previews so file:// and sandboxed frames work offline.
+// Delivered emails continue to use the configured public HTTPS image URL.
+const previewLogo = await readFile(
+  new URL('./assets/email-logo.png', import.meta.url),
+);
+EMAIL_BRAND.logoUrl = `data:image/png;base64,${previewLogo.toString('base64')}`;
 const directory = new URL('../.tmp/email-previews/', import.meta.url);
 await mkdir(directory, { recursive: true });
 const time = new Date('2026-10-23T08:15:00.000Z');
@@ -66,7 +76,7 @@ function fixture(type) {
         ? 'rejected'
         : 'pending review';
   } else if (type.startsWith('BOOKING_REQUEST_')) {
-    reference = 'REQ-FEDCBA9876543210';
+    reference = 'PAYREQ-FEDCBA9876543210';
     statusLabel = 'Request status';
     status = type.endsWith('REJECTED') ? 'rejected' : 'pending review';
     if (type === 'BOOKING_REQUEST_SUBMITTED')
@@ -89,7 +99,32 @@ function fixture(type) {
     : `${reference}: ${title.toLowerCase()}. ${statusLabel}: ${status}.${suffix}`;
   return {
     subject: `MuniMuni: ${title}`,
-    body: createGuestEmailBody(message, time),
+    body:
+      type === 'BOOKING_CONFIRMED'
+        ? createConfirmationEmailBody(
+            message,
+            time,
+            [
+              { label: 'Guest name', value: 'Alex Santos' },
+              {
+                label: 'Check-in date',
+                value: 'November 20, 2026 · 2:00 PM',
+              },
+              {
+                label: 'Check-out date',
+                value: 'November 22, 2026 · 12:00 PM',
+              },
+              { label: 'Guests', value: '4' },
+              { label: 'Payment recorded', value: 'PHP 3,000.00' },
+              { label: 'Balance due', value: 'PHP 3,000.00' },
+              {
+                label: 'Accommodation',
+                value: 'Ocean Villa × 1',
+              },
+            ],
+            true,
+          )
+        : createGuestEmailBody(message, time),
     createdAt: time,
     event: { type, title },
   };

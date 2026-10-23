@@ -2,8 +2,11 @@ import { NOTIFICATION_TYPES } from '../notifications.constants';
 import {
   GUEST_EMAIL_COPY,
   GUEST_EMAIL_V1_HEADER,
+  GUEST_EMAIL_V2_HEADER,
   createGuestEmailBody,
+  createConfirmationEmailBody,
   guestDeliveryContent,
+  guestBookingUrl,
   renderBookingOtp,
   renderGuestNotification,
 } from './guest-email';
@@ -14,6 +17,11 @@ import {
   renderEmail,
   safeEmailUrl,
 } from './email-layout';
+import {
+  confirmationDetails,
+  confirmationVisitDetails,
+} from './confirmation-details';
+import { Prisma } from '../../generated/prisma/client';
 
 const now = new Date('2026-10-23T08:15:00.000Z');
 const snapshot = {
@@ -27,6 +35,263 @@ const snapshot = {
 };
 
 describe('Branded guest emails', () => {
+  const confirmedBooking = {
+    contactFirstName: 'Alex',
+    contactLastName: 'Santos',
+    packageName: 'Family Overnight Escape',
+    packageType: 'OVERNIGHT' as const,
+    startDate: new Date('2026-11-20T00:00:00Z'),
+    endDate: new Date('2026-11-22T00:00:00Z'),
+    accommodationRequirements: [
+      {
+        accommodationTypeName: 'Ocean Villa',
+        quantity: 1,
+        unitAssignments: [
+          { accommodationUnit: { name: 'Villa One', code: 'VILLA-01' } },
+        ],
+      },
+    ],
+  };
+
+  const visitBooking = {
+    ...confirmedBooking,
+    guestCount: 4,
+    checkInTime: '14:00',
+    checkOutTime: '12:00',
+    totalAmount: new Prisma.Decimal('6000.00'),
+    payments: [
+      { amount: new Prisma.Decimal('3000.00'), voidedAt: null, refunds: [] },
+    ],
+    additionalCharges: [],
+    financialAdjustments: [],
+    settlements: [],
+  };
+
+  function renderVisit(
+    booking: Parameters<typeof confirmationVisitDetails>[0] = visitBooking,
+  ) {
+    const body = createConfirmationEmailBody(
+      'MUNI-A1B2C3D4E5F60708: booking confirmed. Booking status: confirmed.',
+      now,
+      confirmationVisitDetails(booking),
+      true,
+    );
+    return { body, ...renderGuestNotification({ ...snapshot, body }) };
+  }
+
+  it('keeps the stay compact and adds directions, policies and changes help in both formats', () => {
+    const result = renderVisit();
+    for (const content of [result.html, result.text]) {
+      expect(content).not.toMatch(/\(Philippine time\)|Villa One|VILLA-01/);
+      expect(content).toContain('Ocean Villa × 1');
+      for (const value of [
+        'Alex Santos · 4 guests',
+        '2:00 PM',
+        '12:00 PM',
+        'PHP 3,000.00',
+        'Before your visit',
+        EMAIL_BRAND.address,
+        EMAIL_BRAND.directionsUrl,
+        EMAIL_BRAND.policiesUrl,
+        'before check-in',
+        'staff approval',
+      ]) {
+        expect(content).toContain(value);
+      }
+    }
+    expect(result.text).toContain('Payment recorded: PHP 3,000.00');
+    expect(result.text).toContain('Balance due: PHP 3,000.00');
+    expect(result.text).not.toMatch(
+      /Booking status:|Notification time:|Package:|Guests:/,
+    );
+    expect(result.text.indexOf('Accommodation:')).toBeLessThan(
+      result.text.indexOf('Payment recorded:'),
+    );
+    expect(
+      guestDeliveryContent({ ...snapshot, body: result.body }),
+    ).toHaveProperty('html', result.html);
+  });
+
+  it('uses saved day-tour visit hours without an overnight checkout row', () => {
+    const result = renderVisit({
+      ...visitBooking,
+      packageType: 'DAY_TOUR',
+      checkInTime: '08:00',
+      checkOutTime: '17:00',
+      accommodationRequirements: [],
+    });
+    expect(result.text).toContain(
+      'Visit date: November 20, 2026 · 8:00 AM–5:00 PM',
+    );
+    expect(result.text).not.toContain('Check-out date:');
+    expect(result.html).not.toContain('(Philippine time)');
+    expect(result.text).not.toContain('(Philippine time)');
+  });
+
+  it('shows zero remaining balance only when the recorded ledger is fully paid', () => {
+    const result = renderVisit({
+      ...visitBooking,
+      payments: [
+        { amount: new Prisma.Decimal('6000.00'), voidedAt: null, refunds: [] },
+      ],
+    });
+    expect(result.text).toContain('Payment recorded: PHP 6,000.00');
+    expect(result.text).toContain('Balance due: PHP 0.00');
+  });
+
+  it('retains existing ledger semantics for voided payments, refunds, charges and adjustments', () => {
+    const details = confirmationVisitDetails({
+      ...visitBooking,
+      payments: [
+        {
+          amount: new Prisma.Decimal('3000.00'),
+          voidedAt: null,
+          refunds: [{ amount: new Prisma.Decimal('500.00'), voidedAt: null }],
+        },
+        { amount: new Prisma.Decimal('1000.00'), voidedAt: now, refunds: [] },
+      ],
+      additionalCharges: [{ subtotal: new Prisma.Decimal('200.00') }],
+      financialAdjustments: [{ amount: new Prisma.Decimal('-100.00') }],
+    });
+    expect(details).toContainEqual({
+      label: 'Payment recorded',
+      value: 'PHP 3,000.00',
+    });
+    expect(details).toContainEqual({
+      label: 'Balance due',
+      value: 'PHP 3,600.00',
+    });
+  });
+
+  it('preserves payment and schedule rows when a room list exceeds the outbox budget', () => {
+    const result = renderVisit({
+      ...visitBooking,
+      accommodationRequirements: [
+        {
+          ...confirmedBooking.accommodationRequirements[0],
+          accommodationTypeName: 'Ocean Villa '.repeat(500),
+        },
+      ],
+    });
+    expect(result.body.length).toBeLessThanOrEqual(2000);
+    expect(result.text).toContain('Balance due: PHP 3,000.00');
+    expect(result.text).toContain('Check-out date: November 22, 2026');
+    expect(result.text).toContain('See booking details for more.');
+  });
+
+  it('does not invent missing financial data or invalid saved times', () => {
+    const result = renderVisit({
+      ...visitBooking,
+      totalAmount: undefined,
+      payments: undefined,
+      checkInTime: '25:00',
+      checkOutTime: 'invalid',
+    } as unknown as typeof visitBooking);
+    expect(result.text).not.toMatch(
+      /Payment recorded:|Balance due:|25:00|invalid/,
+    );
+    expect(result.text).toContain('Check-in date: November 20, 2026');
+  });
+
+  it('shows the confirmation guest, booked dates and assigned accommodation in HTML and text', () => {
+    const body = createConfirmationEmailBody(
+      'MUNI-A1B2C3D4E5F60708: booking confirmed. Booking status: confirmed.',
+      now,
+      confirmationDetails(confirmedBooking),
+    );
+    const rendered = guestDeliveryContent({ ...snapshot, body });
+    expect(rendered).toHaveProperty('html');
+    const result = renderGuestNotification({ ...snapshot, body });
+    for (const content of [result.html, result.text]) {
+      for (const value of [
+        'Guest name',
+        'Alex Santos',
+        'Check-in date',
+        'November 20, 2026',
+        'Check-out date',
+        'November 22, 2026',
+        'Ocean Villa × 1 — Villa One (VILLA-01)',
+      ])
+        expect(content).toContain(value);
+    }
+    expect(result.text).toContain('Your reference will be filled in.');
+    expect(result.html).not.toContain('Booking details:<br>');
+    expect(result.text).not.toContain('Before your visit');
+    expect(result.html).not.toContain(EMAIL_BRAND.policiesUrl);
+  });
+
+  it('uses one visit date for day tours and does not invent an accommodation', () => {
+    const details = confirmationDetails({
+      ...confirmedBooking,
+      packageType: 'DAY_TOUR',
+      packageName: 'Day Tour',
+      accommodationRequirements: [],
+    });
+    const body = createConfirmationEmailBody(
+      'MUNI-A1B2C3D4E5F60708: booking confirmed. Booking status: confirmed.',
+      now,
+      details,
+    );
+    const result = renderGuestNotification({ ...snapshot, body });
+    expect(result.text).toContain('Visit date: November 20, 2026');
+    expect(result.text).toContain('Package: Day Tour');
+    expect(result.text).not.toMatch(/Check-out date:|Accommodation:/);
+  });
+
+  it('escapes confirmation fields and prevents embedded newlines from adding fake rows', () => {
+    const details = confirmationDetails({
+      ...confirmedBooking,
+      contactFirstName: '<b>Alex</b>\nPrivate note: secret',
+    });
+    const body = createConfirmationEmailBody(
+      'MUNI-A1B2C3D4E5F60708: booking confirmed. Booking status: confirmed.',
+      now,
+      details,
+    );
+    const result = renderGuestNotification({ ...snapshot, body });
+    expect(result.html).toContain('&lt;b&gt;Alex&lt;/b&gt;');
+    expect(result.html).not.toContain('<b>Alex</b>');
+    expect(body).not.toContain('\nPrivate note:');
+  });
+
+  it('keeps long accommodation snapshots within the existing outbox limit without dropping the reference or guest', () => {
+    const body = createConfirmationEmailBody(
+      'MUNI-A1B2C3D4E5F60708: booking confirmed. Booking status: confirmed.',
+      now,
+      [
+        { label: 'Guest name', value: 'Alex Santos' },
+        { label: 'Accommodation', value: 'Ocean Villa × 1; '.repeat(400) },
+      ],
+    );
+    expect(body.length).toBeLessThanOrEqual(2000);
+    const result = renderGuestNotification({ ...snapshot, body });
+    expect(result.text).toContain('Alex Santos');
+    expect(result.text).toContain('See booking details for more.');
+    expect(result.text).toContain('#reference=MUNI-A1B2C3D4E5F60708');
+  });
+  it.each(['MUNI-A1B2C3D4E5F60708', 'PAYREQ-A1B2C3D4E5F60708'])(
+    'prefills only the saved booking/request reference %s through a fragment',
+    (reference) => {
+      const url = guestBookingUrl(reference);
+      expect(new URL(url).search).toBe('');
+      expect(
+        new URLSearchParams(new URL(url).hash.slice(1)).get('reference'),
+      ).toBe(reference);
+      const result = renderGuestNotification({
+        ...snapshot,
+        body: createGuestEmailBody(`${reference}: Saved update.`, now),
+      });
+      expect(result.html).toContain(`href="${url}"`);
+      expect(result.text).toContain(url);
+      expect(result.text).toContain('Your reference will be filled in.');
+    },
+  );
+  it.each([undefined, 'MUNI-TEST', 'RENT-A1B2C3D4E5F60708', 'MUNI-<script>'])(
+    'keeps the manual entry link for unsupported reference %s',
+    (reference) => {
+      expect(guestBookingUrl(reference)).toBe(EMAIL_BRAND.bookingUrl);
+    },
+  );
   it('covers exactly the guest events, excluding staff-only notification types', () => {
     const staffOnly = [
       'BOOKING_ASSIGNMENT_REQUIRED',
@@ -101,7 +366,7 @@ describe('Branded guest emails', () => {
 
   it('versions new snapshots while keeping complete plain text for old workers', () => {
     expect(createGuestEmailBody('Saved message.', now)).toBe(
-      `${GUEST_EMAIL_V1_HEADER}Saved message.\n\nNotification time: 2026-10-23T08:15:00.000Z. Use your reference on the MuniMuni booking website to view current details. Contact resort staff if you have questions.`,
+      `${GUEST_EMAIL_V2_HEADER}Saved message.\n\nNotification time: 2026-10-23T08:15:00.000Z. Use your reference on the MuniMuni booking website to view current details. Contact resort staff if you have questions.`,
     );
   });
 
@@ -113,6 +378,19 @@ describe('Branded guest emails', () => {
     expect(createGuestEmailBody('x'.repeat(1000), now).length).toBeLessThan(
       2000,
     );
+  });
+
+  it('retains manual-entry links for queued V1 retries', () => {
+    const previous = {
+      ...snapshot,
+      body: snapshot.body.replace(GUEST_EMAIL_V2_HEADER, GUEST_EMAIL_V1_HEADER),
+    };
+    const result = guestDeliveryContent(previous);
+    expect(result).toHaveProperty('html');
+    expect(result.text).toContain(
+      'Enter your reference on the booking website.',
+    );
+    expect(result.text).not.toContain('#reference=');
   });
 
   it('keeps payment review, approval, recorded payment and booking settlement distinct', () => {

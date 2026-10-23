@@ -275,18 +275,76 @@ const footerEnd =
 // Human-readable V1 marker: old workers can still send a complete text email.
 // Keep V1 presentation stable; future versions must retain its retry renderer.
 export const GUEST_EMAIL_V1_HEADER = 'Muni-Muni Resort\n\n';
+export const GUEST_EMAIL_V2_HEADER = 'Muni-Muni Beach Resort\n\n';
+export const CONFIRMATION_EMAIL_V3_HEADER =
+  'Muni-Muni Beach Resort\nBooking confirmation\n\n';
+export const CONFIRMATION_EMAIL_V4_HEADER =
+  'Muni-Muni Beach Resort\nBooking confirmation and visit guide\n\n';
+const confirmationSection = '\n\nBooking details:\n';
+const confirmationLabels = new Set([
+  'Guest name',
+  'Visit date',
+  'Check-in date',
+  'Check-out date',
+  'Package',
+  'Accommodation',
+  'Guests',
+  'Payment recorded',
+  'Balance due',
+]);
 
 // Fits the existing 2,000-character text outbox column; no HTML is stored there.
 // Rendering never re-reads mutable reservation/payment records.
 export function createGuestEmailBody(message: string, createdAt: Date): string {
-  return `${GUEST_EMAIL_V1_HEADER}${message}${footerStart}${createdAt.toISOString()}${footerEnd}`;
+  return `${GUEST_EMAIL_V2_HEADER}${message}${footerStart}${createdAt.toISOString()}${footerEnd}`;
+}
+
+export function createConfirmationEmailBody(
+  message: string,
+  createdAt: Date,
+  details: NonNullable<EmailView['details']>,
+  includeVisitGuide = false,
+): string {
+  const footer = `${footerStart}${createdAt.toISOString()}${footerEnd}`;
+  const header = includeVisitGuide
+    ? CONFIRMATION_EMAIL_V4_HEADER
+    : CONFIRMATION_EMAIL_V3_HEADER;
+  let body = `${header}${message}${confirmationSection}`;
+  for (const row of details) {
+    if (!confirmationLabels.has(row.label)) continue;
+    const value = row.value.replace(/\s+/gu, ' ').trim();
+    if (!value) continue;
+    const prefix = `${row.label}: `;
+    const available = 2000 - body.length - footer.length - prefix.length - 1;
+    const more = '… See booking details for more.';
+    if (available <= more.length) break;
+    const saved =
+      value.length <= available
+        ? value
+        : value.slice(0, available - more.length) + more;
+    body += `${prefix}${saved}\n`;
+  }
+  return body + footer;
+}
+
+export function guestBookingUrl(reference?: string): string {
+  const url = new URL(EMAIL_BRAND.bookingUrl);
+  if (reference && /^(?:MUNI|PAYREQ)-[A-F0-9]{16}$/.test(reference)) {
+    // Fragments are not sent in the HTTP request or Referer header.
+    url.hash = new URLSearchParams({ reference }).toString();
+  }
+  return url.href;
 }
 
 function snapshotDetails(snapshot: GuestEmailSnapshot) {
   const details: NonNullable<EmailView['details']> = [];
-  let message = snapshot.body.startsWith(GUEST_EMAIL_V1_HEADER)
-    ? snapshot.body.slice(GUEST_EMAIL_V1_HEADER.length)
-    : snapshot.body;
+  const header = [
+    CONFIRMATION_EMAIL_V4_HEADER,
+    CONFIRMATION_EMAIL_V3_HEADER,
+    GUEST_EMAIL_V2_HEADER,
+    GUEST_EMAIL_V1_HEADER,
+  ].find((value) => snapshot.body.startsWith(value));
+  let message = header ? snapshot.body.slice(header.length) : snapshot.body;
   let time: Date | string = snapshot.createdAt;
   const footer = message.lastIndexOf(footerStart);
   if (footer >= 0 && message.endsWith(footerEnd)) {
@@ -297,6 +355,27 @@ function snapshotDetails(snapshot: GuestEmailSnapshot) {
     if (formatNotificationTime(savedTime)) {
       time = savedTime;
       message = message.slice(0, footer);
+    }
+  }
+  const confirmationRows: NonNullable<EmailView['details']> = [];
+  if (
+    (header === CONFIRMATION_EMAIL_V3_HEADER ||
+      header === CONFIRMATION_EMAIL_V4_HEADER) &&
+    snapshot.event.type === 'BOOKING_CONFIRMED'
+  ) {
+    const section = message.indexOf(confirmationSection);
+    if (section >= 0) {
+      for (const line of message
+        .slice(section + confirmationSection.length)
+        .split('\n')) {
+        const separator = line.indexOf(': ');
+        if (separator < 0) continue;
+        const label = line.slice(0, separator);
+        const value = line.slice(separator + 2).trim();
+        if (confirmationLabels.has(label) && value)
+          confirmationRows.push({ label, value });
+      }
+      message = message.slice(0, section);
     }
   }
   // Only recognize the publisher's generated grammar; arbitrary guest messages
@@ -356,10 +435,16 @@ function snapshotDetails(snapshot: GuestEmailSnapshot) {
       }
     }
   }
+  details.push(...confirmationRows);
   const notificationTime = formatNotificationTime(time);
   if (notificationTime)
     details.push({ label: 'Notification time', value: notificationTime });
-  return { details, message: message.trim(), bookingStatus };
+  return {
+    details,
+    message: message.trim(),
+    bookingStatus,
+    reference: reference?.[1],
+  };
 }
 
 export function renderGuestNotification(snapshot: GuestEmailSnapshot) {
@@ -367,6 +452,47 @@ export function renderGuestNotification(snapshot: GuestEmailSnapshot) {
     ? (GUEST_EMAIL_COPY as Record<string, EventCopy>)[snapshot.event.type]
     : undefined;
   const parsed = snapshotDetails(snapshot);
+  const visitReminders =
+    snapshot.event.type === 'BOOKING_CONFIRMED' &&
+    snapshot.body.startsWith(CONFIRMATION_EMAIL_V4_HEADER);
+  let details = parsed.details;
+  if (visitReminders) {
+    const count = details.find((row) => row.label === 'Guests')?.value;
+    const name = details.find((row) => row.label === 'Guest name');
+    details = details
+      .filter(
+        (row) =>
+          !['Booking status', 'Notification time'].includes(row.label) &&
+          !(name && row.label === 'Guests'),
+      )
+      .map((row) =>
+        row.label === 'Guest name' && count
+          ? {
+              ...row,
+              value: `${row.value} · ${count} ${count === '1' ? 'guest' : 'guests'}`,
+            }
+          : row,
+      );
+    // Store money before long room lists, but display the stay before money.
+    const accommodation = details.find((row) => row.label === 'Accommodation');
+    if (accommodation) {
+      details = details.filter((row) => row !== accommodation);
+      const paymentIndex = details.findIndex(
+        (row) => row.label === 'Payment recorded',
+      );
+      details.splice(
+        paymentIndex < 0 ? details.length : paymentIndex,
+        0,
+        accommodation,
+      );
+    }
+  }
+  const bookingUrl =
+    snapshot.body.startsWith(GUEST_EMAIL_V2_HEADER) ||
+    snapshot.body.startsWith(CONFIRMATION_EMAIL_V3_HEADER) ||
+    snapshot.body.startsWith(CONFIRMATION_EMAIL_V4_HEADER)
+      ? guestBookingUrl(parsed.reference)
+      : EMAIL_BRAND.bookingUrl;
   return renderEmail({
     subject: snapshot.subject, // Retain existing subject contracts for all queued deliveries.
     title: config?.title ?? snapshot.event.title,
@@ -382,17 +508,25 @@ export function renderGuestNotification(snapshot: GuestEmailSnapshot) {
         ? `Booking ${parsed.bookingStatus.toLowerCase()}`
         : (config?.status ?? 'Resort update'),
     message: parsed.message,
-    details: parsed.details,
-    notice: config?.notice,
+    details,
+    notice: visitReminders ? undefined : config?.notice,
+    visitReminders,
     cta: config
-      ? { label: config.cta, url: EMAIL_BRAND.bookingUrl }
+      ? {
+          label: config.cta,
+          url: bookingUrl,
+          referencePrefilled: bookingUrl !== EMAIL_BRAND.bookingUrl,
+        }
       : undefined,
   });
 }
 
 export function guestDeliveryContent(snapshot: GuestEmailSnapshot) {
   // Do not change the provider payload of previously attempted legacy messages.
-  return snapshot.body.startsWith(GUEST_EMAIL_V1_HEADER)
+  return snapshot.body.startsWith(GUEST_EMAIL_V1_HEADER) ||
+    snapshot.body.startsWith(GUEST_EMAIL_V2_HEADER) ||
+    snapshot.body.startsWith(CONFIRMATION_EMAIL_V3_HEADER) ||
+    snapshot.body.startsWith(CONFIRMATION_EMAIL_V4_HEADER)
     ? renderGuestNotification(snapshot)
     : { text: snapshot.body };
 }

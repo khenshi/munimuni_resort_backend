@@ -184,11 +184,19 @@ describe('StaffCheckoutHoldsService', () => {
       accounts,
       media,
       audit,
+      notifications,
     };
   }
 
   it('creates one confirmed reservation and payment directly from a staff hold', async () => {
-    const { service, transaction, reservations, accounts, audit } = setup();
+    const {
+      service,
+      transaction,
+      reservations,
+      accounts,
+      audit,
+      notifications,
+    } = setup();
     const result = await service.complete(actor, hold.reference, dto, file, {
       ipAddress: '127.0.0.1',
     });
@@ -223,6 +231,16 @@ describe('StaffCheckoutHoldsService', () => {
     const holdUpdate = transaction.checkoutHold.update.mock
       .calls[0] as unknown as [{ data: { status: string } }];
     expect(holdUpdate[0].data.status).toBe('CONVERTED');
+    expect(notifications.publish).toHaveBeenCalledWith(
+      transaction,
+      expect.objectContaining({
+        action: 'RESERVATION_CREATED',
+        targetId: 'reservation-id',
+      }),
+    );
+    expect(notifications.publish.mock.invocationCallOrder[0]).toBeGreaterThan(
+      transaction.payment.create.mock.invocationCallOrder[0],
+    );
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'checkout_hold.staff_completed',
@@ -248,6 +266,29 @@ describe('StaffCheckoutHoldsService', () => {
       service.complete(actor, hold.reference, dto, file, {}),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(media.uploadAuthenticatedImage).not.toHaveBeenCalled();
+  });
+
+  it('does not queue another confirmation when a successful completion is retried', async () => {
+    const { service, prisma, transaction, notifications } = setup();
+    await service.complete(actor, hold.reference, dto, file, {});
+    const [input] = transaction.payment.create.mock.calls[0] as unknown as [
+      { data: { id: string; idempotencyFingerprint: string } },
+    ];
+    prisma.payment.findUnique.mockResolvedValue({
+      id: input.data.id,
+      reservationId: 'reservation-id',
+      idempotencyFingerprint: input.data.idempotencyFingerprint,
+    });
+    const published = notifications.publish.mock.calls.length;
+    await service.complete(actor, hold.reference, dto, file, {});
+    expect(transaction.payment.create).toHaveBeenCalledTimes(1);
+    expect(notifications.publish).toHaveBeenCalledTimes(published);
+    expect(
+      notifications.publish.mock.calls.filter(
+        ([, event]) =>
+          (event as { action: string }).action === 'RESERVATION_CREATED',
+      ),
+    ).toHaveLength(1);
   });
 
   it('expires the hold and releases its blocking rows before rejecting completion', async () => {
