@@ -16,7 +16,14 @@ audit history.
 - npm 10 or newer
 - A Neon or standard PostgreSQL database
 
-## Local setup
+## Development setup
+
+The complete clone-to-run guide covers both direct Node development against an
+online database and the one-device offline Docker profile:
+
+[Development setup guide](./docs/guides/development-setup.md)
+
+### Backend-only online setup
 
 ```bash
 npm install
