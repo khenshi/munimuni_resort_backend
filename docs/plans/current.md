@@ -5,9 +5,11 @@
 Date: 2026-10-23
 
 Status: Milestones 1–3 provider implementations are complete. Milestone 4 local
-Docker packaging is implemented and awaiting image, volume, browser, and
-disconnected verification. This document records scope and evidence, not proof
-of offline readiness.
+Docker packaging is implemented. Image builds, sibling-path resolution, retained
+volume stop/start, local HTTP loads, and staff login/refresh smoke checks have
+passed on macOS ARM64; browser, physically disconnected, Windows Docker Desktop,
+and AMD64 verification remain open. This document records scope and evidence,
+not proof of offline readiness.
 
 ### Objective and agreed scope
 
@@ -261,6 +263,12 @@ Implementation record (2026-10-23):
   for a no-pull restart, not a physically disconnected network run.
 - A full `down` without `--volumes` followed by `up --pull never` recreated all
   containers and the seeded administrator still authenticated with HTTP 200.
+- After moving both frontend repositories to `/school` siblings, Compose resolved
+  the new build contexts, all four images rebuilt, and `up -d --pull never`
+  recreated the stack while retaining its database/media volumes. The API
+  readiness and public packages routes, customer home, staff login page, and
+  staff login/refresh smoke checks returned HTTP 200. A routine stop/start also
+  retained service health and route availability.
 - A browser automation surface was unavailable in this environment, so visual
   browser rendering, form workflows, Windows/macOS Docker Desktop, and AMD64
   coverage remain open. The host-side checks used Node 26.8.1 outside the
