@@ -4,12 +4,12 @@
 
 Date: 2026-10-23
 
-Status: Milestones 1–3 provider implementations are complete. Milestone 4 local
-Docker packaging is implemented. Image builds, sibling-path resolution, retained
-volume stop/start, local HTTP loads, and staff login/refresh smoke checks have
-passed on macOS ARM64; browser, physically disconnected, Windows Docker Desktop,
-and AMD64 verification remain open. This document records scope and evidence,
-not proof of offline readiness.
+Status: Milestones 1–5 implementation is complete. Local Docker packaging,
+repeat initialization, retained-volume restart, role-independent backup/restore,
+public image delivery, and authorized private-proof restoration have passed on
+macOS ARM64. Browser rendering, physically disconnected operation, Windows
+Docker Desktop, and AMD64 verification remain open. This document records scope
+and evidence, not proof of universal offline readiness.
 
 ### Objective and agreed scope
 
@@ -36,10 +36,12 @@ startup and required resort workflows must work without internet access.
 - `src/prisma/prisma.service.ts` and `prisma/seed.ts` now share explicit Neon or
   standard PostgreSQL adapter selection. Existing test-reset and synthetic
   concurrency scripts retain their Neon-specific paths; they are not local
-  startup commands. Live local database verification remains pending.
+  startup commands. Live local migration and repeat-initialization verification
+  passed against the Docker PostgreSQL service.
 - `src/media/media.module.ts` now selects Cloudinary or local media explicitly.
   Local public images and signed private proofs use separate persistent storage
-  directories; actual Docker volume wiring and browser verification are pending.
+  directories; Docker volume wiring is verified, while browser rendering remains
+  open.
 - Media environment validation is provider-specific. Cloudinary remains the
   default, while local storage requires a directory, API origin, and dedicated
   signing key.
@@ -108,8 +110,9 @@ Implementation record (2026-10-23):
   replacing credentials; foundation preserves existing settings and additional
   grants. Existing focused tests verify these behaviors with mocked persistence.
 - Existing migrations require `btree_gist`. Database image compatibility,
-  migration application, real repeat initialization, and database concurrency
-  remain unverified. No database connection or write was performed.
+  migration application, and repeat initialization passed against local
+  PostgreSQL. Database concurrency remains unverified in the offline
+  installation.
 - Existing reset and synthetic concurrency scripts remain Neon-only. Normal API
   startup does not run migrations, seeds, resets, or demo account creation.
 - Focused provider/configuration/bootstrap/seed tests: 6 suites, 68 tests passed.
@@ -158,7 +161,7 @@ Implementation record (2026-10-23):
   canonical frontend guide and docs index, and documented provider settings in
   `.env.example`. Developer `.local-media/` uploads are ignored by Git. Keep the
   media directory outside the application image and do not expose it via another
-  static server; persistent Docker volume wiring remains milestone 4.
+  static server; persistent Docker volume wiring is covered by milestone 4.
 - Focused media/configuration checks passed (98 tests before the final Adobe
   color-marker regression was added). Final full unit suite passed: 82 suites,
   853 tests. Final lint, build, and diff checks passed. Full HTTP E2E suite passed:
@@ -304,12 +307,21 @@ Implementation record (2026-10-23):
   Compose project name. A live smoke check produced a 254 KB SQL dump and a
   valid media tar archive containing the public/private directories; the active
   services were restarted afterward.
-- The smoke-test SQL and media artifacts were restored into a separate
+- The first smoke-test SQL and media artifacts were restored into a separate
   `munimuni-restore-test` project after waiting for PostgreSQL readiness. The
   restored API reported database readiness and the seeded administrator logged
   in with HTTP 200; that disposable project and its volumes were then removed.
-  Representative uploaded media and signed private-proof restoration remain
-  open because the starting database contained no uploaded files.
+- Updated the documented `pg_dump` command with `--no-owner --no-privileges` so
+  a backup can restore into an independent local role. A fresh backup from the
+  active installation (259 KB SQL and 982 KB media archive) restored into a new
+  `munimuni-restore-proof` project without pulls. The imported database had no
+  pending migrations, repeat-safe seed completed, and the API readiness route
+  returned HTTP 200.
+- The recovery archive contained one public catalog image and one private proof.
+  The restored public image returned HTTP 200. A disposable superadmin used the
+  restored booking-payment review route to receive a five-minute local private
+  proof URL; redemption returned HTTP 200 and a tampered signature returned
+  HTTP 403. Disposable demo credentials and volumes were removed afterward.
 
 ### Verification and acceptance criteria
 
@@ -352,8 +364,9 @@ external; the local system records staff-verified payments and proofs.
   ports/origins are API `3001`, staff `3000`, and customer `5173`; PostgreSQL is
   internal-only and uses PostgreSQL 17 Alpine.
 - Future dependency additions still require notification before installation.
-- Define a secure first-administrator setup and document recovery using existing
-  authorized capabilities without email.
+- The secure first-administrator setup is documented through the local
+  environment template and bootstrap flow. Password recovery remains
+  intentionally disabled in the offline installation.
 - Determine which Windows/macOS and AMD64/ARM64 environments are available for
   actual verification; disclose remaining coverage gaps.
 

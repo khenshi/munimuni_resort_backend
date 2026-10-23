@@ -93,10 +93,13 @@ in a maintenance window:
 ```bash
 mkdir -p backups
 docker compose --env-file docker/local.env -f docker-compose.local.yaml stop api customer-frontend staff-frontend
-docker compose --env-file docker/local.env -f docker-compose.local.yaml exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > backups/database.sql
+docker compose --env-file docker/local.env -f docker-compose.local.yaml exec -T postgres sh -c 'pg_dump --no-owner --no-privileges -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > backups/database.sql
 docker compose --env-file docker/local.env -f docker-compose.local.yaml run --rm --no-deps -T api sh -c 'tar czf - -C /app/.local-media .' > backups/media.tar.gz
 docker compose --env-file docker/local.env -f docker-compose.local.yaml start api customer-frontend staff-frontend
 ```
+
+The dump omits source-role ownership and privilege statements so it can be
+restored into a disposable project with a different local PostgreSQL role.
 
 The backup streams are created by the PostgreSQL and API images, so the command
 does not depend on a hard-coded Docker volume name. Restore only into a
