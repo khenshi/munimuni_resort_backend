@@ -60,10 +60,12 @@ changes, in-app notifications, and authorized staff booking operations remain
 available. Password recovery and customer email-OTP management return a clear
 unavailable response. See the [local email guide](./local-email.md).
 
-The customer landing page uses bundled images and fonts. Its Google Maps,
-Facebook, and Instagram links are optional outbound actions; the local landing
-page does not load those services during startup. The staff login backgrounds
-use the bundled placeholder image.
+The customer landing page requests Google Fonts and the Google Maps embed when
+online. System fonts and the bundled location card remain available when the
+font request or map request is unavailable; the map falls back after an offline
+event, load error, or five-second timeout. Facebook and Instagram remain
+optional outbound actions. Staff login backgrounds request the remote image
+first and use the bundled placeholder when it cannot be loaded.
 
 ## Routine operations
 
