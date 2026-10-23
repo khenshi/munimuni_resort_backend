@@ -231,8 +231,8 @@ Implementation record (2026-10-23):
 
 Implementation record (2026-10-23):
 
-- Confirmed the frontend repositories at `../../munimuni_resort_booking` (Vite
-  customer SPA, browser API base URL) and `../../munimuni-resort-admin` (Next.js
+- Confirmed the frontend repositories at `../munimuni_resort_booking` (Vite
+  customer SPA, browser API base URL) and `../munimuni-resort-admin` (Next.js
   staff dashboard, server-only backend proxy). Both repositories were clean
   before the offline packaging changes.
 - Added `docker-compose.local.yaml` with PostgreSQL 17, an idempotent migration/
@@ -332,8 +332,8 @@ external; the local system records staff-verified payments and proofs.
 
 ### Remaining implementation decisions
 
-- Frontend paths are confirmed as `../../munimuni_resort_booking` and
-  `../../munimuni-resort-admin` relative to the backend repository. The local
+- Frontend paths are confirmed as `../munimuni_resort_booking` and
+  `../munimuni-resort-admin` relative to the backend repository. The local
   ports/origins are API `3001`, staff `3000`, and customer `5173`; PostgreSQL is
   internal-only and uses PostgreSQL 17 Alpine.
 - Future dependency additions still require notification before installation.
