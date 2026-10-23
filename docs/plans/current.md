@@ -285,8 +285,13 @@ Implementation record (2026-10-23):
   API image, avoiding hard-coded volume names and working with the configured
   Compose project name. A live smoke check produced a 254 KB SQL dump and a
   valid media tar archive containing the public/private directories; the active
-  services were restarted afterward. Actual restore, representative media, and
-  private-proof verification remain open acceptance work.
+  services were restarted afterward.
+- The smoke-test SQL and media artifacts were restored into a separate
+  `munimuni-restore-test` project after waiting for PostgreSQL readiness. The
+  restored API reported database readiness and the seeded administrator logged
+  in with HTTP 200; that disposable project and its volumes were then removed.
+  Representative uploaded media and signed private-proof restoration remain
+  open because the starting database contained no uploaded files.
 
 ### Verification and acceptance criteria
 
