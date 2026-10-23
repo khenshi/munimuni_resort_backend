@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { isAbsolute } from 'node:path';
+import { databaseProviderSchema } from './database-provider.schema';
+import { isSupportedMediaUrl } from '../media/media-url';
 
 const booleanFromEnvironment = z
   .enum(['true', 'false'])
@@ -60,9 +63,35 @@ export const environmentSchema = z
       .max(1048576)
       .default(262144),
     CACHE_MAX_IN_FLIGHT: z.coerce.number().int().min(1).max(1000).default(100),
-    CLOUDINARY_CLOUD_NAME: z.string().trim().min(1),
-    CLOUDINARY_API_KEY: z.string().trim().min(1),
-    CLOUDINARY_API_SECRET: z.string().trim().min(1),
+    MEDIA_PROVIDER: z.enum(['cloudinary', 'local']).default('cloudinary'),
+    LOCAL_MEDIA_DIRECTORY: z.string().trim().min(1).optional(),
+    LOCAL_MEDIA_PUBLIC_ORIGIN: z
+      .url()
+      .refine(
+        (value) => {
+          if (!isSupportedMediaUrl(value)) return false;
+          const url = new URL(value);
+          return (
+            isSupportedMediaUrl(value) &&
+            !url.username &&
+            !url.password &&
+            url.pathname === '/' &&
+            !url.search &&
+            !url.hash &&
+            value === url.origin
+          );
+        },
+        {
+          message:
+            'Must be an HTTPS origin or HTTP loopback origin without a path',
+        },
+      )
+      .optional(),
+    LOCAL_MEDIA_SIGNING_SECRET: secret.optional(),
+    CLOUDINARY_CLOUD_NAME: z.string().trim().optional(),
+    CLOUDINARY_API_KEY: z.string().trim().optional(),
+    CLOUDINARY_API_SECRET: z.string().trim().optional(),
+    DATABASE_PROVIDER: databaseProviderSchema,
     DATABASE_URL: postgresUrl,
     NOTIFICATIONS_ENABLED: booleanFromEnvironment.default(false),
     NOTIFICATION_EMAIL_ENABLED: booleanFromEnvironment.default(false),
@@ -87,6 +116,58 @@ export const environmentSchema = z
     AUTH_COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('lax'),
   })
   .superRefine((environment, context) => {
+    if (environment.MEDIA_PROVIDER === 'cloudinary') {
+      for (const key of [
+        'CLOUDINARY_CLOUD_NAME',
+        'CLOUDINARY_API_KEY',
+        'CLOUDINARY_API_SECRET',
+      ] as const) {
+        if (!environment[key])
+          context.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'Required when Cloudinary media is enabled',
+          });
+      }
+    } else {
+      for (const key of [
+        'LOCAL_MEDIA_DIRECTORY',
+        'LOCAL_MEDIA_PUBLIC_ORIGIN',
+        'LOCAL_MEDIA_SIGNING_SECRET',
+      ] as const) {
+        if (!environment[key])
+          context.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'Required when local media is enabled',
+          });
+      }
+      if (
+        environment.LOCAL_MEDIA_DIRECTORY &&
+        !isAbsolute(environment.LOCAL_MEDIA_DIRECTORY)
+      ) {
+        context.addIssue({
+          code: 'custom',
+          path: ['LOCAL_MEDIA_DIRECTORY'],
+          message: 'Must be an absolute path',
+        });
+      }
+      if (
+        [
+          environment.JWT_ACCESS_SECRET,
+          environment.JWT_REFRESH_SECRET,
+          environment.PASSWORD_RECOVERY_SECRET,
+          environment.BOOKING_MANAGEMENT_SECRET,
+        ].includes(environment.LOCAL_MEDIA_SIGNING_SECRET)
+      ) {
+        context.addIssue({
+          code: 'custom',
+          path: ['LOCAL_MEDIA_SIGNING_SECRET'],
+          message:
+            'Must differ from authentication, recovery, and booking secrets',
+        });
+      }
+    }
     if (environment.CACHE_ENABLED) {
       if (!environment.CACHE_REDIS_URL)
         context.addIssue({
