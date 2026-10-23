@@ -13,19 +13,23 @@ import {
 export const CLOUDINARY_CLIENT = Symbol('CLOUDINARY_CLIENT');
 export type CloudinaryClient = typeof cloudinary;
 
+export function createCloudinaryClient(
+  config: ConfigService<Environment, true>,
+): CloudinaryClient {
+  cloudinary.config({
+    cloud_name: config.getOrThrow('CLOUDINARY_CLOUD_NAME', { infer: true }),
+    api_key: config.getOrThrow('CLOUDINARY_API_KEY', { infer: true }),
+    api_secret: config.getOrThrow('CLOUDINARY_API_SECRET', { infer: true }),
+    secure: true,
+  });
+
+  return cloudinary;
+}
+
 export const cloudinaryClientProvider: Provider = {
   provide: CLOUDINARY_CLIENT,
   inject: [ConfigService],
-  useFactory: (config: ConfigService<Environment, true>): CloudinaryClient => {
-    cloudinary.config({
-      cloud_name: config.getOrThrow('CLOUDINARY_CLOUD_NAME', { infer: true }),
-      api_key: config.getOrThrow('CLOUDINARY_API_KEY', { infer: true }),
-      api_secret: config.getOrThrow('CLOUDINARY_API_SECRET', { infer: true }),
-      secure: true,
-    });
-
-    return cloudinary;
-  },
+  useFactory: createCloudinaryClient,
 };
 
 @Injectable()

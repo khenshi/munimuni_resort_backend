@@ -28,6 +28,10 @@ import { SettingsModule } from './settings/settings.module';
 import { BookingExtrasModule } from './booking-extras/booking-extras.module';
 import { HousekeepingModule } from './housekeeping/housekeeping.module';
 import { HousekeepingInventoryModule } from './housekeeping-inventory/housekeeping-inventory.module';
+import {
+  redactPrivateMediaUrl,
+  serializeMediaRequest,
+} from './media/media-url';
 
 @Module({
   imports: [
@@ -54,13 +58,18 @@ import { HousekeepingInventoryModule } from './housekeeping-inventory/housekeepi
               'req.body.currentPassword',
               'req.body.newPassword',
               'req.body.temporaryPassword',
+              'req.query.signature',
+              'req.query.expires',
             ],
             censor: '[Redacted]',
           },
+          serializers: {
+            req: serializeMediaRequest,
+          },
           customSuccessMessage: (req, res, responseTime) =>
-            `${req.method} ${req.url} → ${res.statusCode} (${responseTime}ms)`,
+            `${req.method} ${redactPrivateMediaUrl(req.url)} → ${res.statusCode} (${responseTime}ms)`,
           customErrorMessage: (req, res, error) =>
-            `${req.method} ${req.url} → ${res.statusCode}: ${error.message}`,
+            `${req.method} ${redactPrivateMediaUrl(req.url)} → ${res.statusCode}: ${error.message}`,
           transport:
             config.getOrThrow('NODE_ENV', { infer: true }) === 'development'
               ? {

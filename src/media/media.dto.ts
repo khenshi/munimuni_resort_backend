@@ -1,10 +1,11 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { isSupportedMediaUrl } from './media-url';
 
 export const mediaImageResponseSchema = z.object({
   id: z.uuid(),
-  url: z.url().refine((value) => value.startsWith('https://'), {
-    message: 'Image URL must use HTTPS',
+  url: z.url().refine(isSupportedMediaUrl, {
+    message: 'Image URL must use HTTPS or HTTP on a loopback host',
   }),
   width: z.number().int().positive(),
   height: z.number().int().positive(),
