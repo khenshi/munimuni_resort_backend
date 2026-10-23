@@ -60,12 +60,13 @@ changes, in-app notifications, and authorized staff booking operations remain
 available. Password recovery and customer email-OTP management return a clear
 unavailable response. See the [local email guide](./local-email.md).
 
-The customer landing page requests Google Fonts and the Google Maps embed when
-online. System fonts and the bundled location card remain available when the
-font request or map request is unavailable; the map falls back after an offline
-event, load error, or five-second timeout. Facebook and Instagram remain
-optional outbound actions. Staff login backgrounds request the remote image
-first and use the bundled placeholder when it cannot be loaded.
+Both frontends request their Google Fonts when online, with the customer using
+system fonts and the staff dashboard using its bundled Next font variables as
+local fallbacks. The customer also requests the Google Maps embed; its bundled
+location card appears after an offline event, load error, or five-second
+timeout. Facebook and Instagram remain optional outbound actions. Staff login
+backgrounds request the remote image first and use the bundled placeholder when
+it cannot be loaded.
 
 ## Routine operations
 

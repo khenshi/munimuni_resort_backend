@@ -244,12 +244,12 @@ Implementation record (2026-10-23):
   Next.js repositories. The customer build embeds the browser-visible API URL;
   the staff runtime proxy uses the internal `api` service address. Compose
   readiness checks order PostgreSQL, initialization, API, and frontends.
-- Made frontend assets remote-first with local/system fallbacks: the customer
-  requests Google Fonts and the Google Maps embed when online, while the staff
-  login backgrounds request the remote image before the bundled placeholder.
-  Offline map rendering falls back to the local location card after an offline
-  event, load error, or timeout. User-clicked social/maps links remain outbound
-  actions and are not required for local workflows.
+- Made frontend assets remote-first with local/system fallbacks: both frontends
+  request Google Fonts when online, the customer requests the Google Maps embed,
+  and staff login backgrounds request the remote image before the bundled
+  placeholder. Offline map rendering falls back to the local location card
+  after an offline event, load error, or timeout. User-clicked social/maps links
+  remain outbound actions and are not required for local workflows.
 - Added the [local Docker deployment guide](../guides/local-deployment.md), a
   sanitized `docker/local.env.example`, and explicit volume-preserving startup,
   update, backup, restore, and troubleshooting commands.
