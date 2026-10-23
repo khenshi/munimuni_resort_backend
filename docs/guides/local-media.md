@@ -4,7 +4,8 @@ Set `MEDIA_PROVIDER=local` to keep new catalog images and payment evidence on
 the API device. The default is `cloudinary` when the setting is absent; existing
 online deployments retain their provider and HTTPS URLs. There is no provider
 fallback, cloud import, or migration of existing media. Database metadata uses
-the existing fields, so no database schema migration is needed.
+the existing fields; the local deployment applies a compatibility migration for
+gallery URL constraints.
 
 Configure these server-only values:
 

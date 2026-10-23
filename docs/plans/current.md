@@ -139,7 +139,8 @@ Implementation record (2026-10-23):
 - Added local JPEG/PNG/WebP uploads with validated dimensions and standard
   metadata removal, generated UUID filenames, atomic publication without
   overwrite, and failed-upload cleanup. Existing metadata fields are compatible;
-  no database schema migration or additional dependency was required.
+  no additional dependency was required; the gallery URL compatibility migration
+  is recorded below.
 - Local startup creates and probes app-managed public/private directories.
   Unavailable directories fail startup; unavailable storage during operations
   fails without pretending files were deleted. New files and directories use
