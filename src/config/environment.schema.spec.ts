@@ -30,7 +30,31 @@ describe('validateEnvironment', () => {
     ]);
     expect(environment.SWAGGER_ENABLED).toBe(false);
     expect(environment.API_PREFIX).toBe('api/v1');
+    expect(environment.DATABASE_PROVIDER).toBe('neon');
+    expect(environment.EMAIL_PROVIDER).toBe('resend');
   });
+
+  it('accepts the standard PostgreSQL provider for local database connections', () => {
+    expect(
+      validateEnvironment({
+        ...validEnvironment,
+        DATABASE_PROVIDER: 'postgres',
+        DATABASE_URL: 'postgresql://user:password@localhost:5432/munimuni',
+      }).DATABASE_PROVIDER,
+    ).toBe('postgres');
+  });
+
+  it.each(['', 'sqlite', 'POSTGRES'])(
+    'rejects database provider %j',
+    (provider) => {
+      expect(() =>
+        validateEnvironment({
+          ...validEnvironment,
+          DATABASE_PROVIDER: provider,
+        }),
+      ).toThrow('DATABASE_PROVIDER');
+    },
+  );
 
   it('rejects a missing runtime database URL', () => {
     expect(() =>
@@ -164,7 +188,7 @@ describe('notification configuration', () => {
       }),
     ).toThrow('NOTIFICATION_EMAIL_ENABLED');
   });
-  it('requires booking email capture and a distinct management secret when enabled', () => {
+  it('requires a distinct management secret when booking changes are enabled', () => {
     const enabled = {
       ...validEnvironment,
       BOOKING_CHANGES_ENABLED: 'true',
@@ -182,12 +206,20 @@ describe('notification configuration', () => {
         BOOKING_MANAGEMENT_SECRET: accessSecret,
       }),
     ).toThrow();
+    expect(
+      validateEnvironment({
+        ...enabled,
+        EMAIL_PROVIDER: 'disabled',
+        NOTIFICATIONS_ENABLED: 'false',
+        NOTIFICATION_EMAIL_ENABLED: 'false',
+      }).BOOKING_CHANGES_ENABLED,
+    ).toBe(true);
     expect(() =>
-      validateEnvironment({ ...enabled, NOTIFICATION_EMAIL_ENABLED: 'false' }),
-    ).toThrow();
-    expect(() =>
-      validateEnvironment({ ...enabled, RESEND_API_KEY: undefined }),
-    ).toThrow();
+      validateEnvironment({
+        ...enabled,
+        RESEND_API_KEY: undefined,
+      }),
+    ).toThrow('RESEND_API_KEY');
   });
 });
 
@@ -236,5 +268,86 @@ describe('catalog cache configuration', () => {
     expect(() =>
       validateEnvironment({ ...validEnvironment, ...override }),
     ).toThrow('Invalid environment');
+  });
+});
+
+describe('local media configuration', () => {
+  const local = {
+    ...validEnvironment,
+    MEDIA_PROVIDER: 'local',
+    LOCAL_MEDIA_DIRECTORY: '/var/lib/munimuni/media',
+    LOCAL_MEDIA_PUBLIC_ORIGIN: 'http://localhost:3001',
+    LOCAL_MEDIA_SIGNING_SECRET:
+      'dedicated-local-media-signing-secret-with-32-characters',
+    CLOUDINARY_CLOUD_NAME: undefined,
+    CLOUDINARY_API_KEY: undefined,
+    CLOUDINARY_API_SECRET: undefined,
+  };
+
+  it('preserves Cloudinary by default and accepts local storage without cloud credentials', () => {
+    expect(validateEnvironment(validEnvironment).MEDIA_PROVIDER).toBe(
+      'cloudinary',
+    );
+    expect(validateEnvironment(local).MEDIA_PROVIDER).toBe('local');
+  });
+
+  it.each([
+    'LOCAL_MEDIA_DIRECTORY',
+    'LOCAL_MEDIA_PUBLIC_ORIGIN',
+    'LOCAL_MEDIA_SIGNING_SECRET',
+  ])('requires %s for local storage', (key) => {
+    expect(() => validateEnvironment({ ...local, [key]: undefined })).toThrow(
+      key,
+    );
+  });
+
+  it('rejects relative storage paths and authentication signing-key reuse', () => {
+    expect(() =>
+      validateEnvironment({ ...local, LOCAL_MEDIA_DIRECTORY: './media' }),
+    ).toThrow('absolute path');
+    expect(() =>
+      validateEnvironment({
+        ...local,
+        LOCAL_MEDIA_SIGNING_SECRET: accessSecret,
+      }),
+    ).toThrow('Must differ');
+  });
+
+  it.each([
+    'not-a-url',
+    'http://remote.example',
+    'http://localhost:3001/path',
+    'http://localhost:3001?query=1',
+    'http://user:password@localhost:3001',
+    'http://localhost:3001/#hash',
+  ])('rejects unsafe local origin %s', (origin) => {
+    expect(() =>
+      validateEnvironment({ ...local, LOCAL_MEDIA_PUBLIC_ORIGIN: origin }),
+    ).toThrow('LOCAL_MEDIA_PUBLIC_ORIGIN');
+  });
+});
+
+describe('disabled email configuration', () => {
+  it('accepts disabled email delivery when email-dependent features are off', () => {
+    expect(
+      validateEnvironment({
+        ...validEnvironment,
+        EMAIL_PROVIDER: 'disabled',
+      }).EMAIL_PROVIDER,
+    ).toBe('disabled');
+  });
+
+  it.each([
+    'PASSWORD_RECOVERY_ENABLED',
+    'NOTIFICATION_EMAIL_ENABLED',
+    'NOTIFICATION_WORKER_ENABLED',
+  ] as const)('rejects %s when email delivery is disabled', (key) => {
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        EMAIL_PROVIDER: 'disabled',
+        [key]: 'true',
+      }),
+    ).toThrow(key);
   });
 });

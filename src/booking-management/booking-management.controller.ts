@@ -66,7 +66,9 @@ import {
   VerifyBookingOtpDto,
 } from './dto/booking-management.dto';
 
-@ApiServiceUnavailableError('Booking changes are disabled')
+@ApiServiceUnavailableError(
+  'Booking changes are disabled or email verification is unavailable',
+)
 @ApiUnauthorizedError('Booking management credential is invalid or expired')
 @ApiTags('Guest Booking Management')
 @ApiValidationError()

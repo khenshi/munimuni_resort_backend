@@ -15,6 +15,8 @@ export class ResendEmailService {
     otp: string,
     challengeId: string,
   ): Promise<boolean> {
+    if (this.config.getOrThrow('EMAIL_PROVIDER', { infer: true }) !== 'resend')
+      return false;
     try {
       const response = await fetch('https://api.resend.com/emails', {
         method: 'POST',

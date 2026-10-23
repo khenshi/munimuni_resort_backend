@@ -237,6 +237,19 @@ describe('Notification publisher', () => {
     expect(tx.notificationEmailDelivery.upsert).not.toHaveBeenCalled();
   });
 
+  it('retains staff notifications when the email provider is disabled', async () => {
+    config.getOrThrow.mockImplementation((key: string) =>
+      key === 'EMAIL_PROVIDER' ? 'disabled' : 'sender@example.com',
+    );
+    await service.publish(db, {
+      action: 'reservation.checked_in',
+      targetType: 'RESERVATION',
+      targetId: reservationId,
+    });
+    expect(tx.staffNotification.createMany).toHaveBeenCalled();
+    expect(tx.notificationEmailDelivery.upsert).not.toHaveBeenCalled();
+  });
+
   it('announces cancellation explicitly', async () => {
     tx.reservation.findUniqueOrThrow.mockResolvedValue({
       bookingReference: 'MM-TEST',

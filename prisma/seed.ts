@@ -1,7 +1,7 @@
 import 'dotenv/config';
-import { PrismaNeon } from '@prisma/adapter-neon';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { validateBootstrapEnvironment } from '../src/config/bootstrap-environment.schema';
+import { createDatabaseAdapter } from '../src/prisma/database-adapter';
 import { seedFoundation } from './foundation-seed';
 import { seedBootstrapAccount, seedDemoAccounts } from './accounts-seed';
 
@@ -22,7 +22,10 @@ export async function main(): Promise<void> {
   const connectionString = environment?.DIRECT_URL ?? process.env.DIRECT_URL;
   if (!connectionString) throw new Error('DIRECT_URL is required');
   const prisma = new PrismaClient({
-    adapter: new PrismaNeon({ connectionString }),
+    adapter: createDatabaseAdapter(
+      connectionString,
+      process.env.DATABASE_PROVIDER,
+    ),
   });
   try {
     await prisma.$transaction(

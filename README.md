@@ -12,11 +12,18 @@ audit history.
 
 ## Requirements
 
-- Node.js 22 or newer
+- Node.js 22–24
 - npm 10 or newer
-- A Neon PostgreSQL database
+- A Neon or standard PostgreSQL database
 
-## Local setup
+## Development setup
+
+The complete clone-to-run guide covers both direct Node development against an
+online database and the one-device offline Docker profile:
+
+[Development setup guide](./docs/guides/development-setup.md)
+
+### Backend-only online setup
 
 ```bash
 npm install
@@ -33,6 +40,38 @@ a required value is missing or invalid.
 `DIRECT_URL` is required by Prisma CLI commands, but it is not required by the
 running API. Production application environments only need the pooled
 `DATABASE_URL` unless they also execute migrations.
+
+`DATABASE_PROVIDER` defaults to `neon` when absent, preserving the online
+deployment. Set `DATABASE_PROVIDER=postgres` to use standard PostgreSQL over TCP
+in the API and foundation/bootstrap seeds. Set `DATABASE_URL` and `DIRECT_URL`
+to the local database; the same direct URL can be used for both. PostgreSQL
+connection acquisition times out after five seconds and never falls back to Neon.
+Existing migrations require the `btree_gist` extension and a migration role
+authorized to install it. No new schema migration is needed for adapter selection.
+
+For an explicitly selected local database, initialize with
+`npm run prisma:migrate:deploy` followed by `npm run prisma:seed`. The latter
+creates foundation data and the first administrator using the configured
+`BOOTSTRAP_ADMIN_*` values; it does not create demo accounts. Repeat bootstrap
+seeding skips an existing superadmin and does not reset credentials. Foundation
+seeding preserves settings and existing grants while adding required reference
+definitions. It does not reset operational records. Keep bootstrap credentials
+outside images and source control. These initialization commands are explicit
+operations and are not run automatically by API startup.
+
+Local media is available through `MEDIA_PROVIDER=local`; see the
+[local media guide](./docs/guides/local-media.md) for required storage, origin,
+and signing-key settings. A complete offline installation still requires
+disabled email behavior, documented in the [local email guide](./docs/guides/local-email.md), and persistent Docker deployment from the
+[current plan](./docs/plans/current.md). Test-reset and synthetic concurrency
+verification scripts still use their existing Neon adapter paths and are not
+local installation/startup commands. Do not use demo seeds or database reset
+scripts to initialize or update a retained local installation.
+
+The one-device Docker stack is documented in the [local Docker deployment
+guide](./docs/guides/local-deployment.md). It builds the API and both frontend
+repositories, keeps PostgreSQL and local media in named volumes, and binds
+browser-facing services to loopback ports.
 
 ## Foundation routes
 

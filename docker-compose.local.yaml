@@ -1,0 +1,161 @@
+name: ${COMPOSE_PROJECT_NAME:-munimuni-local}
+
+x-api-environment: &api-environment
+  NODE_ENV: ${NODE_ENV:-development}
+  APP_NAME: ${APP_NAME:-munimuni-local}
+  HOST: 0.0.0.0
+  PORT: 3001
+  API_PREFIX: api/v1
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
+  THROTTLE_TTL_MS: ${THROTTLE_TTL_MS:-60000}
+  THROTTLE_LIMIT: ${THROTTLE_LIMIT:-100}
+  CACHE_ENABLED: ${CACHE_ENABLED:-false}
+  DATABASE_PROVIDER: postgres
+  DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in docker/local.env}
+  DIRECT_URL: ${DIRECT_URL:?Set DIRECT_URL in docker/local.env}
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in docker/local.env}
+  JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET in docker/local.env}
+  JWT_ACCESS_TTL_SECONDS: ${JWT_ACCESS_TTL_SECONDS:-900}
+  JWT_REFRESH_TTL_SECONDS: ${JWT_REFRESH_TTL_SECONDS:-604800}
+  JWT_ISSUER: ${JWT_ISSUER:-munimuni-local}
+  JWT_AUDIENCE: ${JWT_AUDIENCE:-munimuni-local}
+  AUTH_COOKIE_NAME: ${AUTH_COOKIE_NAME:-munimuni_refresh}
+  AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+  AUTH_COOKIE_SAME_SITE: ${AUTH_COOKIE_SAME_SITE:-lax}
+  NOTIFICATIONS_ENABLED: ${NOTIFICATIONS_ENABLED:-true}
+  NOTIFICATION_EMAIL_ENABLED: false
+  NOTIFICATION_WORKER_ENABLED: false
+  PASSWORD_RECOVERY_ENABLED: false
+  EMAIL_PROVIDER: disabled
+  BOOKING_CHANGES_ENABLED: ${BOOKING_CHANGES_ENABLED:-true}
+  BOOKING_MANAGEMENT_SECRET: ${BOOKING_MANAGEMENT_SECRET:?Set BOOKING_MANAGEMENT_SECRET in docker/local.env}
+  MEDIA_PROVIDER: local
+  LOCAL_MEDIA_DIRECTORY: /app/.local-media
+  LOCAL_MEDIA_PUBLIC_ORIGIN: ${LOCAL_MEDIA_PUBLIC_ORIGIN:-http://localhost:3001}
+  LOCAL_MEDIA_SIGNING_SECRET: ${LOCAL_MEDIA_SIGNING_SECRET:?Set LOCAL_MEDIA_SIGNING_SECRET in docker/local.env}
+
+x-bootstrap-environment: &bootstrap-environment
+  BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:?Set BOOTSTRAP_ADMIN_EMAIL in docker/local.env}
+  BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set BOOTSTRAP_ADMIN_PASSWORD in docker/local.env}
+  BOOTSTRAP_ADMIN_FIRST_NAME: ${BOOTSTRAP_ADMIN_FIRST_NAME:-Resort}
+  BOOTSTRAP_ADMIN_LAST_NAME: ${BOOTSTRAP_ADMIN_LAST_NAME:-Owner}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-munimuni_local}
+      POSTGRES_USER: ${POSTGRES_USER:-munimuni_local}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in docker/local.env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  api-init:
+    build:
+      context: .
+    environment:
+      <<: [*api-environment, *bootstrap-environment]
+    volumes:
+      - media-data:/app/.local-media
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed"]
+    restart: "no"
+
+  api:
+    build:
+      context: .
+    environment: *api-environment
+    volumes:
+      - media-data:/app/.local-media
+    ports:
+      - "127.0.0.1:${API_PORT:-3001}:3001"
+    depends_on:
+      api-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/api/v1/health/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
+  customer-frontend:
+    build:
+      context: ${CUSTOMER_FRONTEND_DIR:-../munimuni_resort_booking}
+      dockerfile_inline: |
+        FROM node:22-bookworm-slim AS build
+        WORKDIR /app
+        COPY package*.json ./
+        RUN npm ci
+        COPY . .
+        ARG VITE_API_BASE_URL
+        ENV VITE_API_BASE_URL=$${VITE_API_BASE_URL}
+        RUN npm run build
+        FROM nginx:1.27-alpine
+        COPY --from=build /app/dist /usr/share/nginx/html
+        RUN { printf '%s\n' 'server {' '  listen 80;' '  root /usr/share/nginx/html;' '  index index.html;' '  location / {'; printf '%s%s%s%s%s\n' '    try_files ' '$' 'uri ' '$' 'uri/ /index.html;'; printf '%s\n' '  }' '}'; } > /etc/nginx/conf.d/default.conf
+        EXPOSE 80
+      args:
+        VITE_API_BASE_URL: ${CUSTOMER_API_BASE_URL:-http://localhost:3001/api/v1}
+    ports:
+      - "127.0.0.1:${CUSTOMER_PORT:-5173}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "--quiet", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  staff-frontend:
+    build:
+      context: ${ADMIN_FRONTEND_DIR:-../munimuni-resort-admin}
+      dockerfile_inline: |
+        FROM node:22-bookworm-slim
+        WORKDIR /app
+        COPY package*.json ./
+        RUN npm ci
+        COPY . .
+        ENV NODE_ENV=production
+        ENV NEXT_TELEMETRY_DISABLED=1
+        RUN npm run build
+        EXPOSE 3000
+        CMD ["npm", "run", "start", "--", "-H", "0.0.0.0", "-p", "3000"]
+    environment:
+      BACKEND_API_URL: http://api:3001/api/v1
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+    ports:
+      - "127.0.0.1:${ADMIN_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  media-data:

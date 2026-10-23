@@ -6,7 +6,11 @@ import { ResendEmailService } from './resend-email.service';
 describe('ResendEmailService', () => {
   const config = {
     getOrThrow: (key: string) =>
-      key === 'RESEND_API_KEY' ? 'private-api-key' : 'security@example.com',
+      key === 'RESEND_API_KEY'
+        ? 'private-api-key'
+        : key === 'EMAIL_PROVIDER'
+          ? 'resend'
+          : 'security@example.com',
   };
   const logger = { warn: jest.fn() };
   const service = new ResendEmailService(
@@ -77,4 +81,20 @@ describe('ResendEmailService', () => {
       expect(logger.warn).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('does not call Resend when email delivery is disabled', async () => {
+    const disabledConfig = {
+      getOrThrow: (key: string) =>
+        key === 'EMAIL_PROVIDER' ? 'disabled' : 'private-api-key',
+    };
+    const disabled = new ResendEmailService(
+      disabledConfig as unknown as ConfigService<Environment, true>,
+      logger as unknown as PinoLogger,
+    );
+
+    await expect(
+      disabled.sendPasswordOtp('staff@example.com', '123456', 'challenge-id'),
+    ).resolves.toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

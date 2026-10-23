@@ -236,7 +236,10 @@ export class PasswordRecoveryService {
   }
 
   private assertEnabled(): void {
-    if (!this.config.getOrThrow('PASSWORD_RECOVERY_ENABLED', { infer: true }))
+    if (
+      !this.config.getOrThrow('PASSWORD_RECOVERY_ENABLED', { infer: true }) ||
+      this.config.getOrThrow('EMAIL_PROVIDER', { infer: true }) === 'disabled'
+    )
       throw new ServiceUnavailableException('Password recovery is unavailable');
   }
 
