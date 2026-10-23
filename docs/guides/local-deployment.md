@@ -88,15 +88,29 @@ Create a coordinated database/media backup while the services are stopped or
 in a maintenance window:
 
 ```bash
+mkdir -p backups
 docker compose --env-file docker/local.env -f docker-compose.local.yaml stop api customer-frontend staff-frontend
-docker compose --env-file docker/local.env -f docker-compose.local.yaml run --rm postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > backup.sql
-docker run --rm -v munimuni-local_media-data:/media -v "$PWD/backups:/backup" alpine tar czf /backup/media.tar.gz -C /media .
+docker compose --env-file docker/local.env -f docker-compose.local.yaml exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > backups/database.sql
+docker compose --env-file docker/local.env -f docker-compose.local.yaml run --rm --no-deps -T api sh -c 'tar czf - -C /app/.local-media .' > backups/media.tar.gz
 docker compose --env-file docker/local.env -f docker-compose.local.yaml start api customer-frontend staff-frontend
 ```
 
-The exact volume name includes `COMPOSE_PROJECT_NAME`; inspect it with
-`docker volume ls` before copying media. Restore only into a disposable local
-installation first. Restoring the SQL dump and media archive together keeps
+The backup streams are created by the PostgreSQL and API images, so the command
+does not depend on a hard-coded Docker volume name. Restore only into a
+disposable local installation first:
+
+```bash
+cp docker/local.env.example docker/restore.env
+# Set COMPOSE_PROJECT_NAME=munimuni-restore in docker/restore.env.
+docker compose --env-file docker/restore.env -f docker-compose.local.yaml up -d postgres
+docker compose --env-file docker/restore.env -f docker-compose.local.yaml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < backups/database.sql
+docker compose --env-file docker/restore.env -f docker-compose.local.yaml run --rm --no-deps -T api sh -c 'rm -rf /app/.local-media/public/* /app/.local-media/private/* && tar xzf - -C /app/.local-media' < backups/media.tar.gz
+docker compose --env-file docker/restore.env -f docker-compose.local.yaml up -d --pull never
+```
+
+The restore project must use empty volumes and a separate project name. Check
+readiness, staff login, public images, and private proof access before treating
+the restore as usable. Restoring the SQL dump and media archive together keeps
 database references and files aligned. `docker compose down --volumes` is
 destructive: it deletes local database records and media files.
 

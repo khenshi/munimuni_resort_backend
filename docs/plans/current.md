@@ -275,6 +275,19 @@ Implementation record (2026-10-23):
 - Keep this plan current with completed milestones, verification, and blockers.
   Archive it with the implementation record only after acceptance is established.
 
+Implementation record (2026-10-23):
+
+- The local deployment guide now provides coordinated database/media backup
+  streams and a separate Compose-project restore procedure. The restore example
+  requires an explicitly named disposable project and never uses the active
+  installation's volumes.
+- Backup commands use `pg_dump` from the PostgreSQL service and `tar` from the
+  API image, avoiding hard-coded volume names and working with the configured
+  Compose project name. A live smoke check produced a 254 KB SQL dump and a
+  valid media tar archive containing the public/private directories; the active
+  services were restarted afterward. Actual restore, representative media, and
+  private-proof verification remain open acceptance work.
+
 ### Verification and acceptance criteria
 
 Run relevant lint, unit tests, build, and route/contract E2E checks. Use only an
