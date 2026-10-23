@@ -12,9 +12,10 @@ Run the Compose commands from the backend repository. The default sibling paths
 are:
 
 ```text
-munimuni_resort_backend/
-munimuni_resort_booking/
-munimuni-resort-admin/
+code/
+├── munimuni_resort_booking/
+├── munimuni-resort-admin/
+└── school/munimuni_resort_backend/
 ```
 
 Set `CUSTOMER_FRONTEND_DIR` and `ADMIN_FRONTEND_DIR` in `docker/local.env` when

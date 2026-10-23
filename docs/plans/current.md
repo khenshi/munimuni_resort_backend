@@ -231,8 +231,8 @@ Implementation record (2026-10-23):
 
 Implementation record (2026-10-23):
 
-- Confirmed the frontend repositories at `../munimuni_resort_booking` (Vite
-  customer SPA, browser API base URL) and `../munimuni-resort-admin` (Next.js
+- Confirmed the frontend repositories at `../../munimuni_resort_booking` (Vite
+  customer SPA, browser API base URL) and `../../munimuni-resort-admin` (Next.js
   staff dashboard, server-only backend proxy). Both repositories were clean
   before the offline packaging changes.
 - Added `docker-compose.local.yaml` with PostgreSQL 17, an idempotent migration/
@@ -250,10 +250,16 @@ Implementation record (2026-10-23):
 - Added the [local Docker deployment guide](../guides/local-deployment.md), a
   sanitized `docker/local.env.example`, and explicit volume-preserving startup,
   update, backup, restore, and troubleshooting commands.
-- `docker compose config` passed with the sanitized template. Image builds,
-  first-run/repeat initialization, persistent volume recreation, Windows/macOS
-  Docker Desktop, AMD64/ARM64, browser rendering, and disconnected startup are
-  still unverified.
+- `docker compose config` and all four image builds passed with the sanitized
+  template. The local Docker engine is arm64. First-run migration/bootstrap,
+  repeat initialization, named-volume startup, API readiness, staff login and
+  refresh, public packages, and both frontend HTTP loads passed. The stack also
+  started with `--pull never`; this proves the prepared images are sufficient
+  for a no-pull restart, not a physically disconnected network run.
+- A browser automation surface was unavailable in this environment, so visual
+  browser rendering, form workflows, Windows/macOS Docker Desktop, and AMD64
+  coverage remain open. The host-side checks used Node 26.8.1 outside the
+  supported Node 22–24 range.
 
 #### 5. Backup, recovery, documentation, and acceptance
 
@@ -303,8 +309,10 @@ external; the local system records staff-verified payments and proofs.
 
 ### Remaining implementation decisions
 
-- Confirm both frontend repository paths and their packaging requirements.
-- Select supported PostgreSQL image/version and final local ports/origins.
+- Frontend paths are confirmed as `../../munimuni_resort_booking` and
+  `../../munimuni-resort-admin` relative to the backend repository. The local
+  ports/origins are API `3001`, staff `3000`, and customer `5173`; PostgreSQL is
+  internal-only and uses PostgreSQL 17 Alpine.
 - Future dependency additions still require notification before installation.
 - Define a secure first-administrator setup and document recovery using existing
   authorized capabilities without email.
