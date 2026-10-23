@@ -31,6 +31,9 @@ required only when the Cloudinary provider is selected. Local signing keys must
 contain at least 32 characters and differ from authentication, recovery, and
 booking-management secrets. Keep the same key across ordinary restarts; rotating
 it invalidates outstanding proof links without changing the stored files.
+The catalog image tables accept HTTPS provider URLs and these loopback HTTP URLs
+so package, accommodation, equipment, and payment-account QR uploads work with
+the local provider.
 Frontend response validators and image/content security configuration must allow
 these loopback HTTP URLs in the local deployment; frontend packaging and rendered
 verification remain a later milestone.

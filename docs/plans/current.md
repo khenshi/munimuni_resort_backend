@@ -175,6 +175,12 @@ Implementation record (2026-10-23):
   restoration, and disconnected workflow acceptance remain unverified. Local
   preparation does not perform EXIF autorotation; standard JPEG color-transform
   markers are retained, while color profiles and metadata are removed.
+- Added a compatibility migration for the three catalog image tables. They now
+  accept HTTPS provider URLs and the validated loopback HTTP URLs emitted by the
+  local provider, covering package, accommodation, and equipment galleries.
+  Payment-account QR uploads already use the local provider without an
+  HTTPS-only database constraint, and private payment-evidence storage is
+  unchanged.
 
 #### 3. Disabled email workflows
 
