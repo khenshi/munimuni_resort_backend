@@ -61,6 +61,11 @@ verification scripts still use their existing Neon adapter paths and are not
 local installation/startup commands. Do not use demo seeds or database reset
 scripts to initialize or update a retained local installation.
 
+The one-device Docker stack is documented in the [local Docker deployment
+guide](./docs/guides/local-deployment.md). It builds the API and both frontend
+repositories, keeps PostgreSQL and local media in named volumes, and binds
+browser-facing services to loopback ports.
+
 ## Foundation routes
 
 All routes use the configurable `API_PREFIX` (`api/v1` by default).

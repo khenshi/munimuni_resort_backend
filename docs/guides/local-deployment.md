@@ -1,0 +1,113 @@
+# Local Docker deployment
+
+This installation runs the backend, PostgreSQL, local media storage, customer
+booking site, and staff dashboard on one Windows or macOS device. It has no
+sync path to the online system. Initial image builds download the required base
+images and npm packages; after those images are prepared, the application does
+not need internet access to start.
+
+## Repository layout
+
+Run the Compose commands from the backend repository. The default sibling paths
+are:
+
+```text
+munimuni_resort_backend/
+munimuni_resort_booking/
+munimuni-resort-admin/
+```
+
+Set `CUSTOMER_FRONTEND_DIR` and `ADMIN_FRONTEND_DIR` in `docker/local.env` when
+the frontend repositories are elsewhere. Docker Desktop must be allowed to
+share those folders.
+
+## First setup
+
+Use Docker Desktop with Compose v2.17 or newer. Copy the local template and
+replace the sample secrets and administrator password before starting:
+
+```bash
+cp docker/local.env.example docker/local.env
+docker compose --env-file docker/local.env -f docker-compose.local.yaml build
+docker compose --env-file docker/local.env -f docker-compose.local.yaml up -d
+docker compose --env-file docker/local.env -f docker-compose.local.yaml ps
+```
+
+The `api-init` service waits for PostgreSQL, applies committed migrations, and
+runs the idempotent foundation/bootstrap seed. It creates required roles,
+permissions, settings, and the configured first administrator. It never resets
+the database or creates demo accounts. A later start skips an existing
+administrator and keeps operational records and media files.
+
+Open these loopback URLs:
+
+| Service | URL | Use |
+| --- | --- | --- |
+| Customer booking | `http://localhost:5173` | Public catalogue and booking |
+| Staff dashboard | `http://localhost:3000` | Staff login and operations |
+| API | `http://localhost:3001/api/v1` | Health and API access |
+| API readiness | `http://localhost:3001/api/v1/health/ready` | Database readiness |
+
+The customer Vite build uses the browser-visible API URL. The staff dashboard
+uses its same-origin `/api/backend` proxy and reaches the API at the internal
+Compose address `http://api:3001/api/v1`. The API allows both local frontend
+origins and uses non-secure `SameSite=Lax` refresh cookies for loopback HTTP.
+Keep secure cookies enabled for any HTTPS or online deployment.
+
+Email is explicitly disabled in the local template. Staff login, password
+changes, in-app notifications, and authorized staff booking operations remain
+available. Password recovery and customer email-OTP management return a clear
+unavailable response. See the [local email guide](./local-email.md).
+
+The customer landing page uses bundled images and fonts. Its Google Maps,
+Facebook, and Instagram links are optional outbound actions; the local landing
+page does not load those services during startup. The staff login backgrounds
+use the bundled placeholder image.
+
+## Routine operations
+
+```bash
+docker compose --env-file docker/local.env -f docker-compose.local.yaml logs -f api
+docker compose --env-file docker/local.env -f docker-compose.local.yaml restart
+docker compose --env-file docker/local.env -f docker-compose.local.yaml down
+docker compose --env-file docker/local.env -f docker-compose.local.yaml up -d --build
+```
+
+`down` preserves the named `postgres-data` and `media-data` volumes. Rebuilding
+images or restarting the device does not remove them. Never add `--volumes` to
+a routine stop or update command.
+
+To run without a network after preparation, disconnect the device and start the
+same Compose project. All four images must already exist locally; do not use
+`--pull` while disconnected.
+
+## Backups and destructive actions
+
+Create a coordinated database/media backup while the services are stopped or
+in a maintenance window:
+
+```bash
+docker compose --env-file docker/local.env -f docker-compose.local.yaml stop api customer-frontend staff-frontend
+docker compose --env-file docker/local.env -f docker-compose.local.yaml run --rm postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > backup.sql
+docker run --rm -v munimuni-local_media-data:/media -v "$PWD/backups:/backup" alpine tar czf /backup/media.tar.gz -C /media .
+docker compose --env-file docker/local.env -f docker-compose.local.yaml start api customer-frontend staff-frontend
+```
+
+The exact volume name includes `COMPOSE_PROJECT_NAME`; inspect it with
+`docker volume ls` before copying media. Restore only into a disposable local
+installation first. Restoring the SQL dump and media archive together keeps
+database references and files aligned. `docker compose down --volumes` is
+destructive: it deletes local database records and media files.
+
+## Troubleshooting
+
+- `api-init` fails: inspect `docker compose ... logs api-init`; check the local
+  database URL, bootstrap values, and that the PostgreSQL volume is writable.
+- The API is unhealthy: inspect `docker compose ... logs api` and open the
+  readiness URL. The API does not switch to Neon or Cloudinary after a local
+  failure.
+- A frontend build cannot read its context: correct the frontend directory in
+  `docker/local.env` and grant Docker Desktop file-sharing access.
+- A port is occupied: change `CUSTOMER_PORT`, `ADMIN_PORT`, or `API_PORT` and
+  update `CORS_ORIGINS`, `LOCAL_MEDIA_PUBLIC_ORIGIN`, and
+  `CUSTOMER_API_BASE_URL` to match before rebuilding.

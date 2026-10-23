@@ -4,9 +4,10 @@
 
 Date: 2026-10-23
 
-Status: Milestones 1–3 provider implementations are complete. Live local
-database, Docker persistence, browser, and disconnected verification remain
-pending. This document records scope and evidence, not proof of offline readiness.
+Status: Milestones 1–3 provider implementations are complete. Milestone 4 local
+Docker packaging is implemented and awaiting image, volume, browser, and
+disconnected verification. This document records scope and evidence, not proof
+of offline readiness.
 
 ### Objective and agreed scope
 
@@ -63,7 +64,8 @@ CACHE_ENABLED=false
 
 `DATABASE_PROVIDER` is implemented, defaulting to `neon` when absent.
 `CACHE_ENABLED=false` already exists. `MEDIA_PROVIDER` is implemented, defaulting
-to `cloudinary` when absent; `EMAIL_PROVIDER` remains proposed for milestone 3.
+to `cloudinary` when absent; `EMAIL_PROVIDER` is implemented, defaulting to
+`resend` when absent.
 Preserve existing online deployment
 behavior when new settings are absent. Keep existing feature flags aligned with
 email selection and reject contradictory combinations clearly.
@@ -226,6 +228,32 @@ Implementation record (2026-10-23):
   start/stop/update commands; routine stop must retain volumes.
 - Support Windows Docker Desktop and macOS Docker Desktop. Verify compatibility
   for AMD64 and ARM64 images; report any platform not actually tested.
+
+Implementation record (2026-10-23):
+
+- Confirmed the frontend repositories at `../munimuni_resort_booking` (Vite
+  customer SPA, browser API base URL) and `../munimuni-resort-admin` (Next.js
+  staff dashboard, server-only backend proxy). Both repositories were clean
+  before the offline packaging changes.
+- Added `docker-compose.local.yaml` with PostgreSQL 17, an idempotent migration/
+  bootstrap initializer, the API, customer frontend, and staff frontend. The
+  API and both browser services bind to loopback ports 3001, 5173, and 3000;
+  PostgreSQL is internal-only. Named volumes retain database and local media
+  files across stop, rebuild, and device restart.
+- Added a Node 22 API image and inline Dockerfiles for the existing Vite and
+  Next.js repositories. The customer build embeds the browser-visible API URL;
+  the staff runtime proxy uses the internal `api` service address. Compose
+  readiness checks order PostgreSQL, initialization, API, and frontends.
+- Removed frontend startup dependencies on Google Fonts, Google Maps embeds,
+  and a remote staff login image. User-clicked social/maps links remain
+  outbound actions and are not required for local workflows.
+- Added the [local Docker deployment guide](../guides/local-deployment.md), a
+  sanitized `docker/local.env.example`, and explicit volume-preserving startup,
+  update, backup, restore, and troubleshooting commands.
+- `docker compose config` passed with the sanitized template. Image builds,
+  first-run/repeat initialization, persistent volume recreation, Windows/macOS
+  Docker Desktop, AMD64/ARM64, browser rendering, and disconnected startup are
+  still unverified.
 
 #### 5. Backup, recovery, documentation, and acceptance
 
