@@ -31,6 +31,7 @@ describe('validateEnvironment', () => {
     expect(environment.SWAGGER_ENABLED).toBe(false);
     expect(environment.API_PREFIX).toBe('api/v1');
     expect(environment.DATABASE_PROVIDER).toBe('neon');
+    expect(environment.EMAIL_PROVIDER).toBe('resend');
   });
 
   it('accepts the standard PostgreSQL provider for local database connections', () => {
@@ -187,7 +188,7 @@ describe('notification configuration', () => {
       }),
     ).toThrow('NOTIFICATION_EMAIL_ENABLED');
   });
-  it('requires booking email capture and a distinct management secret when enabled', () => {
+  it('requires a distinct management secret when booking changes are enabled', () => {
     const enabled = {
       ...validEnvironment,
       BOOKING_CHANGES_ENABLED: 'true',
@@ -205,12 +206,20 @@ describe('notification configuration', () => {
         BOOKING_MANAGEMENT_SECRET: accessSecret,
       }),
     ).toThrow();
+    expect(
+      validateEnvironment({
+        ...enabled,
+        EMAIL_PROVIDER: 'disabled',
+        NOTIFICATIONS_ENABLED: 'false',
+        NOTIFICATION_EMAIL_ENABLED: 'false',
+      }).BOOKING_CHANGES_ENABLED,
+    ).toBe(true);
     expect(() =>
-      validateEnvironment({ ...enabled, NOTIFICATION_EMAIL_ENABLED: 'false' }),
-    ).toThrow();
-    expect(() =>
-      validateEnvironment({ ...enabled, RESEND_API_KEY: undefined }),
-    ).toThrow();
+      validateEnvironment({
+        ...enabled,
+        RESEND_API_KEY: undefined,
+      }),
+    ).toThrow('RESEND_API_KEY');
   });
 });
 
@@ -315,5 +324,30 @@ describe('local media configuration', () => {
     expect(() =>
       validateEnvironment({ ...local, LOCAL_MEDIA_PUBLIC_ORIGIN: origin }),
     ).toThrow('LOCAL_MEDIA_PUBLIC_ORIGIN');
+  });
+});
+
+describe('disabled email configuration', () => {
+  it('accepts disabled email delivery when email-dependent features are off', () => {
+    expect(
+      validateEnvironment({
+        ...validEnvironment,
+        EMAIL_PROVIDER: 'disabled',
+      }).EMAIL_PROVIDER,
+    ).toBe('disabled');
+  });
+
+  it.each([
+    'PASSWORD_RECOVERY_ENABLED',
+    'NOTIFICATION_EMAIL_ENABLED',
+    'NOTIFICATION_WORKER_ENABLED',
+  ] as const)('rejects %s when email delivery is disabled', (key) => {
+    expect(() =>
+      validateEnvironment({
+        ...validEnvironment,
+        EMAIL_PROVIDER: 'disabled',
+        [key]: 'true',
+      }),
+    ).toThrow(key);
   });
 });

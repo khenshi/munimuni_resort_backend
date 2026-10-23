@@ -185,6 +185,18 @@ describe('Notification outbox worker', () => {
     await service.processOne();
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('does not inspect the email outbox when the provider is disabled', async () => {
+    config.getOrThrow.mockImplementation((key: string) =>
+      key === 'EMAIL_PROVIDER' ? 'disabled' : 'sender@example.com',
+    );
+
+    await service.processOne();
+
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('expires old work before Resend idempotency protection can lapse after an outage', async () => {
     db.notificationEmailDelivery.findUniqueOrThrow.mockResolvedValue({
       ...record,

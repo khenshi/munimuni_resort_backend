@@ -384,7 +384,11 @@ export class NotificationPublisherService {
       })),
       input.emails[0] ?? null,
     );
-    if (!this.config.get('NOTIFICATION_EMAIL_ENABLED', { infer: true })) return;
+    if (
+      !this.config.get('NOTIFICATION_EMAIL_ENABLED', { infer: true }) ||
+      this.config.getOrThrow('EMAIL_PROVIDER', { infer: true }) === 'disabled'
+    )
+      return;
     const event = await tx.notificationEvent.findUniqueOrThrow({
       where: { deduplicationKey: key },
     });
@@ -542,7 +546,11 @@ export class NotificationPublisherService {
         })),
         skipDuplicates: true,
       });
-    if (email && this.config.get('NOTIFICATION_EMAIL_ENABLED', { infer: true }))
+    if (
+      email &&
+      this.config.get('NOTIFICATION_EMAIL_ENABLED', { infer: true }) &&
+      this.config.getOrThrow('EMAIL_PROVIDER', { infer: true }) !== 'disabled'
+    )
       await tx.notificationEmailDelivery.upsert({
         where: {
           eventId_recipientKey: { eventId: record.id, recipientKey: 'guest' },

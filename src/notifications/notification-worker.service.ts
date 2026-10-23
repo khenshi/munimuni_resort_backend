@@ -43,7 +43,8 @@ export class NotificationWorkerService
     if (
       !this.config.get('NOTIFICATIONS_ENABLED', { infer: true }) ||
       !this.config.get('NOTIFICATION_EMAIL_ENABLED', { infer: true }) ||
-      !this.config.get('NOTIFICATION_WORKER_ENABLED', { infer: true })
+      !this.config.get('NOTIFICATION_WORKER_ENABLED', { infer: true }) ||
+      this.config.getOrThrow('EMAIL_PROVIDER', { infer: true }) === 'disabled'
     )
       return;
     const delivery = await this.prisma.$transaction(async (tx) => {

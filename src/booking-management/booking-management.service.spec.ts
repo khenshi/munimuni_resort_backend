@@ -945,4 +945,36 @@ describe('Booking management workflow', () => {
       global.fetch = originalFetch;
     }
   });
+
+  it('fails before reading booking data when email delivery is disabled', async () => {
+    config.get.mockImplementation((key: string) =>
+      key === 'BOOKING_CHANGES_ENABLED' ? true : true,
+    );
+    config.getOrThrow.mockImplementation((key: string) =>
+      key === 'EMAIL_PROVIDER'
+        ? 'disabled'
+        : 'a-dedicated-booking-management-secret',
+    );
+
+    await expect(
+      service.requestOtp({
+        bookingReference: b.bookingReference,
+        email: b.contactEmail!,
+      }),
+    ).rejects.toThrow('email verification is unavailable');
+    expect(db.reservation.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('keeps the shared staff booking gate available when email is disabled', () => {
+    config.get.mockImplementation((key: string) =>
+      key === 'BOOKING_CHANGES_ENABLED' ? true : true,
+    );
+    config.getOrThrow.mockImplementation((key: string) =>
+      key === 'EMAIL_PROVIDER'
+        ? 'disabled'
+        : 'a-dedicated-booking-management-secret',
+    );
+
+    expect(() => service.enabled()).not.toThrow();
+  });
 });

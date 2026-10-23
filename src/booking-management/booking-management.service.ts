@@ -75,6 +75,14 @@ export class BookingManagementService {
     if (!this.config.get('BOOKING_CHANGES_ENABLED', { infer: true }))
       throw new ServiceUnavailableException('Booking changes are disabled');
   }
+  private emailEnabled() {
+    if (
+      this.config.getOrThrow('EMAIL_PROVIDER', { infer: true }) === 'disabled'
+    )
+      throw new ServiceUnavailableException(
+        'Booking management email verification is unavailable',
+      );
+  }
   hash(value: string) {
     return createHmac(
       'sha256',
@@ -99,6 +107,7 @@ export class BookingManagementService {
   }
   async requestOtp(dto: BookingOtpDto) {
     this.enabled();
+    this.emailEnabled();
     const started = Date.now();
     const message =
       'If the booking is eligible, a management code will be sent to its contact email.';
@@ -198,6 +207,7 @@ export class BookingManagementService {
   }
   async verifyOtp(dto: VerifyBookingOtpDto) {
     this.enabled();
+    this.emailEnabled();
     const candidate = await this.prisma.reservation.findFirst({
       where: { bookingReference: dto.bookingReference },
       select: { id: true },
@@ -249,6 +259,7 @@ export class BookingManagementService {
   }
   async authorize(tx: Prisma.TransactionClient, token: string) {
     this.enabled();
+    this.emailEnabled();
     if (!/^[a-f0-9]{64}$/.test(token)) throw new UnauthorizedException(invalid);
     const state = await tx.bookingManagement.findUnique({
       where: { tokenHash: this.hash(token) },

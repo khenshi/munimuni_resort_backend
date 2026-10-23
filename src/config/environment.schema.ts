@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isAbsolute } from 'node:path';
 import { databaseProviderSchema } from './database-provider.schema';
+import { emailProviderSchema } from './email-provider.schema';
 import { isSupportedMediaUrl } from '../media/media-url';
 
 const booleanFromEnvironment = z
@@ -94,6 +95,7 @@ export const environmentSchema = z
     DATABASE_PROVIDER: databaseProviderSchema,
     DATABASE_URL: postgresUrl,
     NOTIFICATIONS_ENABLED: booleanFromEnvironment.default(false),
+    EMAIL_PROVIDER: emailProviderSchema,
     NOTIFICATION_EMAIL_ENABLED: booleanFromEnvironment.default(false),
     NOTIFICATION_WORKER_ENABLED: booleanFromEnvironment.default(false),
     BOOKING_CHANGES_ENABLED: booleanFromEnvironment.default(false),
@@ -116,6 +118,20 @@ export const environmentSchema = z
     AUTH_COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('lax'),
   })
   .superRefine((environment, context) => {
+    if (environment.EMAIL_PROVIDER === 'disabled') {
+      for (const key of [
+        'PASSWORD_RECOVERY_ENABLED',
+        'NOTIFICATION_EMAIL_ENABLED',
+        'NOTIFICATION_WORKER_ENABLED',
+      ] as const) {
+        if (environment[key])
+          context.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'Requires EMAIL_PROVIDER=resend',
+          });
+      }
+    }
     if (environment.MEDIA_PROVIDER === 'cloudinary') {
       for (const key of [
         'CLOUDINARY_CLOUD_NAME',
@@ -186,19 +202,26 @@ export const environmentSchema = z
         });
     }
     if (environment.BOOKING_CHANGES_ENABLED) {
-      for (const key of [
-        'BOOKING_MANAGEMENT_SECRET',
-        'RESEND_API_KEY',
-        'RESEND_FROM_EMAIL',
-        'NOTIFICATIONS_ENABLED',
-        'NOTIFICATION_EMAIL_ENABLED',
-      ] as const) {
-        if (!environment[key])
-          context.addIssue({
-            code: 'custom',
-            path: [key],
-            message: 'Required when booking changes are enabled',
-          });
+      if (!environment.BOOKING_MANAGEMENT_SECRET)
+        context.addIssue({
+          code: 'custom',
+          path: ['BOOKING_MANAGEMENT_SECRET'],
+          message: 'Required when booking changes are enabled',
+        });
+      if (environment.EMAIL_PROVIDER === 'resend') {
+        for (const key of [
+          'RESEND_API_KEY',
+          'RESEND_FROM_EMAIL',
+          'NOTIFICATIONS_ENABLED',
+          'NOTIFICATION_EMAIL_ENABLED',
+        ] as const) {
+          if (!environment[key])
+            context.addIssue({
+              code: 'custom',
+              path: [key],
+              message: 'Required when booking changes use email delivery',
+            });
+        }
       }
       if (
         [
