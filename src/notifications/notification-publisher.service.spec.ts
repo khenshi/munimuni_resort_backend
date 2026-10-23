@@ -304,7 +304,10 @@ describe('Notification publisher', () => {
     tx.user.findMany.mockResolvedValue([
       { id: userId, email: 'reviewer@example.com' },
     ]);
-    tx.notificationEvent.findUniqueOrThrow.mockResolvedValue({ id: eventId });
+    tx.notificationEvent.findUniqueOrThrow.mockResolvedValue({
+      id: eventId,
+      createdAt: new Date('2026-10-23T08:15:00Z'),
+    });
     await service.bookingChange(tx as unknown as Prisma.TransactionClient, {
       reservationId,
       reference: 'MUNI-A1B2C3D4E5F60708',
@@ -315,6 +318,20 @@ describe('Notification publisher', () => {
       reviewers: true,
     });
     expect(tx.notificationEmailDelivery.upsert).toHaveBeenCalledTimes(3);
+    const deliveries = tx.notificationEmailDelivery.upsert.mock.calls.map(
+      ([input]) =>
+        (input as { create: { recipient: string; body: string } }).create,
+    );
+    for (const address of ['guest@example.com', 'old@example.com']) {
+      expect(
+        deliveries.find((delivery) => delivery.recipient === address)?.body,
+      ).toMatch(/^Muni-Muni Resort\n\n/);
+    }
+    expect(
+      deliveries.find(
+        (delivery) => delivery.recipient === 'reviewer@example.com',
+      )?.body,
+    ).toBe('MUNI-A1B2C3D4E5F60708: A guest request needs review.');
     expect(tx.notificationEmailDelivery.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({

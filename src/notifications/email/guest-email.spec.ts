@@ -1,0 +1,292 @@
+import { NOTIFICATION_TYPES } from '../notifications.constants';
+import {
+  GUEST_EMAIL_COPY,
+  GUEST_EMAIL_V1_HEADER,
+  createGuestEmailBody,
+  guestDeliveryContent,
+  renderBookingOtp,
+  renderGuestNotification,
+} from './guest-email';
+import {
+  EMAIL_BRAND,
+  formatNotificationTime,
+  formatPeso,
+  renderEmail,
+  safeEmailUrl,
+} from './email-layout';
+
+const now = new Date('2026-10-23T08:15:00.000Z');
+const snapshot = {
+  subject: 'MuniMuni: Booking confirmed',
+  body: createGuestEmailBody(
+    'MUNI-A1B2C3D4E5F60708: booking confirmed. Booking status: confirmed.',
+    now,
+  ),
+  createdAt: now,
+  event: { type: 'BOOKING_CONFIRMED', title: 'Booking confirmed' },
+};
+
+describe('Branded guest emails', () => {
+  it('covers exactly the guest events, excluding staff-only notification types', () => {
+    const staffOnly = [
+      'BOOKING_ASSIGNMENT_REQUIRED',
+      'BOOKING_REQUEST_APPROVED',
+      'BOOKING_REQUEST_ACCOMMODATION_CHANGED',
+      'TASK_ASSIGNED',
+      'TASK_UNASSIGNED',
+      'SCHEDULE_PUBLISHED',
+      'DUTY_RELEASED',
+    ];
+    expect(Object.keys(GUEST_EMAIL_COPY).sort()).toEqual(
+      NOTIFICATION_TYPES.filter((type) => !staffOnly.includes(type)).sort(),
+    );
+  });
+
+  it.each(Object.keys(GUEST_EMAIL_COPY))(
+    'renders subject, preview, HTML and matching text for %s',
+    (type) => {
+      const result = renderGuestNotification({
+        ...snapshot,
+        event: { type, title: 'Saved event title' },
+        subject: `Saved subject: ${type}`,
+      });
+      const config = (
+        GUEST_EMAIL_COPY as Record<
+          string,
+          {
+            title: string;
+            preview: string;
+            status: string;
+            notice: string;
+            cta: string;
+          }
+        >
+      )[type];
+      expect(result.subject).toBe(`Saved subject: ${type}`);
+      expect(result.preview).toBe(config.preview);
+      for (const field of [
+        config.title,
+        config.preview,
+        config.status,
+        config.notice,
+        config.cta,
+        EMAIL_BRAND.bookingUrl,
+        EMAIL_BRAND.supportEmail,
+      ]) {
+        expect(result.text).toContain(field);
+        expect(result.html).toContain(field.replaceAll('&', '&amp;'));
+      }
+      expect(result.html).toContain('<html lang="en">');
+      expect(result.html).toContain('role="presentation"');
+      expect(result.html).toContain('max-width:600px');
+      expect(result.html).toContain('<!--[if mso]>');
+      expect(result.html).toContain(EMAIL_BRAND.headerName);
+      expect(result.html).toContain(`src="${EMAIL_BRAND.logoUrl}"`);
+      expect(result.html).toContain(`alt="${EMAIL_BRAND.headerName} logo"`);
+      expect(result.html).not.toMatch(/<script|<iframe|<link|undefined|\{\{/);
+    },
+  );
+
+  it('renders the saved reference, booking state and Philippine notification time without reading current bookings', () => {
+    const result = renderGuestNotification(snapshot);
+    expect(result.text).toContain('Booking reference: MUNI-A1B2C3D4E5F60708');
+    expect(result.text).toContain('Booking status: Confirmed');
+    expect(result.text).toContain('4:15 PM (Philippine time)');
+    expect(result.text).not.toContain('2026-10-23T08:15:00');
+    expect(result.html).not.toContain('booking confirmed. Booking status:');
+    expect(result.text).not.toMatch(
+      /Guest name:|Check-in date:|Accommodation:/,
+    );
+  });
+
+  it('versions new snapshots while keeping complete plain text for old workers', () => {
+    expect(createGuestEmailBody('Saved message.', now)).toBe(
+      `${GUEST_EMAIL_V1_HEADER}Saved message.\n\nNotification time: 2026-10-23T08:15:00.000Z. Use your reference on the MuniMuni booking website to view current details. Contact resort staff if you have questions.`,
+    );
+  });
+
+  it('selects HTML only for versioned snapshots and preserves exact legacy retry content', () => {
+    expect(guestDeliveryContent(snapshot)).toHaveProperty('html');
+    expect(
+      guestDeliveryContent({ ...snapshot, body: 'Old text snapshot.' }),
+    ).toEqual({ text: 'Old text snapshot.' });
+    expect(createGuestEmailBody('x'.repeat(1000), now).length).toBeLessThan(
+      2000,
+    );
+  });
+
+  it('keeps payment review, approval, recorded payment and booking settlement distinct', () => {
+    const render = (type: string, title: string, message: string) =>
+      renderGuestNotification({
+        ...snapshot,
+        event: { type, title },
+        body: createGuestEmailBody(message, now),
+      });
+    const pending = render(
+      'PAYMENT_PROOF_SUBMITTED',
+      'Payment proof awaiting review',
+      'MUNI-TEST: payment proof awaiting review. Review status: pending review.',
+    );
+    expect(pending.text).toContain('Review status: Pending Review');
+    expect(pending.text).toContain('Submitting proof is not payment approval');
+    expect(pending.html).not.toContain('Booking status</td>');
+    const request = render(
+      'BOOKING_REQUEST_SUBMITTED',
+      'Booking request received',
+      'REQ-TEST: booking request received. Request status: pending review. Payment proof is awaiting review; your booking is not confirmed.',
+    );
+    expect(request.text).toContain('Request reference: REQ-TEST');
+    expect(request.text).toContain('Your booking is not confirmed');
+    const approved = render(
+      'PAYMENT_PROOF_APPROVED',
+      'Payment proof approved',
+      'MUNI-TEST: payment proof approved. Review status: approved.',
+    );
+    expect(approved.text).toContain('Proof approved');
+    expect(approved.text).toContain('any remaining booking balance');
+    const payment = render(
+      'PAYMENT_RECORDED',
+      'Payment recorded',
+      'MUNI-TEST: payment recorded. Booking status: confirmed. Payment PAY-TEST: PHP 1250.50.',
+    );
+    expect(payment.text).toContain('Payment amount: PHP 1,250.50');
+    expect(payment.text).toContain('Payment reference: PAY-TEST');
+    expect(payment.text).toContain(
+      'does not by itself mean your booking is fully paid',
+    );
+    expect(payment.text).toContain('Booking status: Confirmed');
+    const refund = render(
+      'REFUND_RECORDED',
+      'Refund recorded',
+      'MUNI-TEST: refund recorded. Booking status: cancelled. Refund RF-TEST: PHP 9007199254740993.01.',
+    );
+    expect(refund.text).toContain('PHP 9,007,199,254,740,993.01');
+    expect(refund.text).toContain('does not confirm that funds have reached');
+  });
+
+  it('shows added charges and rental state without implying booking settlement', () => {
+    const charge = renderGuestNotification({
+      ...snapshot,
+      event: { type: 'BOOKING_CHARGE_ADDED', title: 'Booking charge added' },
+      body: 'MUNI-TEST: booking charge added. Booking status: confirmed. Additional charge: PHP 250.00.',
+    });
+    expect(charge.text).toContain('Additional charge: PHP 250.00');
+    const rental = renderGuestNotification({
+      ...snapshot,
+      event: { type: 'RENTAL_PAYMENT_VOIDED', title: 'Rental payment voided' },
+      body: 'MUNI-TEST: rental payment voided. Rental status: issued. Rental reference: RENT-TEST.',
+    });
+    expect(rental.text).toContain('Rental reference: RENT-TEST');
+    expect(rental.text).toContain('Rental status: Issued');
+    expect(rental.text).toContain(
+      'no longer counted as a valid rental payment',
+    );
+    expect(rental.text).not.toContain('Booking status:');
+  });
+
+  it('derives a status-change badge only from the generated booking status', () => {
+    const result = renderGuestNotification({
+      ...snapshot,
+      event: {
+        type: 'BOOKING_STATUS_CHANGED',
+        title: 'Booking status changed',
+      },
+      body: 'MUNI-TEST: booking status changed. Booking status: checked in.',
+    });
+    expect(result.text).toContain('Booking checked in');
+    expect(result.text).not.toContain('Booking confirmed');
+  });
+
+  it('escapes every dynamic string and never turns guest-supplied URLs into links', () => {
+    const malicious =
+      '<img src=x onerror="alert(1)"> & \'hello\' https://evil.example';
+    const result = renderGuestNotification({
+      ...snapshot,
+      subject: malicious,
+      event: { type: 'BOOKING_AMENDED', title: malicious },
+      body: `MUNI-TEST: ${malicious}`,
+    });
+    expect(result.html).toContain('&lt;img');
+    expect(result.html).not.toContain('<img src=x');
+    expect(result.html.match(/<img\b/g)).toHaveLength(1);
+    expect(result.html).not.toContain('href="https://evil.example');
+    expect(result.text).toContain(malicious);
+  });
+
+  it('retains unrecognized/older messages instead of guessing missing data', () => {
+    const body =
+      'A legacy message without structured booking data.\nPlease contact us.';
+    const result = renderGuestNotification({
+      ...snapshot,
+      event: { type: 'FUTURE_EVENT', title: 'Resort update' },
+      body,
+      createdAt: 'invalid date',
+    });
+    expect(result.text).toContain(body);
+    expect(result.text).not.toContain('Booking reference:');
+    expect(result.html).not.toContain('Notification time');
+    expect(result.html).not.toContain('class="cta"');
+  });
+
+  it('keeps contact-change guest messages intact, including long references and multiline text', () => {
+    const message =
+      'Your dates have changed.\nPlease review the revised booking.';
+    const result = renderGuestNotification({
+      ...snapshot,
+      event: { type: 'BOOKING_AMENDED', title: 'booking amended' },
+      body: `MUNI-${'A'.repeat(100)}: ${message}`,
+    });
+    expect(result.text).toContain(message);
+    expect(result.html).toContain('Your dates have changed.<br>');
+    expect(result.html).toContain('overflow-wrap:anywhere');
+  });
+
+  it('renders a focused OTP with leading zeroes and no booking/financial data or action link', () => {
+    const result = renderBookingOtp('001234');
+    for (const content of [result.text, result.html]) {
+      expect(content).toContain('001234');
+      expect(content).toContain('10 minutes');
+      expect(content).toContain('Do not share');
+      expect(content).not.toMatch(/Booking reference|Payment amount|MUNI-TEST/);
+    }
+    expect(result.preview).not.toContain('001234');
+    expect(result.html).not.toContain('class="cta"');
+  });
+
+  it('uses the same content for retries rather than the clock at rendering time', () => {
+    expect(renderGuestNotification(snapshot)).toEqual(
+      renderGuestNotification(snapshot),
+    );
+  });
+});
+
+describe('Email presentation helpers', () => {
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html,hi',
+    'http://example.com',
+    '//example.com',
+    'https://user:pass@example.com',
+    'not a url',
+  ])('omits unsafe CTA %s', (url) => {
+    expect(safeEmailUrl(url)).toBeUndefined();
+    const result = renderEmail({
+      subject: 'Update',
+      title: 'Update',
+      preview: 'Update',
+      status: 'Info',
+      tone: 'info',
+      intro: 'Hello',
+      details: [{ label: 'Absent', value: '' }],
+      cta: { label: 'Unsafe', url },
+    });
+    expect(result.html).not.toContain('class="cta"');
+    expect(result.text).not.toContain('Unsafe');
+    expect(result.html).not.toContain('Absent');
+  });
+  it('formats money exactly and omits invalid times', () => {
+    expect(formatPeso('1234567.80')).toBe('PHP 1,234,567.80');
+    expect(formatNotificationTime('invalid')).toBeUndefined();
+    expect(safeEmailUrl(EMAIL_BRAND.bookingUrl)).toBe(EMAIL_BRAND.bookingUrl);
+  });
+});

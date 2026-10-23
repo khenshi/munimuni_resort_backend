@@ -30,6 +30,7 @@ import {
 } from '../reservations/booking-payment-snapshot';
 import { calculatePaymentSummary } from '../payments/payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
+import { renderBookingOtp } from '../notifications/email/guest-email';
 import { findOverdueOccupiedUnits } from '../reservations/unit-occupancy';
 import { SettingsService } from '../settings/settings.service';
 import {
@@ -164,6 +165,7 @@ export class BookingManagementService {
       if (!challenge) return { message };
       let accepted = false;
       try {
+        const content = renderBookingOtp(challenge.otp);
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
@@ -174,8 +176,9 @@ export class BookingManagementService {
           body: JSON.stringify({
             from: this.config.getOrThrow('RESEND_FROM_EMAIL', { infer: true }),
             to: [dto.email],
-            subject: 'MuniMuni booking management code',
-            text: `Your code is ${challenge.otp}. It expires in 10 minutes. Do not share it.`,
+            subject: content.subject,
+            text: content.text,
+            html: content.html,
           }),
           signal: AbortSignal.timeout(2000),
         });

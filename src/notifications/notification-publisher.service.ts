@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Environment } from '../config/environment.schema';
 import { Prisma } from '../generated/prisma/client';
+import { createGuestEmailBody } from './email/guest-email';
 
 export interface NotificationTrigger {
   action: string;
@@ -415,7 +416,12 @@ export class NotificationPublisherService {
           recipient: r.email,
           sender: this.config.getOrThrow('RESEND_FROM_EMAIL', { infer: true }),
           subject: `MuniMuni: ${title}`,
-          body: `${input.reference}: ${input.message}`,
+          body: r.reviewerUserId
+            ? `${input.reference}: ${input.message}`
+            : createGuestEmailBody(
+                `${input.reference}: ${input.message}`,
+                event.createdAt,
+              ),
         },
       });
   }
@@ -553,9 +559,7 @@ export class NotificationPublisherService {
           recipient: email,
           sender: this.config.getOrThrow('RESEND_FROM_EMAIL', { infer: true }),
           subject: `MuniMuni: ${record.title}`,
-          body: `${record.message}
-
-Notification time: ${record.createdAt.toISOString()}. Use your reference on the MuniMuni booking website to view current details. Contact resort staff if you have questions.`,
+          body: createGuestEmailBody(record.message, record.createdAt),
         },
       });
   }

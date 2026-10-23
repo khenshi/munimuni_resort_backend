@@ -18,6 +18,7 @@ Start with the repository-wide [agent instructions](../AGENTS.md) and the
 - [Testing database reset](./guides/testing-database-reset.md) — repeatable scenario
   fixtures and preservation of existing Cloudinary gallery links
 - [Public catalog cache](./guides/catalog-cache.md) — optional Redis configuration, freshness, maintenance and isolated verification
+- [Guest transactional emails](./guides/transactional-emails.md) — shared HTML/text layout, event mapping, snapshot data and local previews
 - [Plan archives](./plans/archives/README.md) — completed milestones and
   historical plans
 

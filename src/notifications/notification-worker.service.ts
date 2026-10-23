@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { PinoLogger } from 'nestjs-pino';
 import { Environment } from '../config/environment.schema';
 import { PrismaService } from '../prisma/prisma.service';
+import { guestDeliveryContent } from './email/guest-email';
 
 @Injectable()
 export class NotificationWorkerService
@@ -66,6 +67,7 @@ export class NotificationWorkerService
       }
       return tx.notificationEmailDelivery.update({
         where: { id: record.id },
+        include: { event: { select: { type: true, title: true } } },
         data: {
           status: 'SENDING',
           attempts: { increment: 1 },
@@ -105,6 +107,9 @@ export class NotificationWorkerService
     let permanent = false;
     let retryAfterMs = 0;
     try {
+      const content = delivery.reviewerUserId
+        ? { text: delivery.body }
+        : guestDeliveryContent(delivery);
       const response = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
@@ -116,7 +121,8 @@ export class NotificationWorkerService
           from: delivery.sender,
           to: [delivery.recipient],
           subject: delivery.subject,
-          text: delivery.body,
+          text: content.text,
+          ...('html' in content ? { html: content.html } : {}),
         }),
         signal: AbortSignal.timeout(5000),
       });

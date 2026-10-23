@@ -14,6 +14,8 @@ path so agents can work from `../current.md` without loading old plans.
 
 ## Completed milestone records
 
+- [Guest transactional emails](./2026-10-23-guest-transactional-emails.md) — shared guest HTML/text templates and local preview verification; archived 2026-10-23
+
 The numbered files are the final implementation records for Milestones 1–22:
 
 1. [Application foundation](./01-application-foundation.md)
