@@ -55,7 +55,7 @@ operations and are not run automatically by API startup.
 Local media is available through `MEDIA_PROVIDER=local`; see the
 [local media guide](./docs/guides/local-media.md) for required storage, origin,
 and signing-key settings. A complete offline installation still requires
-disabled email behavior and persistent Docker deployment from the
+disabled email behavior, documented in the [local email guide](./docs/guides/local-email.md), and persistent Docker deployment from the
 [current plan](./docs/plans/current.md). Test-reset and synthetic concurrency
 verification scripts still use their existing Neon adapter paths and are not
 local installation/startup commands. Do not use demo seeds or database reset

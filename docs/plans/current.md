@@ -4,7 +4,7 @@
 
 Date: 2026-10-23
 
-Status: Milestones 1 and 2 provider implementations are complete. Live local
+Status: Milestones 1–3 provider implementations are complete. Live local
 database, Docker persistence, browser, and disconnected verification remain
 pending. This document records scope and evidence, not proof of offline readiness.
 
@@ -183,6 +183,31 @@ Implementation record (2026-10-23):
   disabled configuration; define whether each notification type is retained
   locally or skipped using current module behavior.
 - Retain the online email behavior when its provider/features are enabled.
+
+Implementation record (2026-10-23):
+
+- Added `EMAIL_PROVIDER=resend|disabled`, defaulting to `resend` to preserve
+  existing online behavior. Disabled mode rejects password recovery,
+  booking-management OTPs, notification email, and the notification worker at
+  environment validation time.
+- Added runtime fail-closed checks before account or booking reads and before
+  any Resend request. In-app staff notifications remain local; guest/reviewer
+  email deliveries are not queued, and the worker does not inspect its email
+  outbox while disabled.
+- Kept authenticated staff booking amendments, cancellations, review decisions,
+  holds, and revision history behind their existing permission checks. Only the
+  public customer OTP and management-token paths require email verification.
+- Updated the authentication and booking-management API descriptions plus the
+  [local email guide](../guides/local-email.md) with the resulting `503`
+  behavior and local staff workflow. Online Resend behavior remains selected by
+  omission or `EMAIL_PROVIDER=resend`.
+- Targeted email/configuration tests passed: 151 tests. Final full unit suite
+  passed: 83 suites, 870 tests. Final lint and build passed, and the full HTTP
+  E2E suite passed: 36 suites, 285 tests. These checks used host Node 26.8.1;
+  live Resend behavior and disconnected browser operation remain unverified.
+- Focused deep auth/security review caught and the final source fixed the shared
+  booking gate scope and conditional Resend requirements. Staff booking changes
+  remain available offline; public email-OTP paths fail closed.
 
 #### 4. Docker deployment and both frontends
 

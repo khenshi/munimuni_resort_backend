@@ -19,6 +19,7 @@ Start with the repository-wide [agent instructions](../AGENTS.md) and the
   fixtures and preservation of existing Cloudinary gallery links
 - [Public catalog cache](./guides/catalog-cache.md) — optional Redis configuration, freshness, maintenance and isolated verification
 - [Local media](./guides/local-media.md) — persistent local images, protected expiring proof access, and provider configuration
+- [Local email](./guides/local-email.md) — disabled offline delivery, unavailable OTP workflows, and local staff notifications
 - [Plan archives](./plans/archives/README.md) — completed milestones and
   historical plans
 
