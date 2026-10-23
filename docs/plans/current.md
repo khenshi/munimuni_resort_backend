@@ -256,6 +256,8 @@ Implementation record (2026-10-23):
   refresh, public packages, and both frontend HTTP loads passed. The stack also
   started with `--pull never`; this proves the prepared images are sufficient
   for a no-pull restart, not a physically disconnected network run.
+- A full `down` without `--volumes` followed by `up --pull never` recreated all
+  containers and the seeded administrator still authenticated with HTTP 200.
 - A browser automation surface was unavailable in this environment, so visual
   browser rendering, form workflows, Windows/macOS Docker Desktop, and AMD64
   coverage remain open. The host-side checks used Node 26.8.1 outside the
