@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { Environment } from '../config/environment.schema';
 import { Prisma } from '../generated/prisma/client';
 import { NotificationPublisherService } from './notification-publisher.service';
+import { renderGuestNotification } from './email/guest-email';
 
 const reservationId = 'a397bdf8-32ec-4d98-a6a8-48d93564934c';
 const userId = 'd629857b-f83f-4a26-83c4-8da9ca947dc2';
@@ -71,6 +72,78 @@ describe('Notification publisher', () => {
     });
     expect(tx.reservation.findUniqueOrThrow).not.toHaveBeenCalled();
     expect(tx.notificationEvent.upsert).not.toHaveBeenCalled();
+  });
+
+  it('snapshots confirmation fields only into the guest delivery and retains them for later retries', async () => {
+    const reservation = {
+      id: reservationId,
+      bookingReference: 'MUNI-A1B2C3D4E5F60708',
+      contactEmail: 'guest@example.com',
+      status: 'CONFIRMED',
+      updatedAt: new Date(),
+      contactFirstName: 'Alex',
+      contactLastName: 'Santos',
+      startDate: new Date('2026-11-20T00:00:00Z'),
+      endDate: new Date('2026-11-22T00:00:00Z'),
+      packageType: 'OVERNIGHT',
+      packageName: 'Family Overnight Escape',
+      guestCount: 4,
+      checkInTime: '14:00',
+      checkOutTime: '12:00',
+      totalAmount: new Prisma.Decimal('6000.00'),
+      payments: [
+        { amount: new Prisma.Decimal('3000.00'), voidedAt: null, refunds: [] },
+      ],
+      additionalCharges: [],
+      financialAdjustments: [],
+      settlements: [],
+      accommodationRequirements: [
+        {
+          accommodationTypeName: 'Ocean Villa',
+          quantity: 1,
+          unitAssignments: [
+            { accommodationUnit: { name: 'Villa One', code: 'VILLA-01' } },
+          ],
+        },
+      ],
+      internalNotes: 'PRIVATE STAFF NOTE',
+      contactPhone: 'PRIVATE PHONE',
+    };
+    tx.reservation.findUniqueOrThrow.mockResolvedValue(reservation);
+    await service.publish(db, {
+      action: 'RESERVATION_CREATED',
+      targetType: 'RESERVATION',
+      targetId: reservationId,
+    });
+    const [queued] = tx.notificationEmailDelivery.upsert.mock.calls[0] as [
+      {
+        create: { subject: string; body: string };
+      },
+    ];
+    const delivery = queued.create;
+    const savedBody = delivery.body;
+    reservation.contactFirstName = 'Changed';
+    reservation.payments[0].amount = new Prisma.Decimal('6000.00');
+    reservation.accommodationRequirements[0].accommodationTypeName =
+      'Changed type';
+    const result = renderGuestNotification({
+      ...delivery,
+      createdAt: new Date(),
+      event: { type: 'BOOKING_CONFIRMED', title: 'Booking confirmed' },
+    });
+    expect(result.text).toContain('Guest name: Alex Santos');
+    expect(result.text).toContain('Ocean Villa');
+    expect(result.text).toContain('Alex Santos · 4 guests');
+    expect(result.text).toContain('2:00 PM');
+    expect(delivery.body).not.toMatch(/\(Philippine time\)|Villa One|VILLA-01/);
+    expect(result.text).toContain('Accommodation: Ocean Villa × 1');
+    expect(result.text).toContain('Balance due: PHP 3,000.00');
+    expect(result.text).toContain('Payment recorded: PHP 3,000.00');
+    expect(delivery.body).toBe(savedBody);
+    expect(delivery.body).not.toMatch(/PRIVATE STAFF NOTE|PRIVATE PHONE/);
+    expect(
+      JSON.stringify(tx.notificationEvent.upsert.mock.calls),
+    ).not.toContain('Alex Santos');
   });
 
   it('uses the same confirmation key across creation and auto-confirmation, with unique recipients and one delivery', async () => {
@@ -317,7 +390,10 @@ describe('Notification publisher', () => {
     tx.user.findMany.mockResolvedValue([
       { id: userId, email: 'reviewer@example.com' },
     ]);
-    tx.notificationEvent.findUniqueOrThrow.mockResolvedValue({ id: eventId });
+    tx.notificationEvent.findUniqueOrThrow.mockResolvedValue({
+      id: eventId,
+      createdAt: new Date('2026-10-23T08:15:00Z'),
+    });
     await service.bookingChange(tx as unknown as Prisma.TransactionClient, {
       reservationId,
       reference: 'MUNI-A1B2C3D4E5F60708',
@@ -328,6 +404,20 @@ describe('Notification publisher', () => {
       reviewers: true,
     });
     expect(tx.notificationEmailDelivery.upsert).toHaveBeenCalledTimes(3);
+    const deliveries = tx.notificationEmailDelivery.upsert.mock.calls.map(
+      ([input]) =>
+        (input as { create: { recipient: string; body: string } }).create,
+    );
+    for (const address of ['guest@example.com', 'old@example.com']) {
+      expect(
+        deliveries.find((delivery) => delivery.recipient === address)?.body,
+      ).toMatch(/^Muni-Muni Beach Resort\n\n/);
+    }
+    expect(
+      deliveries.find(
+        (delivery) => delivery.recipient === 'reviewer@example.com',
+      )?.body,
+    ).toBe('MUNI-A1B2C3D4E5F60708: A guest request needs review.');
     expect(tx.notificationEmailDelivery.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({

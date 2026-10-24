@@ -3,6 +3,10 @@ import { PinoLogger } from 'nestjs-pino';
 import { Environment } from '../config/environment.schema';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationWorkerService } from './notification-worker.service';
+import {
+  createGuestEmailBody,
+  renderGuestNotification,
+} from './email/guest-email';
 
 describe('Notification outbox worker', () => {
   const originalFetch = global.fetch;
@@ -31,9 +35,13 @@ describe('Notification outbox worker', () => {
     recipient: 'guest@example.com',
     sender: 'snapshotted-sender@example.com',
     subject: 'MuniMuni: Booking confirmed',
-    body: 'Your booking is confirmed.',
+    body: createGuestEmailBody(
+      'Your booking is confirmed.',
+      new Date('2026-10-23T08:15:00Z'),
+    ),
     createdAt: new Date(),
     event: {
+      type: 'BOOKING_CONFIRMED',
       title: 'Booking confirmed',
       message: 'Your booking is confirmed.',
     },
@@ -216,7 +224,22 @@ describe('Notification outbox worker', () => {
       from: record.sender,
       to: [record.recipient],
       subject: record.subject,
-      text: record.body,
+      text: renderGuestNotification(record).text,
+      html: renderGuestNotification(record).html,
+    });
+  });
+  it('preserves the exact text-only provider payload for legacy queued retries', async () => {
+    db.notificationEmailDelivery.update.mockResolvedValue({
+      ...record,
+      body: 'Legacy text already attempted.',
+    });
+    await service.processOne();
+    const options = (fetchMock.mock.calls[0] as [string, { body: string }])[1];
+    expect(JSON.parse(options.body)).toEqual({
+      from: record.sender,
+      to: [record.recipient],
+      subject: record.subject,
+      text: 'Legacy text already attempted.',
     });
   });
   it('respects a numeric Retry-After delay for rate-limited delivery', async () => {
@@ -271,5 +294,12 @@ describe('Notification outbox worker', () => {
       }) as unknown,
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    const options = (fetchMock.mock.calls[0] as [string, { body: string }])[1];
+    expect(JSON.parse(options.body)).toEqual({
+      from: record.sender,
+      to: [record.recipient],
+      subject: record.subject,
+      text: record.body,
+    });
   });
 });

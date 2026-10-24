@@ -606,22 +606,8 @@ export class ReservationsService {
       },
       transaction,
     );
-    await this.notifications?.publish(transaction, {
-      actorUserId: actor.sub,
-      action: 'RESERVATION_CREATED',
-      targetType: 'RESERVATION',
-      targetId: record.id,
-      details: {
-        paymentRequestId: requestId,
-        packageId: snapshot.package.id,
-        packageType: snapshot.package.type,
-        startDate: snapshot.stay.startDate,
-        endDate: snapshot.stay.endDate,
-        guestCount: snapshot.stay.guestCount,
-        totalAmount: snapshot.pricing.totalAmount,
-        status: ReservationStatus.CONFIRMED,
-      },
-    });
+    // The review service queues confirmation after recording the initial payment
+    // in this transaction, so the email can snapshot the real ledger balance.
     return { id: record.id, bookingReference: record.bookingReference };
   }
 
@@ -728,22 +714,7 @@ export class ReservationsService {
       },
       transaction,
     );
-    await this.notifications?.publish(transaction, {
-      actorUserId: actor.sub,
-      action: 'RESERVATION_CREATED',
-      targetType: 'RESERVATION',
-      targetId: record.id,
-      details: {
-        checkoutHoldId: holdId,
-        packageId: snapshot.package.id,
-        packageType: snapshot.package.type,
-        startDate: snapshot.stay.startDate,
-        endDate: snapshot.stay.endDate,
-        guestCount: snapshot.stay.guestCount,
-        totalAmount: snapshot.pricing.totalAmount,
-        status: ReservationStatus.CONFIRMED,
-      },
-    });
+    // The staff checkout service queues confirmation after its payment is saved.
     return { id: record.id, bookingReference: record.bookingReference };
   }
 

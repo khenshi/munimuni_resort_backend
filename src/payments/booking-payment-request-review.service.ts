@@ -194,6 +194,22 @@ export class BookingPaymentRequestReviewService {
             paymentId: payment.id,
           },
         });
+        await this.notifications?.publish(transaction, {
+          actorUserId: actor.sub,
+          action: 'RESERVATION_CREATED',
+          targetType: 'RESERVATION',
+          targetId: reservation.id,
+          details: {
+            paymentRequestId: id,
+            packageId: snapshot.package.id,
+            packageType: snapshot.package.type,
+            startDate: snapshot.stay.startDate,
+            endDate: snapshot.stay.endDate,
+            guestCount: snapshot.stay.guestCount,
+            totalAmount: snapshot.pricing.totalAmount,
+            status: 'CONFIRMED',
+          },
+        });
         await this.audit.record(
           {
             actorUserId: actor.sub,

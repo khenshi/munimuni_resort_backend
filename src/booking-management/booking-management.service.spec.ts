@@ -897,6 +897,18 @@ describe('Booking management workflow', () => {
           }) as unknown,
         }) as unknown,
       );
+      const options = (send.mock.calls[0] as [string, { body: string }])[1];
+      const content = JSON.parse(options.body) as {
+        subject: string;
+        html: string;
+        text: string;
+      };
+      expect(content.subject).toBe('MuniMuni booking management code');
+      const code = /Your code: (\d{6})/.exec(content.text)?.[1];
+      expect(code).toBeDefined();
+      expect(content.html).toContain(code!);
+      expect(content.html).toContain('10 minutes');
+      expect(content.html).not.toContain(b.bookingReference);
     } finally {
       global.fetch = originalFetch;
     }
