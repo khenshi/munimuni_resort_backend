@@ -9,6 +9,7 @@
     "node": ">=22 <25",
     "npm": ">=10"
   },
+  "packageManager": "npm@10.9.2",
   "overrides": {
     "@nestjs/swagger": {
       "js-yaml": "5.2.3"
