@@ -7,7 +7,7 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 COPY package*.json ./
-RUN npm ci
+RUN npm install --global npm@10.9.2 && npm ci
 
 COPY . .
 ARG DIRECT_URL=postgresql://build:build@127.0.0.1:5432/build

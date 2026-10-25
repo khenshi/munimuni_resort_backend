@@ -13,6 +13,11 @@ profiles:
 The profiles are independent. Do not point the offline Compose installation at
 the online database or reuse its named volumes for another profile.
 
+The repositories pin npm 10.9.2 through `packageManager`. Keep that version when
+running dependency commands locally; the Dockerfiles install the same npm
+version before `npm ci` so optional platform dependencies resolve consistently
+across fresh clones and host operating systems.
+
 ## 1. Clone the repositories
 
 The three repositories should be siblings because the offline Compose file uses
