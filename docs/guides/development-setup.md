@@ -149,7 +149,7 @@ Start the API:
 npm run start:dev
 ```
 
-The API is available at `http://localhost:3001/api/v1` when `PORT=3001`.
+The API is available at `http://localhost:3100/api/v1` when `PORT=3100`.
 
 ### Customer frontend
 
@@ -164,7 +164,7 @@ cp .env.example .env
 Set the browser-visible API URL in `.env`:
 
 ```dotenv
-VITE_API_BASE_URL=http://localhost:3001/api/v1
+VITE_API_BASE_URL=http://localhost:3100/api/v1
 ```
 
 For a hosted online API, replace it with that HTTPS API base URL. The value must
@@ -189,7 +189,7 @@ cp .env.example .env
 Set the server-only backend proxy URL:
 
 ```dotenv
-BACKEND_API_URL=http://localhost:3001/api/v1
+BACKEND_API_URL=http://localhost:3100/api/v1
 ```
 
 For a hosted online API, use its HTTPS API base URL. Do not rename this to a
@@ -200,7 +200,7 @@ Start Next.js:
 npm run dev
 ```
 
-Open `http://localhost:3000`. Browser requests use the same-origin
+Open `http://localhost:3200`. Browser requests use the same-origin
 `/api/backend` proxy.
 
 ### Online checks
@@ -208,7 +208,7 @@ Open `http://localhost:3000`. Browser requests use the same-origin
 From the backend repository:
 
 ```bash
-curl --fail http://localhost:3001/api/v1/health/ready
+curl --fail http://localhost:3100/api/v1/health/ready
 npm run lint
 npm run build
 npm test -- --runInBand
@@ -271,9 +271,9 @@ Open:
 | Service | URL |
 | --- | --- |
 | Customer frontend | `http://localhost:5173` |
-| Staff frontend | `http://localhost:3000` |
-| API | `http://localhost:3001/api/v1` |
-| API readiness | `http://localhost:3001/api/v1/health/ready` |
+| Staff frontend | `http://localhost:3200` |
+| API | `http://localhost:3100/api/v1` |
+| API readiness | `http://localhost:3100/api/v1/health/ready` |
 
 The local profile uses local public images and signed private proof files. Email
 recovery, customer email OTPs, and outbound email delivery are intentionally
@@ -283,8 +283,8 @@ core local workflows do not require those external assets.
 Verify the stack:
 
 ```bash
-curl --fail http://localhost:3001/api/v1/health/ready
-curl --fail http://localhost:3001/api/v1/public/packages
+curl --fail http://localhost:3100/api/v1/health/ready
+curl --fail http://localhost:3100/api/v1/public/packages
 docker compose --env-file docker/local.env -f docker-compose.local.yaml logs --no-color api-init
 ```
 

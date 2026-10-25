@@ -45,13 +45,13 @@ Open these loopback URLs:
 | Service | URL | Use |
 | --- | --- | --- |
 | Customer booking | `http://localhost:5173` | Public catalogue and booking |
-| Staff dashboard | `http://localhost:3000` | Staff login and operations |
-| API | `http://localhost:3001/api/v1` | Health and API access |
-| API readiness | `http://localhost:3001/api/v1/health/ready` | Database readiness |
+| Staff dashboard | `http://localhost:3200` | Staff login and operations |
+| API | `http://localhost:3100/api/v1` | Health and API access |
+| API readiness | `http://localhost:3100/api/v1/health/ready` | Database readiness |
 
 The customer Vite build uses the browser-visible API URL. The staff dashboard
 uses its same-origin `/api/backend` proxy and reaches the API at the internal
-Compose address `http://api:3001/api/v1`. The API allows both local frontend
+Compose address `http://api:3100/api/v1`. The API allows both local frontend
 origins and uses non-secure `SameSite=Lax` refresh cookies for loopback HTTP.
 Keep secure cookies enabled for any HTTPS or online deployment.
 

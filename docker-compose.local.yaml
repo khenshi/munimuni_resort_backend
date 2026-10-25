@@ -4,9 +4,9 @@ x-api-environment: &api-environment
   NODE_ENV: ${NODE_ENV:-development}
   APP_NAME: ${APP_NAME:-munimuni-local}
   HOST: 0.0.0.0
-  PORT: 3001
+  PORT: 3100
   API_PREFIX: api/v1
-  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3200}
   LOG_LEVEL: ${LOG_LEVEL:-info}
   SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
   THROTTLE_TTL_MS: ${THROTTLE_TTL_MS:-60000}
@@ -33,7 +33,7 @@ x-api-environment: &api-environment
   BOOKING_MANAGEMENT_SECRET: ${BOOKING_MANAGEMENT_SECRET:?Set BOOKING_MANAGEMENT_SECRET in docker/local.env}
   MEDIA_PROVIDER: local
   LOCAL_MEDIA_DIRECTORY: /app/.local-media
-  LOCAL_MEDIA_PUBLIC_ORIGIN: ${LOCAL_MEDIA_PUBLIC_ORIGIN:-http://localhost:3001}
+  LOCAL_MEDIA_PUBLIC_ORIGIN: ${LOCAL_MEDIA_PUBLIC_ORIGIN:-http://localhost:3100}
   LOCAL_MEDIA_SIGNING_SECRET: ${LOCAL_MEDIA_SIGNING_SECRET:?Set LOCAL_MEDIA_SIGNING_SECRET in docker/local.env}
 
 x-bootstrap-environment: &bootstrap-environment
@@ -77,7 +77,7 @@ services:
     volumes:
       - media-data:/app/.local-media
     ports:
-      - "127.0.0.1:${API_PORT:-3001}:3001"
+      - "127.0.0.1:${API_PORT:-3100}:3100"
     depends_on:
       api-init:
         condition: service_completed_successfully
@@ -87,7 +87,7 @@ services:
           "CMD",
           "node",
           "-e",
-          "fetch('http://127.0.0.1:3001/api/v1/health/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+          "fetch('http://127.0.0.1:3100/api/v1/health/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
         ]
       interval: 5s
       timeout: 5s
@@ -112,7 +112,7 @@ services:
         RUN { printf '%s\n' 'server {' '  listen 80;' '  root /usr/share/nginx/html;' '  index index.html;' '  location / {'; printf '%s%s%s%s%s\n' '    try_files ' '$' 'uri ' '$' 'uri/ /index.html;'; printf '%s\n' '  }' '}'; } > /etc/nginx/conf.d/default.conf
         EXPOSE 80
       args:
-        VITE_API_BASE_URL: ${CUSTOMER_API_BASE_URL:-http://localhost:3001/api/v1}
+        VITE_API_BASE_URL: ${CUSTOMER_API_BASE_URL:-http://localhost:3100/api/v1}
     ports:
       - "127.0.0.1:${CUSTOMER_PORT:-5173}:80"
     depends_on:
@@ -137,19 +137,19 @@ services:
         ENV NODE_ENV=production
         ENV NEXT_TELEMETRY_DISABLED=1
         RUN npm run build
-        EXPOSE 3000
-        CMD ["npm", "run", "start", "--", "-H", "0.0.0.0", "-p", "3000"]
+        EXPOSE 3200
+        CMD ["npm", "run", "start", "--", "-H", "0.0.0.0", "-p", "3200"]
     environment:
-      BACKEND_API_URL: http://api:3001/api/v1
+      BACKEND_API_URL: http://api:3100/api/v1
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
-      - "127.0.0.1:${ADMIN_PORT:-3000}:3000"
+      - "127.0.0.1:${ADMIN_PORT:-3200}:3200"
     depends_on:
       api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3200').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 5s
       timeout: 5s
       retries: 30
