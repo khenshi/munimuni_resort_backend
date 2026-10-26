@@ -1,398 +1,476 @@
 # Current Plan
 
-## Single-device offline installation
+## Package price rules: periods and recurring weekdays
 
-Local email previews embed the bundled logo to avoid remote-image access failures.
-Delivered emails retain the public HTTPS logo URL, whose availability needs
-separate verification before sending.
+**Date:** 2026-10-26 (Asia/Manila)
 
-The completed guest transactional email implementation is recorded at
-[2026-10-23-guest-transactional-emails.md](./archives/2026-10-23-guest-transactional-emails.md).
-See the [email guide](../guides/transactional-emails.md) for local previews and
-the outstanding browser/inbox-client verification limits.
-Email-reference prefill is also implemented locally with the paired booking
-frontend; deploy that frontend before the backend link change. No migration is required.
-New confirmation emails snapshot the guest name/count, booked dates and saved
-times, accommodation type/quantity (or package), recorded payment and balance
-in their existing delivery body (V4). A compact visit guide links directions
-and resort policies; changes/cancellations are directed to the resort team.
-Approval and staff-checkout confirmation enqueue happens after the initial
-payment is recorded, within the same transaction. No migration is required.
-Confirmation dates/times omit the "(Philippine time)" suffix, and accommodation
-rows omit assigned unit names/codes. Already queued snapshots remain unchanged.
+**Status:** Approved and implementation-ready; implementation not started
 
-The completed housekeeping material in-use and consumption work is archived at
-[2026-10-18-housekeeping-material-in-use-tracking.md](./archives/2026-10-18-housekeeping-material-in-use-tracking.md).
-Date: 2026-10-23
+## Objective
 
-Status: Milestones 1–5 implementation is complete. Local Docker packaging,
-repeat initialization, retained-volume restart, role-independent backup/restore,
-public image delivery, and authorized private-proof restoration have passed on
-macOS ARM64. Browser rendering, physically disconnected operation, Windows
-Docker Desktop, and AMD64 verification remain open. This document records scope
-and evidence, not proof of universal offline readiness.
+Replace package-level weekday/weekend fields with package-specific price rules
+while keeping one regular/base price on every package.
 
-### Objective and agreed scope
+The completed feature supports:
 
-Run the customer frontend, staff frontend, API, PostgreSQL, and media storage on
-one Windows or macOS device using Docker. After initial preparation, normal
-startup and required resort workflows must work without internet access.
+- a regular/base fallback price;
+- a price for a bounded date period;
+- a recurring weekday price, such as every Sunday;
+- permanent recurring rules with no end date;
+- package-compatible units: per package, per night, or per guest;
+- one authoritative resolver used by every booking entry point;
+- immutable resolved pricing evidence for holds, requests, reservations, and
+  booking revisions.
 
-- The installation is independent of the online system. No synchronization,
-  shared inventory, cloud fallback, or reconciliation is included.
-- First installation starts without customer or operational records. Initialize
-  only required reference data, settings, permissions, roles, and a securely
-  configured administrator. Do not create demo accounts or fixtures.
-- If local data already exists, retain it. Restarting, rebuilding, or updating
-  must never reset the database or uploaded files.
-- Both frontends run locally. Their API URLs alone are not sufficient evidence
-  that all frontend assets and workflows work offline.
-- Email features may be disabled. Normal staff authentication remains available.
-- Developer commands are acceptable. A desktop launcher is future scope.
-- Initial image downloads and builds may require internet. Installation on a
-  never-connected device and image export/import packaging are future scope.
+This milestone excludes promotions, coupons, holiday calendars, global
+cross-package rules, demand pricing, arrival-time extra-guest charging, and
+payment-gateway automation.
 
-### Current evidence and gaps
+## Confirmed product rules
 
-- `src/prisma/prisma.service.ts` and `prisma/seed.ts` now share explicit Neon or
-  standard PostgreSQL adapter selection. Existing test-reset and synthetic
-  concurrency scripts retain their Neon-specific paths; they are not local
-  startup commands. Live local migration and repeat-initialization verification
-  passed against the Docker PostgreSQL service.
-- `src/media/media.module.ts` now selects Cloudinary or local media explicitly.
-  Local public images and signed private proofs use separate persistent storage
-  directories; Docker volume wiring is verified, while browser rendering remains
-  open.
-- Media environment validation is provider-specific. Cloudinary remains the
-  default, while local storage requires a directory, API origin, and dedicated
-  signing key.
-- Password recovery, booking-management codes, and notification delivery call
-  Resend. Their disabled behavior must be explicit and consistent.
-- Catalog caching falls back to database loaders. It is not an offline data
-  store; Redis is unnecessary for this installation.
-- `compose.test.yaml` uses temporary PostgreSQL storage. Keep it test-only;
-  create a separate persistent local deployment configuration.
-- There is no active implementation plan to archive. The prior completed work
-  remains in the [plan archives](./archives/README.md).
+### Package and unit compatibility
 
-### Configuration approach
+Each package has one compatible pricing unit derived from its existing type and
+pricing mode:
 
-Use explicit provider selection and a dedicated local Compose/environment
-example instead of a broad `OFFLINE=true` switch. Proposed settings:
+| Package configuration | Price unit | Meaning of regular/base price |
+| --- | --- | --- |
+| Day tour + per person | PER_GUEST | Price for each booked guest |
+| Day tour + fixed | PER_PACKAGE | Price for the package's included guests |
+| Overnight + fixed | PER_NIGHT | Price for each charged night |
 
-```dotenv
-DATABASE_PROVIDER=postgres
-MEDIA_PROVIDER=local
-EMAIL_PROVIDER=disabled
-CACHE_ENABLED=false
-```
+Rules using another unit are rejected. A package update that would make an
+active rule incompatible is also rejected.
 
-`DATABASE_PROVIDER` is implemented, defaulting to `neon` when absent.
-`CACHE_ENABLED=false` already exists. `MEDIA_PROVIDER` is implemented, defaulting
-to `cloudinary` when absent; `EMAIL_PROVIDER` is implemented, defaulting to
-`resend` when absent.
-Preserve existing online deployment
-behavior when new settings are absent. Keep existing feature flags aligned with
-email selection and reject contradictory combinations clearly.
+Fixed day-tour guests above includedGuests continue to use the one active Basic
+Day Tour's resolved PER_GUEST rate for the same service date. Exactly one active
+Basic Day Tour remains required when an extra-guest charge applies.
 
-Provide a configurable local media directory and local public/API origins.
-Do not silently switch providers after a failure. An unreachable database or
-unwritable media volume must produce a useful failure without losing data.
+### Rule kinds and date semantics
 
-### Implementation milestones
+Two rule kinds are supported:
 
-#### 1. Provider configuration and local PostgreSQL
+- DATE_RANGE requires startDate and endDate and applies to every charged date in
+  the half-open interval [startDate, endDate).
+- WEEKDAY requires one weekday and may have optional effective startDate and
+  endDate. A null start is unbounded in the past, and a null end remains
+  effective until deactivated.
 
-- Inspect runtime, seed, script, and test adapter construction. Reuse a shared
-  selection mechanism where appropriate without unrelated refactoring.
-- Add standard PostgreSQL support while retaining the Neon deployment path.
-- Identify exact dependency additions, including the Prisma PostgreSQL adapter
-  and any required driver/types, and notify the user before changing package or
-  lockfiles. No dependency additions are approved by this planning document.
-- Apply existing migrations with `prisma migrate deploy` against the local
-  database. Inspect extension requirements and verify the selected image supports
-  all migrations and database constraints.
-- Reuse foundation/bootstrap seeding after checking repeat-run behavior. Existing
-  administrator credentials and operational data must not be overwritten on
-  routine startup. Keep bootstrap credentials out of images and source control.
+API weekday values are SUNDAY through SATURDAY. Persistence maps these to
+0 through 6, where 0 is Sunday. Charged dates remain PostgreSQL DATE values
+represented at UTC midnight, consistent with current code. Operating-time
+checks remain in Asia/Manila.
 
-Implementation record (2026-10-23):
+A permanent recurring rule is a WEEKDAY rule with no end date. It works for
+every package through the package's compatible unit:
 
-- Added a shared database-provider schema accepting `neon` and `postgres`,
-  defaulting to `neon` when absent and rejecting unsupported or blank values.
-  Runtime uses `DATABASE_URL`; seed modes use `DIRECT_URL`. Both use the same
-  adapter factory and never switch providers after an error.
-- Installed the user-approved direct dependency `@prisma/adapter-pg@7.9.1`,
-  matching the installed Prisma version. Its dependencies provide `pg` and
-  `@types/pg`; no separate direct driver/types dependencies were added. The local
-  PostgreSQL adapter uses a five-second connection-acquisition timeout. Adapter
-  selection needs no database schema migration.
-- Inspected initialization: bootstrap skips an existing superadmin rather than
-  replacing credentials; foundation preserves existing settings and additional
-  grants. Existing focused tests verify these behaviors with mocked persistence.
-- Existing migrations require `btree_gist`. Database image compatibility,
-  migration application, and repeat initialization passed against local
-  PostgreSQL. Database concurrency remains unverified in the offline
-  installation.
-- Existing reset and synthetic concurrency scripts remain Neon-only. Normal API
-  startup does not run migrations, seeds, resets, or demo account creation.
-- Focused provider/configuration/bootstrap/seed tests: 6 suites, 68 tests passed.
-  Full unit suite: 79 suites, 809 tests passed. Lint, build, and `git diff --check`
-  passed. Focused deep review found no material issues; adapter pool disposal was
-  checked.
-- Checks ran on host Node 26.8.1, outside the supported Node 22–24 range; supported
-  runtime, Docker, Windows/macOS, database, and disconnected acceptance evidence
-  remain outstanding. A complete offline installation is not yet available.
+- Overnight Every Sunday applies its PER_NIGHT amount to each Sunday night.
+- Fixed day-tour Every Sunday applies its PER_PACKAGE amount when the service
+  date is Sunday.
+- Basic Day Tour Every Sunday applies its PER_GUEST amount to each booked guest.
 
-#### 2. Persistent local media
+Each rule belongs to one package. Applying the same rule to multiple packages
+requires creating one rule per package.
 
-- Implement the existing media-provider interface for local uploads and deletes.
-- Inspect media ownership, metadata fields, DTOs, and URL validation across
-  catalog images and payment evidence. Make only necessary compatible changes;
-  add a migration only if the inspected storage model requires one.
-- Serve public images locally. Keep private proofs outside public static paths
-  and preserve the existing authorization and expiring-access guarantees.
-- Prevent path traversal and arbitrary file access; retain file validation,
-  ownership checks, safe naming, and cleanup behavior on failed writes.
-- Persist files in a dedicated Docker volume. Do not depend on Cloudinary or
-  remote URLs for newly created local records.
-- This milestone does not import online records or download existing cloud media.
+### Resolution precedence
 
-Implementation record (2026-10-23):
+For each charged date and compatible unit:
 
-- Added local JPEG/PNG/WebP uploads with validated dimensions and standard
-  metadata removal, generated UUID filenames, atomic publication without
-  overwrite, and failed-upload cleanup. Existing metadata fields are compatible;
-  no additional dependency was required; the gallery URL compatibility migration
-  is recorded below.
-- Local startup creates and probes app-managed public/private directories.
-  Unavailable directories fail startup; unavailable storage during operations
-  fails without pretending files were deleted. New files and directories use
-  restrictive permissions. Symlink directories/assets and arbitrary paths are
-  rejected.
-- Public image delivery and signed private proof delivery are implemented under
-  `/media/local`. Existing evidence routes retain authentication and permissions
-  before issuing five-minute HMAC capabilities. The URL cannot change its file,
-  format, or expiry without invalidating the signature. Cloudinary remains the
-  absent-setting default; no provider fallback or cloud import was added.
-- Image responses use validated MIME types, `nosniff`, `no-store`, and a resource
-  policy supporting the local frontend ports. Private URLs/referrers are redacted
-  from API request logs, including mixed-case route variants.
-- Added the [local media guide](../guides/local-media.md), linked it from the
-  canonical frontend guide and docs index, and documented provider settings in
-  `.env.example`. Developer `.local-media/` uploads are ignored by Git. Keep the
-  media directory outside the application image and do not expose it via another
-  static server; persistent Docker volume wiring is covered by milestone 4.
-- Focused media/configuration checks passed (98 tests before the final Adobe
-  color-marker regression was added). Final full unit suite passed: 82 suites,
-  853 tests. Final lint, build, and diff checks passed. Full HTTP E2E suite passed:
-  36 suites, 285 tests, including four real-filesystem local media route tests and
-  authorization through the existing refund evidence endpoint. HTTP tests needed
-  an authorized sandbox escape to bind temporary local ports; no live database
-  reads or writes were performed.
-- Focused deep review found and verified fixes for mixed-case signed-URL logging
-  and missing-directory deletion behavior. No unresolved material source finding
-  remains. Unit tests cover reopening retained files, expiry/tampering, namespace
-  separation, traversal/symlinks, atomic collision cleanup, metadata, and storage
-  failures.
-- Checks used host Node 26.8.1. Node 22–24, Docker/Windows/macOS volume persistence,
-  browser rendering (including EXIF orientation, CMYK, and animation), backup
-  restoration, and disconnected workflow acceptance remain unverified. Local
-  preparation does not perform EXIF autorotation; standard JPEG color-transform
-  markers are retained, while color profiles and metadata are removed.
-- Added a compatibility migration for the three catalog image tables. They now
-  accept HTTPS provider URLs and the validated loopback HTTP URLs emitted by the
-  local provider, covering package, accommodation, and equipment galleries.
-  Payment-account QR uploads already use the local provider without an
-  HTTPS-only database constraint, and private payment-evidence storage is
-  unchanged.
+1. Use the matching active DATE_RANGE rule.
+2. Otherwise use the matching active WEEKDAY rule.
+3. Otherwise use Package.basePrice as the regular price.
 
-#### 3. Disabled email workflows
+A rule replaces the regular price for that date and unit; it is not added to
+the base price. Inactive rules never participate.
 
-- Suppress provider calls when email is disabled and document affected routes.
-- Disable email-dependent password recovery and booking-management code flows
-  with clear API responses and frontend messaging. Do not introduce a weaker
-  verification bypass or disclose sensitive records.
-- Keep ordinary staff login and authorized staff account-management workflows.
-- Prevent futile notification retries or growing undeliverable queues in the
-  disabled configuration; define whether each notification type is retained
-  locally or skipped using current module behavior.
-- Retain the online email behavior when its provider/features are enabled.
+At most one active rule may match at each precedence level. Active date ranges
+for the same package/unit may not overlap. Active effective ranges for the same
+package/unit/weekday may not overlap. Adjacent half-open ranges are valid.
+A date-range rule may overlap a weekday rule because precedence is explicit.
+No manual priority field is needed.
 
-Implementation record (2026-10-23):
+For overnight stays, resolve every night in [startDate, endDate); checkout is
+not charged. The implementation must not perform one query per night.
 
-- Added `EMAIL_PROVIDER=resend|disabled`, defaulting to `resend` to preserve
-  existing online behavior. Disabled mode rejects password recovery,
-  booking-management OTPs, notification email, and the notification worker at
-  environment validation time.
-- Added runtime fail-closed checks before account or booking reads and before
-  any Resend request. In-app staff notifications remain local; guest/reviewer
-  email deliveries are not queued, and the worker does not inspect its email
-  outbox while disabled.
-- Kept authenticated staff booking amendments, cancellations, review decisions,
-  holds, and revision history behind their existing permission checks. Only the
-  public customer OTP and management-token paths require email verification.
-- Updated the authentication and booking-management API descriptions plus the
-  [local email guide](../guides/local-email.md) with the resulting `503`
-  behavior and local staff workflow. Online Resend behavior remains selected by
-  omission or `EMAIL_PROVIDER=resend`.
-- Targeted email/configuration tests passed: 151 tests. Final full unit suite
-  passed: 83 suites, 870 tests. Final lint and build passed, and the full HTTP
-  E2E suite passed: 36 suites, 285 tests. These checks used host Node 26.8.1;
-  live Resend behavior and disconnected browser operation remain unverified.
-- Focused deep auth/security review caught and the final source fixed the shared
-  booking gate scope and conditional Resend requirements. Staff booking changes
-  remain available offline; public email-OTP paths fail closed.
+### Rule lifecycle
 
-#### 4. Docker deployment and both frontends
+Rules are never hard-deleted. Staff deactivate them with a required reason, and
+the audit log retains the before/after values and reason. Reactivation is
+allowed through update, but compatibility and overlap checks run again.
+Repeating an update that leaves the same state is idempotent and creates no
+duplicate mutation.
 
-- Add a separate local Compose configuration with PostgreSQL, API, customer
-  frontend, and staff frontend, plus persistent database/media volumes.
-- Inspect both frontend repositories before deciding build contexts, Dockerfiles,
-  ports, and runtime versus build-time API settings. Confirm repository locations
-  and preserve unrelated changes before editing them.
-- Distinguish container-internal service addresses from browser-accessible local
-  URLs. Configure CORS and refresh cookies for the selected local origins.
-- Prefer loopback-only published ports for this single-device scope. Choose and
-  document local HTTP/HTTPS and cookie settings without weakening online security.
-- Remove or locally bundle runtime dependencies on external fonts, scripts,
-  images, CDNs, analytics, or other services in the required frontend workflows.
-- Add readiness checks and safe initialization ordering. Provide developer
-  start/stop/update commands; routine stop must retain volumes.
-- Support Windows Docker Desktop and macOS Docker Desktop. Verify compatibility
-  for AMD64 and ARM64 images; report any platform not actually tested.
+## Persistence design
 
-Implementation record (2026-10-23):
+### Package changes
 
-- Confirmed the frontend repositories at `../munimuni_resort_booking` (Vite
-  customer SPA, browser API base URL) and `../munimuni-resort-admin` (Next.js
-  staff dashboard, server-only backend proxy). Both repositories were clean
-  before the offline packaging changes.
-- Added `docker-compose.local.yaml` with PostgreSQL 17, an idempotent migration/
-  bootstrap initializer, the API, customer frontend, and staff frontend. The
-  API and both browser services bind to loopback ports 3001, 5173, and 3000;
-  PostgreSQL is internal-only. Named volumes retain database and local media
-  files across stop, rebuild, and device restart.
-- Added a Node 22 API image and inline Dockerfiles for the existing Vite and
-  Next.js repositories. The customer build embeds the browser-visible API URL;
-  the staff runtime proxy uses the internal `api` service address. Compose
-  readiness checks order PostgreSQL, initialization, API, and frontends.
-- Made frontend assets remote-first with local/system fallbacks: both frontends
-  request Google Fonts when online, the customer requests the Google Maps embed,
-  and staff login backgrounds request the remote image before the bundled
-  placeholder. Offline map rendering falls back to the local location card
-  after an offline event, load error, or timeout. User-clicked social/maps links
-  remain outbound actions and are not required for local workflows.
-- Added the [local Docker deployment guide](../guides/local-deployment.md), a
-  sanitized `docker/local.env.example`, and explicit volume-preserving startup,
-  update, backup, restore, and troubleshooting commands.
-- `docker compose config` and all four image builds passed with the sanitized
-  template. The local Docker engine is arm64. First-run migration/bootstrap,
-  repeat initialization, named-volume startup, API readiness, staff login and
-  refresh, public packages, and both frontend HTTP loads passed. The stack also
-  started with `--pull never`; this proves the prepared images are sufficient
-  for a no-pull restart, not a physically disconnected network run.
-- A full `down` without `--volumes` followed by `up --pull never` recreated all
-  containers and the seeded administrator still authenticated with HTTP 200.
-- After moving both frontend repositories to `/school` siblings, Compose resolved
-  the new build contexts, all four images rebuilt, and `up -d --pull never`
-  recreated the stack while retaining its database/media volumes. The API
-  readiness and public packages routes, customer home, staff login page, and
-  staff login/refresh smoke checks returned HTTP 200. A routine stop/start also
-  retained service health and route availability.
-- A browser automation surface was unavailable in this environment, so visual
-  browser rendering, form workflows, Windows/macOS Docker Desktop, and AMD64
-  coverage remain open. The host-side checks used Node 26.8.1 outside the
-  supported Node 22–24 range.
+- Keep Package.basePrice, make it required for every package, and store it as
+  Decimal(12,2).
+- Remove Package.weekdayPricePerGuest and Package.weekendPricePerGuest from
+  Prisma, PostgreSQL, DTOs, examples, and responses.
+- Keep Package.pricingMode. Package type plus pricing mode derives the unit.
+- Add Package.priceRules.
 
-#### 5. Backup, recovery, documentation, and acceptance
+### New enums and model
 
-- Provide explicit backup and restore commands for PostgreSQL and local media,
-  using a coordinated maintenance/backup procedure so records and files agree.
-- Restore only into an explicitly approved disposable target during verification.
-- Document first setup, bootstrap, startup, shutdown, update, disk/storage errors,
-  backup, restore, and the destructive nature of volume deletion.
-- Update `docs/frontend-integration-guide.md` for completed API/workflow changes
-  and `docs/README.md` with the local deployment guide.
-- Keep this plan current with completed milestones, verification, and blockers.
-  Archive it with the implementation record only after acceptance is established.
+Add these enums:
 
-Implementation record (2026-10-23):
+    PackagePriceUnit       PER_PACKAGE | PER_NIGHT | PER_GUEST
+    PackagePriceRuleKind   DATE_RANGE | WEEKDAY
+    PackagePriceRuleStatus ACTIVE | INACTIVE
 
-- The local deployment guide now provides coordinated database/media backup
-  streams and a separate Compose-project restore procedure. The restore example
-  requires an explicitly named disposable project and never uses the active
-  installation's volumes.
-- Backup commands use `pg_dump` from the PostgreSQL service and `tar` from the
-  API image, avoiding hard-coded volume names and working with the configured
-  Compose project name. A live smoke check produced a 254 KB SQL dump and a
-  valid media tar archive containing the public/private directories; the active
-  services were restarted afterward.
-- The first smoke-test SQL and media artifacts were restored into a separate
-  `munimuni-restore-test` project after waiting for PostgreSQL readiness. The
-  restored API reported database readiness and the seeded administrator logged
-  in with HTTP 200; that disposable project and its volumes were then removed.
-- Updated the documented `pg_dump` command with `--no-owner --no-privileges` so
-  a backup can restore into an independent local role. A fresh backup from the
-  active installation (259 KB SQL and 982 KB media archive) restored into a new
-  `munimuni-restore-proof` project without pulls. The imported database had no
-  pending migrations, repeat-safe seed completed, and the API readiness route
-  returned HTTP 200.
-- The recovery archive contained one public catalog image and one private proof.
-  The restored public image returned HTTP 200. A disposable superadmin used the
-  restored booking-payment review route to receive a five-minute local private
-  proof URL; redemption returned HTTP 200 and a tampered signature returned
-  HTTP 403. Disposable demo credentials and volumes were removed afterward.
+Add PackagePriceRule:
 
-### Verification and acceptance criteria
+    id          UUID primary key
+    packageId   UUID foreign key to Package; cascade on package deletion
+    name        VARCHAR(150), required
+    unit        PackagePriceUnit
+    amount      DECIMAL(12,2)
+    kind        PackagePriceRuleKind
+    startDate   DATE, nullable only as described for WEEKDAY
+    endDate     DATE, nullable only as described for WEEKDAY
+    dayOfWeek   SMALLINT, nullable for DATE_RANGE
+    status      PackagePriceRuleStatus, default ACTIVE
+    createdAt   TIMESTAMPTZ
+    updatedAt   TIMESTAMPTZ
 
-Run relevant lint, unit tests, build, and route/contract E2E checks. Use only an
-explicitly approved local/disposable database for database and concurrency tests.
-Critical authentication, private-media, and financial-impacting changes require
-a focused deep review under the repository's routing rules.
+Database checks enforce:
 
-Prove the following with internet disconnected after images and dependencies
-have been prepared:
+- amount is greater than zero;
+- dayOfWeek is null or from 0 through 6;
+- DATE_RANGE has both dates, no weekday, and startDate before endDate;
+- WEEKDAY has a weekday and, when both dates exist, startDate before endDate.
 
-- Cold startup of all services and fresh loads of both frontends succeed.
-- First-run initialization works; repeat initialization/startup preserves existing
-  credentials, records, and files.
-- Staff login, refresh, logout, permissions, and authorized account management work.
-- Required catalog operations, public quotes/availability, customer booking proof
-  submission, staff review, and walk-in booking work using local media and data.
-- Reservation payment recording, check-in/out, rentals, returns, and settlement
-  retain existing validation, idempotency, and concurrency protections.
-- Other required operational modules, including HRIS and housekeeping, work
-  against the same local database.
-- Public images render and private proofs remain accessible only through the
-  intended authorized/expiring flow. Cross-owner and traversal attempts fail.
-- Disabled email workflows give clear outcomes and make no external delivery calls.
-- Container recreation and device restart preserve database records and files.
-- A coordinated database/media backup restores successfully into a disposable
-  installation, including private-proof access and representative workflows.
-- Missing database, unavailable media storage, and invalid configuration fail
-  clearly without silently resetting or switching to online services.
+Use the existing btree_gist extension for partial exclusion constraints:
 
-Record source checks, automated tests, actual disconnected browser evidence,
-restore evidence, and platform coverage separately. Builds or mocked tests alone
-do not establish offline readiness. Physical banking/payment transfers remain
-external; the local system records staff-verified payments and proofs.
+- active DATE_RANGE rules exclude overlapping daterange values for the same
+  package and unit;
+- active WEEKDAY rules exclude overlapping bounded or unbounded effective
+  ranges for the same package, unit, and weekday.
 
-### Remaining implementation decisions
+Inactive rules may overlap. Reactivating one may return 409 Conflict. Add lookup
+indexes covering package, status, kind, unit, dates, and weekday. PostgreSQL is
+the final concurrency authority.
 
-- Frontend paths are confirmed as `../munimuni_resort_booking` and
-  `../munimuni-resort-admin` relative to the backend repository. The local
-  ports/origins are API `3001`, staff `3000`, and customer `5173`; PostgreSQL is
-  internal-only and uses PostgreSQL 17 Alpine.
-- Future dependency additions still require notification before installation.
-- The secure first-administrator setup is documented through the local
-  environment template and bootstrap flow. Password recovery remains
-  intentionally disabled in the offline installation.
-- Determine which Windows/macOS and AMD64/ARM64 environments are available for
-  actual verification; disclose remaining coverage gaps.
+### Reservation pricing evidence
 
-### Stop condition
+Add pricingBreakdown JSONB to Reservation. New reservations store the validated
+version-4 breakdown while retaining existing scalar price columns for
+compatibility, payment summaries, and reporting.
 
-Complete the independent single-device installation and the acceptance checks
-above. Do not add synchronization, client-side offline mutation queues, a desktop
-launcher, online data import, payment gateway automation, or unrelated features.
+Each breakdown entry contains:
+
+    {
+      "date": "2026-08-04",
+      "sourcePackageId": "uuid",
+      "sourcePackageName": "Family Overnight",
+      "ruleId": "uuid-or-null",
+      "ruleKind": "BASE",
+      "rateName": "Regular price",
+      "unit": "PER_NIGHT",
+      "unitPrice": "5000.00",
+      "quantity": 1,
+      "subtotal": "5000.00"
+    }
+
+ruleKind is BASE, DATE_RANGE, or WEEKDAY. Base entries have ruleId null.
+Fixed day-tour extra-guest entries identify Basic Day Tour as the source.
+
+Quantities are:
+
+- PER_PACKAGE: 1;
+- PER_NIGHT: 1 per breakdown date;
+- PER_GUEST: booked guest count, or only a fixed package's extra-guest count.
+
+Breakdown subtotals must equal packageSubtotal plus entranceSubtotal. Booking
+extras remain in their existing separate breakdown.
+
+## Migration and reset safety
+
+This milestone intentionally does not provide a production data backfill. The
+user approved resetting only the disposable development/testing database.
+
+The migration must fail explicitly if any package rows exist before it:
+
+1. Check packages and raise a descriptive PostgreSQL exception when nonempty.
+2. Add enums, rule table, checks, indexes, exclusion constraints, relations, and
+   the reservation breakdown column.
+3. Drop the legacy weekday/weekend columns.
+4. Make packages.base_price non-null.
+
+This guard prevents accidental deployment over existing package data. Do not
+run prisma/reset-testing.ts, prisma migrate reset, or equivalent commands until
+the exact database URL has been verified as non-production.
+
+After migration, update reset/testing fixtures:
+
+- Basic Day Tour basePrice becomes the old weekday value, currently 250.00.
+- Do not seed weekday/weekend rules; the operator will add them through the API.
+- Other packages retain their existing base prices.
+- Update every fixture, mock, and example containing legacy fields.
+
+If preserving real package rows becomes necessary, stop and create a separate
+reviewed backfill migration instead of removing the guard.
+
+## Staff API contract
+
+Use existing package permissions and nested routes:
+
+    GET   /api/v1/packages/:id/price-rules
+    POST  /api/v1/packages/:id/price-rules
+    PATCH /api/v1/packages/:id/price-rules/:ruleId
+
+- GET requires packages:read and lists active and inactive rules in a stable
+  order.
+- POST and PATCH require packages:update.
+- There is no hard-delete route. Remove sends PATCH with status INACTIVE and a
+  reason.
+- Reactivation sends PATCH with status ACTIVE.
+
+Inputs enforce:
+
+- required trimmed name, 1 through 150 characters;
+- positive decimal-string amount with at most two decimals;
+- package-compatible unit;
+- API weekday enum mapping;
+- required and forbidden fields for each kind;
+- valid half-open dates;
+- deactivation reason, trimmed and 1 through 1000 characters;
+- at least one PATCH field;
+- validation of the fully merged record, not only supplied PATCH fields.
+
+Responses use:
+
+- 400 for malformed input or incompatible package/unit shape;
+- 404 when the package or nested rule does not exist;
+- 409 for overlap, reactivation conflict, or a concurrent conflict.
+
+Amounts are returned as two-decimal strings. Rule responses expose status and
+timestamps but no internal provider data.
+
+Mutations invalidate the packages cache only after commit. Record:
+
+- PACKAGE_PRICE_RULE_CREATED;
+- PACKAGE_PRICE_RULE_UPDATED;
+- PACKAGE_PRICE_RULE_DEACTIVATED;
+- PACKAGE_PRICE_RULE_REACTIVATED.
+
+Audit details contain safe before/after values and the deactivation reason.
+
+Public and staff package catalog responses expose only the regular/base price.
+Date-dependent prices are returned by authoritative quotes, not calculated by
+the frontend.
+
+## Application architecture
+
+Keep catalog ownership in src/packages:
+
+- PackagePriceRulesController owns HTTP and permissions.
+- PackagePriceRulesService owns CRUD, merged validation, audit, cache, and
+  conflict translation.
+- PackageRateResolver owns read-only matching and breakdown construction.
+
+Export PackageRateResolver from PackagesModule and import PackagesModule into
+ReservationsModule. Packages does not import reservations, preserving one-way
+dependencies and avoiding a circular module import.
+
+The resolver accepts the caller's Prisma transaction/client so booking work
+remains in existing transactions. It loads all matching rules once and resolves
+dates in memory. Controllers remain thin. Database constraints remain
+authoritative for races.
+
+## Authoritative booking behavior
+
+Replace the existing weekday/weekend lookup in ReservationsService with the
+shared resolver.
+
+Apply it consistently to:
+
+- public quotes;
+- checkout/payment-request preparation;
+- staff checkout holds and staff booking flows;
+- walk-in creation;
+- payment-request review and reservation conversion;
+- booking-change previews and approved amendments.
+
+Holds and payment requests save the version-4 snapshot. Submission, review, and
+conversion use that snapshot and do not resolve current catalog rules again.
+Reservation creation copies the breakdown to Reservation.pricingBreakdown.
+Staff and public reservation responses expose the saved breakdown.
+
+### Amendment pricing
+
+Preserve historical pricing while handling changes:
+
+- Until approval, the existing reservation is untouched.
+- For the same package and charged date, reuse the saved breakdown's unit price
+  and source after catalog changes; recalculate only quantity.
+- Newly added charged dates resolve current active rules.
+- Removed charged dates leave the proposal.
+- Changing packages resolves all proposed dates using the new package's rules.
+- Fixed-package extra guests on an unchanged service date reuse the saved Basic
+  Day Tour unit price. A new service date resolves the current Basic rate.
+
+Approval saves a new version-4 breakdown, while revision history retains the
+prior state. Any increased balance continues to block check-in until paid.
+
+## Snapshot and response contract
+
+Extend bookingPaymentSnapshotSchema to version 4:
+
+- versions 1 through 3 remain parseable without a breakdown;
+- version 4 requires a nonempty validated breakdown;
+- all newly created pricing snapshots use version 4;
+- aggregate scalar fields remain unchanged;
+- public quote and reservation DTOs include the breakdown.
+
+Update Swagger and the frontend integration guide with:
+
+- regular/base catalog semantics;
+- rule routes and permissions;
+- half-open DATE_RANGE behavior;
+- permanent and bounded WEEKDAY rules;
+- date-range precedence;
+- mixed-rate overnight stays;
+- fixed-package extra-guest source pricing;
+- decimal strings and version-4 breakdowns;
+- the requirement to trust quote totals.
+
+## Implementation milestones
+
+### Milestone 1 — Schema and generated client
+
+1. Add Prisma enums, PackagePriceRule, package relation, required base price,
+   and reservation breakdown.
+2. Add guarded SQL migration, checks, indexes, and exclusion constraints.
+3. Regenerate Prisma client.
+4. Add focused schema checks without resetting a database.
+
+Exit: Prisma validation and generated build types succeed; SQL safety and
+constraints are reviewed.
+
+### Milestone 2 — Package contracts and rule management
+
+1. Remove legacy fields from package DTOs, selects, mappings, examples, and
+   tests; require basePrice for Basic Day Tours.
+2. Add rule DTOs, controller, service, Swagger examples, audit, cache handling,
+   and conflict translation.
+3. Enforce active-rule compatibility when package configuration changes.
+4. Test CRUD, merged PATCH validation, status transitions, overlap,
+   authorization, cache, and audit behavior.
+
+Exit: staff can manage rules safely.
+
+### Milestone 3 — Shared resolver and pricing breakdown
+
+1. Implement deterministic resolution and bulk rule loading.
+2. Add version-4 snapshot and breakdown schemas.
+3. Refactor Basic, fixed plus extra guest, and overnight pricing.
+4. Persist and expose breakdowns while preserving scalar totals.
+5. Test resolver behavior, totals, and absence of per-night query loops.
+
+Exit: authoritative quotes produce correct version-4 totals and explanations.
+
+### Milestone 4 — End-to-end booking workflows
+
+1. Update holds, requests, approval/conversion, staff holds, walk-ins, unified
+   booking views, and booking amendments.
+2. Confirm saved snapshots survive later rule edits.
+3. Confirm reservation conversion copies the held breakdown exactly.
+4. Update mocks, fixtures, notification examples, and version 1–3 compatibility.
+
+Exit: all booking paths produce or consume identical saved pricing.
+
+### Milestone 5 — Reset, documentation, and full verification
+
+1. Verify the target database is disposable development/testing data.
+2. Run the approved reset and migration only against that verified database.
+3. Set Basic Day Tour base price to 250.00 without recurring seed rules.
+4. Update frontend documentation, Swagger, fixture notes, and implementation
+   record.
+5. Run full verification.
+6. Archive the completed plan/record and update the plan index.
+
+Exit: schema, runtime, tests, API documentation, frontend handoff, and
+development data agree.
+
+## Verification matrix
+
+### Rule validation and concurrency
+
+- valid compatible rule for each package configuration;
+- incompatible units rejected;
+- malformed kind/date/weekday combinations rejected;
+- permanent, start-bounded, end-bounded, and fully bounded weekday rules;
+- same-specificity overlaps rejected under concurrent writes;
+- adjacent ranges accepted;
+- cross-kind overlap accepted with date-range precedence;
+- deactivation removes a rule from resolution;
+- conflicting reactivation rejected;
+- incompatible package configuration changes rejected.
+
+### Pricing
+
+- regular fallback;
+- Basic Day Tour per-guest period and recurring rates;
+- fixed day-tour package override plus Basic extra-guest rate;
+- overnight fallback;
+- overnight permanent weekday rates;
+- overnight stays crossing fallback, weekday, and period rates;
+- checkout date excluded;
+- decimal arithmetic and aggregate/breakdown equality;
+- no per-night query loop.
+
+### Workflow consistency
+
+- quote, hold, request, approval, reservation, staff booking, and walk-in totals
+  match;
+- later rule edits do not alter held or reserved totals;
+- amendments reuse unchanged dates and resolve new dates;
+- increased amendment balance blocks check-in until paid;
+- old snapshots remain readable;
+- cache invalidation and audit records are correct.
+
+### Commands
+
+Run proportionately by milestone and fully at completion:
+
+    npx prisma validate
+    npx prisma generate
+    npm run lint
+    npm test
+    npm run build
+    npm run test:e2e
+    git diff --check
+
+Run migration, exclusion, and concurrency checks only against the explicitly
+verified disposable database.
+
+## Risks and controls
+
+- **Accidental data loss:** guarded migration and database identity verification.
+- **Ambiguous prices:** compatibility checks, precedence, and exclusions.
+- **Historical repricing:** version-4 snapshots and reservation breakdowns.
+- **Workflow drift:** one exported resolver inside existing transactions.
+- **Frontend miscalculation:** regular catalog price plus authoritative quote.
+- **Performance:** bulk loading and in-memory nightly resolution.
+- **Module cycles:** one-way ReservationsModule to PackagesModule dependency.
+
+## Definition of done
+
+- Package rows and API contracts contain only the regular/base price.
+- Legacy weekday/weekend columns and fields are removed.
+- Staff can manage period and permanent/bounded weekday rules.
+- Conflicting active rules are rejected transactionally.
+- All booking paths share one resolver and produce consistent totals.
+- Holds and reservations retain immutable pricing evidence.
+- Snapshot versions 1 through 3 remain readable.
+- Approved development reset succeeds without recurring seed rules.
+- Tests, lint, build, E2E, migration checks, Swagger, frontend documentation,
+  and active-plan state are synchronized.
+
+## Stop condition
+
+Stop after this package price-rule milestone is implemented, verified, and
+archived. Do not add arrival-time extra-guest charging, promotions, coupons,
+holiday calendars, global rules, demand pricing, or payment automation.
