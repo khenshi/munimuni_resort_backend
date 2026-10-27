@@ -10,6 +10,9 @@ import {
   PublicPackagesController,
 } from './packages.controller';
 import { PackagesService } from './packages.service';
+import { PackagePriceRulesController } from './package-price-rules.controller';
+import { PackagePriceRulesService } from './package-price-rules.service';
+import { PackageRateResolver } from './package-rate-resolver';
 
 @Module({
   imports: [CatalogCacheModule, AuthModule, AuditModule, MediaModule],
@@ -17,7 +20,14 @@ import { PackagesService } from './packages.service';
     PackagesController,
     PublicPackagesController,
     PackageImagesController,
+    PackagePriceRulesController,
   ],
-  providers: [PackagesService, PackageImagesService],
+  providers: [
+    PackagesService,
+    PackageImagesService,
+    PackagePriceRulesService,
+    PackageRateResolver,
+  ],
+  exports: [PackageRateResolver],
 })
 export class PackagesModule {}

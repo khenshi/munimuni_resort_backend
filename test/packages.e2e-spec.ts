@@ -15,11 +15,17 @@ import {
 } from '../src/common/http/swagger-success.examples';
 import { PublicPackageResponseDto } from '../src/packages/dto/packages.dto';
 import { PackagesService } from '../src/packages/packages.service';
+import { PackagePriceRulesService } from '../src/packages/package-price-rules.service';
 
 describe('Staff package routes (e2e)', () => {
   let app: INestApplication<App>;
   let tokens: TokenService;
   let createdDto: unknown;
+  const rules = {
+    list: jest.fn().mockResolvedValue({ data: [] }),
+    create: jest.fn(),
+    update: jest.fn(),
+  };
   const packages = {
     create: jest.fn((_actor: unknown, dto: unknown) => {
       createdDto = dto;
@@ -29,9 +35,7 @@ describe('Staff package routes (e2e)', () => {
         slug: 'basic-day-tour',
         type: 'DAY_TOUR',
         pricingMode: 'PER_PERSON',
-        basePrice: null,
-        weekdayPricePerGuest: '250.00',
-        weekendPricePerGuest: '300.00',
+        basePrice: '250.00',
         includedGuests: null,
         maxGuests: null,
         requirements: [],
@@ -51,6 +55,8 @@ describe('Staff package routes (e2e)', () => {
     })
       .overrideProvider(AuthSessionService)
       .useValue({ validate: jest.fn().mockResolvedValue(undefined) })
+      .overrideProvider(PackagePriceRulesService)
+      .useValue(rules)
       .overrideProvider(PackagesService)
       .useValue(packages)
       .compile();
@@ -78,6 +84,34 @@ describe('Staff package routes (e2e)', () => {
       .get('/api/v1/packages')
       .set('Authorization', `Bearer ${token}`)
       .expect(403);
+  });
+
+  it('protects nested price-rule routes with package permissions', async () => {
+    const path = `/api/v1/packages/${PACKAGE_EXAMPLE.id}/price-rules`;
+    await request(app.getHttpServer()).get(path).expect(401);
+    const read = await accessToken(tokens, ['packages:read']);
+    await request(app.getHttpServer())
+      .get(path)
+      .set('Authorization', `Bearer ${read}`)
+      .expect(200)
+      .expect({ data: [] });
+    await request(app.getHttpServer())
+      .post(path)
+      .set('Authorization', `Bearer ${read}`)
+      .send({})
+      .expect(403);
+    const write = await accessToken(tokens, ['packages:update']);
+    await request(app.getHttpServer())
+      .post(path)
+      .set('Authorization', `Bearer ${write}`)
+      .send({
+        name: 'Sunday',
+        unit: 'PER_GUEST',
+        amount: '250.00',
+        kind: 'WEEKDAY',
+      })
+      .expect(400);
+    expect(rules.create).not.toHaveBeenCalled();
   });
 
   it('lists packages with read permission', async () => {
@@ -122,8 +156,7 @@ describe('Staff package routes (e2e)', () => {
         slug: 'BASIC-DAY-TOUR',
         type: 'DAY_TOUR',
         pricingMode: 'PER_PERSON',
-        weekdayPricePerGuest: '250.00',
-        weekendPricePerGuest: '300.00',
+        basePrice: '250.00',
       })
       .expect(201);
 
@@ -132,8 +165,7 @@ describe('Staff package routes (e2e)', () => {
       slug: 'basic-day-tour',
       type: 'DAY_TOUR',
       pricingMode: 'PER_PERSON',
-      weekdayPricePerGuest: '250.00',
-      weekendPricePerGuest: '300.00',
+      basePrice: '250.00',
       status: 'DRAFT',
       requirements: [],
       inclusions: [],

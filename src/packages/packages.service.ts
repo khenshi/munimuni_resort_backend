@@ -17,6 +17,7 @@ import {
 } from '../generated/prisma/enums';
 import { MediaImageResponseDto } from '../media/media.dto';
 import { PrismaService } from '../prisma/prisma.service';
+import { compatibleUnit } from './package-price-rules.service';
 import {
   CreatePackageDto,
   ListPackagesQueryDto,
@@ -48,8 +49,6 @@ const packageSelect = {
   type: true,
   pricingMode: true,
   basePrice: true,
-  weekdayPricePerGuest: true,
-  weekendPricePerGuest: true,
   includedGuests: true,
   maxGuests: true,
   status: true,
@@ -94,9 +93,7 @@ type RequirementInput = {
 type PackageConfiguration = {
   type: PackageType;
   pricingMode: PackagePricingMode;
-  basePrice: string | null;
-  weekdayPricePerGuest: string | null;
-  weekendPricePerGuest: string | null;
+  basePrice: string;
   includedGuests: number | null;
   maxGuests: number | null;
   status: PackageStatus;
@@ -122,9 +119,7 @@ export class PackagesService {
           await this.assertConfiguration(transaction, {
             type: dto.type,
             pricingMode: dto.pricingMode,
-            basePrice: dto.basePrice ?? null,
-            weekdayPricePerGuest: dto.weekdayPricePerGuest ?? null,
-            weekendPricePerGuest: dto.weekendPricePerGuest ?? null,
+            basePrice: dto.basePrice,
             includedGuests: dto.includedGuests ?? null,
             maxGuests: dto.maxGuests ?? null,
             status: dto.status,
@@ -139,8 +134,6 @@ export class PackagesService {
               type: dto.type,
               pricingMode: dto.pricingMode,
               basePrice: dto.basePrice,
-              weekdayPricePerGuest: dto.weekdayPricePerGuest,
-              weekendPricePerGuest: dto.weekendPricePerGuest,
               includedGuests: dto.includedGuests,
               maxGuests: dto.maxGuests,
               status: dto.status,
@@ -274,6 +267,7 @@ export class PackagesService {
     try {
       return await this.cache.afterCommit(['packages'], () =>
         this.prisma.$transaction(async (transaction) => {
+          await transaction.$queryRaw`SELECT id FROM packages WHERE id = ${id}::uuid FOR UPDATE`;
           const before = await transaction.package.findUnique({
             where: { id },
             select: packageSelect,
@@ -289,18 +283,7 @@ export class PackagesService {
           await this.assertConfiguration(transaction, {
             type: dto.type ?? before.type,
             pricingMode: dto.pricingMode ?? before.pricingMode,
-            basePrice:
-              dto.basePrice === undefined
-                ? (before.basePrice?.toFixed(2) ?? null)
-                : dto.basePrice,
-            weekdayPricePerGuest:
-              dto.weekdayPricePerGuest === undefined
-                ? (before.weekdayPricePerGuest?.toFixed(2) ?? null)
-                : dto.weekdayPricePerGuest,
-            weekendPricePerGuest:
-              dto.weekendPricePerGuest === undefined
-                ? (before.weekendPricePerGuest?.toFixed(2) ?? null)
-                : dto.weekendPricePerGuest,
+            basePrice: dto.basePrice ?? before.basePrice.toFixed(2),
             includedGuests:
               dto.includedGuests === undefined
                 ? before.includedGuests
@@ -310,6 +293,21 @@ export class PackagesService {
             status: dto.status ?? before.status,
             requirements,
           });
+
+          if (dto.type !== undefined || dto.pricingMode !== undefined) {
+            const unit = compatibleUnit(
+              dto.type ?? before.type,
+              dto.pricingMode ?? before.pricingMode,
+            );
+            const incompatible = await transaction.packagePriceRule.findFirst({
+              where: { packageId: id, status: 'ACTIVE', unit: { not: unit } },
+              select: { id: true },
+            });
+            if (incompatible)
+              throw new BadRequestException(
+                'Active price rules are incompatible with the package configuration',
+              );
+          }
 
           const after = await transaction.package.update({
             where: { id },
@@ -321,8 +319,6 @@ export class PackagesService {
               type: dto.type,
               pricingMode: dto.pricingMode,
               basePrice: dto.basePrice,
-              weekdayPricePerGuest: dto.weekdayPricePerGuest,
-              weekendPricePerGuest: dto.weekendPricePerGuest,
               includedGuests: dto.includedGuests,
               maxGuests: dto.maxGuests,
               status: dto.status,
@@ -375,9 +371,6 @@ export class PackagesService {
     const {
       type,
       pricingMode,
-      basePrice,
-      weekdayPricePerGuest,
-      weekendPricePerGuest,
       includedGuests,
       maxGuests,
       status,
@@ -407,44 +400,19 @@ export class PackagesService {
         );
       }
       if (pricingMode === PackagePricingMode.PER_PERSON) {
-        if (basePrice !== null) {
-          throw new BadRequestException(
-            'Basic day tours use weekday and weekend guest prices',
-          );
-        }
-        if (weekdayPricePerGuest === null || weekendPricePerGuest === null) {
-          throw new BadRequestException(
-            'Basic day tours require weekday and weekend guest prices',
-          );
-        }
         if (includedGuests !== null) {
           throw new BadRequestException(
             'Per-person day tours do not use included guests',
           );
         }
       } else {
-        if (basePrice === null) {
-          throw new BadRequestException(
-            'Fixed day-tour packages require a base price',
-          );
-        }
         if (includedGuests === null) {
           throw new BadRequestException(
             'Fixed day-tour packages require a good-for guest count',
           );
         }
-        if (weekdayPricePerGuest !== null || weekendPricePerGuest !== null) {
-          throw new BadRequestException(
-            'Fixed packages use the Basic Day Tour price for extra guests',
-          );
-        }
       }
     } else {
-      if (basePrice === null) {
-        throw new BadRequestException(
-          'Overnight packages require a base price',
-        );
-      }
       if (pricingMode !== PackagePricingMode.FIXED) {
         throw new BadRequestException('Overnight packages use fixed pricing');
       }
@@ -456,11 +424,6 @@ export class PackagesService {
       if (maxGuests === null) {
         throw new BadRequestException(
           'Overnight packages require a maximum guest count',
-        );
-      }
-      if (weekdayPricePerGuest !== null || weekendPricePerGuest !== null) {
-        throw new BadRequestException(
-          'Overnight packages do not charge entrance prices',
         );
       }
       if (requirements.length === 0) {
@@ -527,9 +490,7 @@ export class PackagesService {
       description: record.description,
       type: record.type,
       pricingMode: record.pricingMode,
-      basePrice: record.basePrice?.toFixed(2) ?? null,
-      weekdayPricePerGuest: record.weekdayPricePerGuest?.toFixed(2) ?? null,
-      weekendPricePerGuest: record.weekendPricePerGuest?.toFixed(2) ?? null,
+      basePrice: record.basePrice.toFixed(2),
       includedGuests: record.includedGuests,
       maxGuests: record.maxGuests,
       status: record.status,
@@ -565,8 +526,6 @@ export class PackagesService {
       type: response.type,
       pricingMode: response.pricingMode,
       basePrice: response.basePrice,
-      weekdayPricePerGuest: response.weekdayPricePerGuest,
-      weekendPricePerGuest: response.weekendPricePerGuest,
       includedGuests: response.includedGuests,
       maxGuests: response.maxGuests,
       requirements: response.requirements.map(
@@ -616,9 +575,7 @@ export class PackagesService {
       slug: record.slug,
       type: record.type,
       pricingMode: record.pricingMode,
-      basePrice: record.basePrice?.toFixed(2) ?? null,
-      weekdayPricePerGuest: record.weekdayPricePerGuest?.toFixed(2) ?? null,
-      weekendPricePerGuest: record.weekendPricePerGuest?.toFixed(2) ?? null,
+      basePrice: record.basePrice.toFixed(2),
       includedGuests: record.includedGuests,
       maxGuests: record.maxGuests,
       status: record.status,

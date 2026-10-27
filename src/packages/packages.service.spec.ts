@@ -21,11 +21,14 @@ describe('PackagesService', () => {
   const database = {
     package: {
       create: jest.fn(),
+      update: jest.fn(),
       findMany: jest.fn(),
       count: jest.fn(),
       findUnique: findPackage,
       findFirst: jest.fn(),
     },
+    packagePriceRule: { findFirst: jest.fn() },
+    $queryRaw: jest.fn(),
     accommodationType: {
       findMany: jest.fn(),
     },
@@ -61,6 +64,36 @@ describe('PackagesService', () => {
     );
   });
 
+  it('rejects changing a package unit while an active rule is incompatible', async () => {
+    findPackage.mockResolvedValue({
+      id: 'package',
+      type: 'DAY_TOUR',
+      pricingMode: 'PER_PERSON',
+      basePrice: new Prisma.Decimal('250'),
+      includedGuests: null,
+      maxGuests: null,
+      status: 'DRAFT',
+      requirements: [],
+    });
+    database.packagePriceRule.findFirst.mockResolvedValue({ id: 'rule' });
+    await expect(
+      service.update(
+        actor,
+        'package',
+        { pricingMode: 'FIXED', includedGuests: 2 },
+        context,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(database.package.update).not.toHaveBeenCalled();
+    expect(database.packagePriceRule.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          unit: { not: 'PER_PACKAGE' },
+        }) as unknown,
+      }),
+    );
+  });
+
   it('creates an entrance-only day tour without accommodations or inclusions', async () => {
     database.package.create.mockResolvedValue({
       id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
@@ -70,9 +103,7 @@ describe('PackagesService', () => {
       description: null,
       type: 'DAY_TOUR',
       pricingMode: 'PER_PERSON',
-      basePrice: null,
-      weekdayPricePerGuest: new Prisma.Decimal('250.00'),
-      weekendPricePerGuest: new Prisma.Decimal('300.00'),
+      basePrice: new Prisma.Decimal('250.00'),
       includedGuests: null,
       maxGuests: null,
       status: 'DRAFT',
@@ -90,8 +121,7 @@ describe('PackagesService', () => {
         slug: 'basic-day-tour',
         type: 'DAY_TOUR',
         pricingMode: 'PER_PERSON',
-        weekdayPricePerGuest: '250.00',
-        weekendPricePerGuest: '300.00',
+        basePrice: '250.00',
         status: 'DRAFT',
         requirements: [],
         inclusions: [],
@@ -99,9 +129,7 @@ describe('PackagesService', () => {
       context,
     );
 
-    expect(result.basePrice).toBeNull();
-    expect(result.weekdayPricePerGuest).toBe('250.00');
-    expect(result.weekendPricePerGuest).toBe('300.00');
+    expect(result.basePrice).toBe('250.00');
     expect(database.accommodationType.findMany).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -122,8 +150,7 @@ describe('PackagesService', () => {
       type: 'DAY_TOUR',
       pricingMode: 'FIXED',
       basePrice: new Prisma.Decimal('2500.00'),
-      weekdayPricePerGuest: null,
-      weekendPricePerGuest: null,
+
       includedGuests: 10,
       maxGuests: null,
       status: 'DRAFT',
@@ -254,9 +281,7 @@ describe('PackagesService', () => {
       description: null,
       type: 'DAY_TOUR',
       pricingMode: 'PER_PERSON',
-      basePrice: null,
-      weekdayPricePerGuest: new Prisma.Decimal('250.00'),
-      weekendPricePerGuest: new Prisma.Decimal('300.00'),
+      basePrice: new Prisma.Decimal('250.00'),
       includedGuests: null,
       maxGuests: null,
       status: 'ACTIVE',
@@ -358,8 +383,7 @@ describe('PackagesService', () => {
       type: 'OVERNIGHT',
       pricingMode: 'FIXED',
       basePrice: new Prisma.Decimal('12500.00'),
-      weekdayPricePerGuest: null,
-      weekendPricePerGuest: null,
+
       includedGuests: null,
       maxGuests: 8,
       status: 'ACTIVE',

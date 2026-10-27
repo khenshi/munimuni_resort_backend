@@ -33,9 +33,7 @@ const packageFields = z.object({
   description: nullableText(3000),
   type: packageType,
   pricingMode,
-  basePrice: money.nullable().optional(),
-  weekdayPricePerGuest: money.nullable().optional(),
-  weekendPricePerGuest: money.nullable().optional(),
+  basePrice: money,
   includedGuests: z.number().int().min(1).max(1000).nullable().optional(),
   maxGuests: z.number().int().min(1).max(100).nullable().optional(),
   status: packageStatus,
@@ -79,27 +77,6 @@ const validatePackageRules = (
       });
     }
     if (data.pricingMode === 'PER_PERSON') {
-      if (data.basePrice !== null && data.basePrice !== undefined) {
-        context.addIssue({
-          code: 'custom',
-          path: ['basePrice'],
-          message: 'Basic day tours use weekday and weekend guest prices',
-        });
-      }
-      if (!data.weekdayPricePerGuest) {
-        context.addIssue({
-          code: 'custom',
-          path: ['weekdayPricePerGuest'],
-          message: 'Basic day tours require a weekday guest price',
-        });
-      }
-      if (!data.weekendPricePerGuest) {
-        context.addIssue({
-          code: 'custom',
-          path: ['weekendPricePerGuest'],
-          message: 'Basic day tours require a weekend guest price',
-        });
-      }
       if (data.includedGuests !== null && data.includedGuests !== undefined) {
         context.addIssue({
           code: 'custom',
@@ -108,13 +85,6 @@ const validatePackageRules = (
         });
       }
     } else {
-      if (!data.basePrice) {
-        context.addIssue({
-          code: 'custom',
-          path: ['basePrice'],
-          message: 'Fixed day-tour packages require a base price',
-        });
-      }
       if (data.includedGuests === null || data.includedGuests === undefined) {
         context.addIssue({
           code: 'custom',
@@ -122,24 +92,9 @@ const validatePackageRules = (
           message: 'Fixed day-tour packages require a good-for guest count',
         });
       }
-      if (data.weekdayPricePerGuest || data.weekendPricePerGuest) {
-        context.addIssue({
-          code: 'custom',
-          path: ['weekdayPricePerGuest'],
-          message:
-            'Fixed packages use the Basic Day Tour price for extra guests',
-        });
-      }
     }
   }
   if (data.type === 'OVERNIGHT') {
-    if (!data.basePrice) {
-      context.addIssue({
-        code: 'custom',
-        path: ['basePrice'],
-        message: 'Overnight packages require a base price',
-      });
-    }
     if (data.pricingMode !== 'FIXED') {
       context.addIssue({
         code: 'custom',
@@ -159,13 +114,6 @@ const validatePackageRules = (
         code: 'custom',
         path: ['maxGuests'],
         message: 'Overnight packages require a maximum guest count',
-      });
-    }
-    if (data.weekdayPricePerGuest || data.weekendPricePerGuest) {
-      context.addIssue({
-        code: 'custom',
-        path: ['weekdayPricePerGuest'],
-        message: 'Overnight packages do not charge entrance prices',
       });
     }
     if (data.requirements.length === 0) {
@@ -226,9 +174,7 @@ const packageResponse = z.object({
   description: z.string().nullable(),
   type: packageType,
   pricingMode,
-  basePrice: z.string().nullable(),
-  weekdayPricePerGuest: z.string().nullable(),
-  weekendPricePerGuest: z.string().nullable(),
+  basePrice: z.string(),
   includedGuests: z.number().int().positive().nullable(),
   maxGuests: z.number().int().positive().nullable(),
   status: packageStatus,
