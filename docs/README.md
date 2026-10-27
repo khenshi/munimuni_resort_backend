@@ -3,7 +3,8 @@
 Start with the repository-wide [agent instructions](../AGENTS.md) and the
 [current plan](./plans/current.md).
 
-- [Frontend integration guide](./frontend-integration-guide.md) — current frontend contract guides
+- [Seasonal pricing integration guide](./frontend-integrations/seasonal-pricing.md) — package rules, quotes, and amendment pricing
+- [Voucher integration guide](./frontend-integrations/vouchers.md) — voucher management, discount calculation, and booking/payment integration
 - [Finished housekeeping inventory guide](./frontend-integrations/archived/housekeeping-inventory.md) — available/in-use balances, room and processing holdings, consumption, and returns
 - [Finished rental equipment guide](./frontend-integrations/archived/rental-equipment.md) — rental-only catalog, required rates, and Admin migration checklist
 
