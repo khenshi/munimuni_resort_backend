@@ -55,6 +55,9 @@ export const PUBLIC_RESERVATION_QUOTE_EXAMPLE = {
     packageSubtotal: '37500.00',
     entranceSubtotal: '0.00',
     extrasSubtotal: '500.00',
+    voucher: null,
+    discountAmount: '0.00',
+    discountAllocations: [],
     totalAmount: '38000.00',
   },
   extras: [
@@ -137,6 +140,9 @@ export const PUBLIC_RESERVATION_EXAMPLE = {
     packageSubtotal: '0.00',
     entranceSubtotal: '1200.00',
     extrasSubtotal: '0.00',
+    voucher: null,
+    discountAmount: '0.00',
+    discountAllocations: [],
     totalAmount: '1200.00',
   },
   paymentSummary: {

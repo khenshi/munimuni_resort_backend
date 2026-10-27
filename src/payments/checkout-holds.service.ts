@@ -214,6 +214,11 @@ export class CheckoutHoldsService {
           },
           select: holdSelect,
         });
+        await this.reservations.reserveVoucherForHold(
+          transaction,
+          snapshot,
+          record.id,
+        );
         await this.audit.record(
           {
             action: 'checkout_hold.created',
@@ -312,6 +317,11 @@ export class CheckoutHoldsService {
         },
         select: holdSelect,
       });
+      await this.reservations.releaseVoucherForCheckoutHold(
+        transaction,
+        hold.id,
+        'Checkout hold cancelled',
+      );
       await this.audit.record(
         {
           action: 'checkout_hold.cancelled',
@@ -388,6 +398,7 @@ export class CheckoutHoldsService {
       dto.phone,
       dto.specialRequests ?? null,
       dto.selectedExtras,
+      dto.voucherCode ?? null,
       dto.paymentOption ?? 'FULL',
     ];
     const input = scope === 'PUBLIC' ? values : [scope, ...values];

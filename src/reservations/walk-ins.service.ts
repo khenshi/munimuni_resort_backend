@@ -307,6 +307,7 @@ export class WalkInsService {
           dto.phone,
           dto.specialRequests ?? null,
           dto.selectedExtras,
+          dto.voucherCode ?? null,
           dto.quotedTotalAmount,
           dto.amount,
           dto.method,

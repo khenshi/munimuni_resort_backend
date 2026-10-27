@@ -103,6 +103,32 @@ enum PackageStatus {
   INACTIVE
 }
 
+enum VoucherStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum VoucherDiscountType {
+  PERCENTAGE
+  AMOUNT
+}
+
+enum VoucherApplicationBasis {
+  SUBTOTAL
+  PER_NIGHT
+}
+
+enum VoucherChargeScope {
+  PACKAGE_ONLY
+  PACKAGE_AND_EXTRAS
+}
+
+enum VoucherRedemptionStatus {
+  HELD
+  CONSUMED
+  RELEASED
+}
+
 enum BookingExtraStatus {
   ACTIVE
   INACTIVE
@@ -489,6 +515,7 @@ model Package {
   maxGuests              Int?                              @map("max_guests")
   status                 PackageStatus                     @default(DRAFT)
   priceRules             PackagePriceRule[]
+  voucherTargets         VoucherPackageTarget[]
   requirements           PackageAccommodationRequirement[]
   inclusions             PackageInclusion[]
   images                 PackageImage[]
@@ -519,6 +546,61 @@ model PackagePriceRule {
 
   @@index([packageId, status, kind, unit, startDate, endDate, dayOfWeek], map: "package_price_rules_lookup_idx")
   @@map("package_price_rules")
+}
+
+model Voucher {
+  id               String                  @id @default(uuid()) @db.Uuid
+  code             String                  @unique @db.VarChar(64)
+  name             String                  @db.VarChar(150)
+  status           VoucherStatus           @default(ACTIVE)
+  discountType     VoucherDiscountType     @map("discount_type")
+  value            Decimal                 @db.Decimal(12, 2)
+  applicationBasis VoucherApplicationBasis @map("application_basis")
+  chargeScope      VoucherChargeScope      @map("charge_scope")
+  packageType      PackageType?            @map("package_type")
+  startsAt         DateTime?               @map("starts_at") @db.Timestamptz(3)
+  endsAt           DateTime?               @map("ends_at") @db.Timestamptz(3)
+  targets          VoucherPackageTarget[]
+  redemptions      VoucherRedemption[]
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status, startsAt, endsAt])
+  @@map("vouchers")
+}
+
+model VoucherPackageTarget {
+  voucherId String  @map("voucher_id") @db.Uuid
+  packageId String  @map("package_id") @db.Uuid
+  voucher   Voucher @relation(fields: [voucherId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  package   Package @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([voucherId, packageId])
+  @@index([packageId])
+  @@map("voucher_package_targets")
+}
+
+model VoucherRedemption {
+  id              String                  @id @default(uuid()) @db.Uuid
+  voucherId       String                  @map("voucher_id") @db.Uuid
+  voucher         Voucher                 @relation(fields: [voucherId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  status          VoucherRedemptionStatus
+  checkoutHoldId  String?                 @unique @map("checkout_hold_id") @db.Uuid
+  checkoutHold    CheckoutHold?           @relation(fields: [checkoutHoldId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  reservationId   String?                 @map("reservation_id") @db.Uuid
+  reservation     Reservation?            @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  bookingChangeId String?                 @map("booking_change_id") @db.Uuid
+  bookingChange   BookingChange?          @relation(fields: [bookingChangeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  heldAt          DateTime?               @map("held_at") @db.Timestamptz(3)
+  consumedAt      DateTime?               @map("consumed_at") @db.Timestamptz(3)
+  releasedAt      DateTime?               @map("released_at") @db.Timestamptz(3)
+  releaseReason   String?                 @map("release_reason") @db.VarChar(500)
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([voucherId, status])
+  @@index([reservationId])
+  @@index([bookingChangeId])
+  @@map("voucher_redemptions")
 }
 
 model BookingExtra {
@@ -581,6 +663,7 @@ model GuestProfile {
 }
 
 model Reservation {
+  voucherRedemptions VoucherRedemption[]
   completedBookingSales Decimal? @map("completed_booking_sales") @db.Decimal(12,2)
   completedRentalSales Decimal? @map("completed_rental_sales") @db.Decimal(12,2)
   bookingType               BookingType                           @default(ADVANCE_RESERVATION) @map("booking_type")
@@ -615,6 +698,8 @@ model Reservation {
   includedGuests            Int?                                  @map("included_guests")
   chargedEntranceGuestCount Int                                   @default(0) @map("charged_entrance_guest_count")
   pricingBreakdown          Json?                                 @map("pricing_breakdown") @db.JsonB
+  discountAmount            Decimal                               @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  voucherSnapshot           Json?                                 @map("voucher_snapshot") @db.JsonB
   packageSubtotal           Decimal                               @map("package_subtotal") @db.Decimal(12, 2)
   entranceSubtotal          Decimal                               @map("entrance_subtotal") @db.Decimal(12, 2)
   extrasSubtotal            Decimal                               @default(0) @map("extras_subtotal") @db.Decimal(12, 2)
@@ -814,6 +899,7 @@ model ReservationUnitOccupancy {
 }
 
 model CheckoutHold {
+  voucherRedemption VoucherRedemption?
   id                     String                   @id @default(uuid()) @db.Uuid
   reference              String                   @unique @db.VarChar(40)
   status                 CheckoutHoldStatus       @default(ACTIVE)
@@ -1613,6 +1699,7 @@ model BookingChangePreview {
   @@map("booking_change_previews")
 }
 model BookingChange {
+  voucherRedemptions VoucherRedemption[]
   feeQuote Json? @map("fee_quote")
   id String @id @default(uuid()) @db.Uuid
   reservationId String @map("reservation_id") @db.Uuid

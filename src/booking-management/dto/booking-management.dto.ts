@@ -4,6 +4,7 @@ import { guestPhoneInputSchema } from '../../guests/guest-normalization';
 import { bookingExtraSelectionsSchema } from '../../reservations/dto/reservations.dto';
 import { stayTimePolicySchema } from '../../reservations/stay-schedule';
 import { bookingPaymentPublicSnapshotSchema } from '../../reservations/booking-payment-snapshot';
+import { voucherCodeSchema } from '../../vouchers/dto/vouchers.dto';
 const uuid = z.uuid();
 const reason = z.string().trim().min(1).max(1000);
 const money = z.string().regex(/^(?:0|[1-9]\d{0,9})\.\d{2}$/);
@@ -66,6 +67,7 @@ export const detailsSchema = z
     phone: guestPhoneInputSchema,
     specialRequests: z.string().trim().max(2000).nullable().optional(),
     selectedExtras: bookingExtraSelectionsSchema,
+    voucherCode: voucherCodeSchema.nullable().optional(),
   })
   .strict()
   .refine((v) => !v.endDate || v.endDate > v.startDate, {

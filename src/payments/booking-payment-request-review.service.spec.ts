@@ -77,6 +77,7 @@ function pendingRequest(): ReviewRecord {
     reservation: null,
     payment: null,
     checkoutHold: {
+      id: 'b5dd8f90-a0c1-4e34-9c78-01cb4d5e9f12',
       reference: 'HOLD-0123456789ABCDEF',
       status: 'CONVERTED',
       expiresAt: new Date('2099-10-01T00:10:00.000Z'),
@@ -206,6 +207,7 @@ describe('BookingPaymentRequestReviewService', () => {
       snapshot,
       actor,
       {},
+      record.checkoutHold.id,
     );
     expect(database.payment.create).toHaveBeenCalledTimes(1);
     expect(notifications.publish).toHaveBeenCalledWith(

@@ -35,6 +35,8 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { GuestProfilesService } from '../guests/guest-profiles.service';
 import { SettingsService } from '../settings/settings.service';
+import { PricingVoucher, VouchersService } from '../vouchers/vouchers.service';
+import { VoucherRedemptionsService } from '../vouchers/voucher-redemptions.service';
 import {
   calculatePaymentSummary,
   paymentSummaryPaymentsSelect,
@@ -52,6 +54,7 @@ import {
 import {
   BookingPaymentSnapshot,
   bookingPaymentSnapshotSchema,
+  voucherEvidenceSchema,
   snapshotStayTimes,
 } from './booking-payment-snapshot';
 
@@ -122,6 +125,8 @@ const reservationSelect = {
   packageSubtotal: true,
   entranceSubtotal: true,
   extrasSubtotal: true,
+  discountAmount: true,
+  voucherSnapshot: true,
   ...bookingFinancialSelect,
   totalAmount: true,
   paymentOption: true,
@@ -178,6 +183,8 @@ export class ReservationsService {
     private readonly audit: AuditService,
     private readonly guestProfiles: GuestProfilesService,
     private readonly settings: SettingsService,
+    private readonly vouchers: VouchersService,
+    private readonly voucherRedemptions: VoucherRedemptionsService,
     @Optional() private readonly notifications?: NotificationPublisherService,
     @Optional()
     private readonly rates: PackageRateResolver = new PackageRateResolver(),
@@ -233,9 +240,10 @@ export class ReservationsService {
       dto.guestCount,
       dto.selectedExtras,
       saved,
+      dto.voucherCode,
     );
     const snapshot = bookingPaymentSnapshotSchema.parse({
-      version: 4,
+      version: 5,
       schedule:
         packageRecord.type === PackageType.OVERNIGHT
           ? {
@@ -292,6 +300,9 @@ export class ReservationsService {
         packageSubtotal: pricing.packageSubtotal.toFixed(2),
         entranceSubtotal: pricing.entranceSubtotal.toFixed(2),
         extrasSubtotal: pricing.extrasSubtotal.toFixed(2),
+        voucher: pricing.voucher,
+        discountAmount: pricing.discountAmount.toFixed(2),
+        discountAllocations: pricing.discountAllocations,
         totalAmount: pricing.totalAmount.toFixed(2),
       },
       policy: {
@@ -344,10 +355,16 @@ export class ReservationsService {
         where: { checkoutHoldId: hold.id, blocksAvailability: true },
         data: { blocksAvailability: false },
       });
-      await transaction.checkoutHold.updateMany({
+      const expired = await transaction.checkoutHold.updateMany({
         where: { id: hold.id, status: 'ACTIVE', expiresAt: { lte: now } },
         data: { status: 'EXPIRED', expiredAt: now },
       });
+      if (expired.count)
+        await this.releaseVoucherForCheckoutHold(
+          transaction,
+          hold.id,
+          'Checkout hold expired',
+        );
     }
   }
 
@@ -418,6 +435,7 @@ export class ReservationsService {
     snapshot: BookingPaymentSnapshot,
     bookingType: 'ADVANCE_RESERVATION' | 'WALK_IN',
     context: SessionContext,
+    origin: { checkoutHoldId?: string; bookingChangeId?: string } = {},
   ) {
     if (bookingType === 'ADVANCE_RESERVATION' && !snapshot.contact.email)
       throw new ConflictException(
@@ -457,6 +475,14 @@ export class ReservationsService {
         packageSubtotal: snapshot.pricing.packageSubtotal,
         entranceSubtotal: snapshot.pricing.entranceSubtotal,
         extrasSubtotal: snapshot.pricing.extrasSubtotal,
+        discountAmount: snapshot.pricing.discountAmount ?? '0.00',
+        voucherSnapshot: snapshot.pricing.voucher
+          ? {
+              ...snapshot.pricing.voucher,
+              discountAmount: snapshot.pricing.discountAmount ?? '0.00',
+              discountAllocations: snapshot.pricing.discountAllocations ?? [],
+            }
+          : Prisma.DbNull,
         totalAmount: snapshot.pricing.totalAmount,
         paymentOption: snapshot.policy.fullPaymentRequired
           ? 'FULL'
@@ -497,6 +523,12 @@ export class ReservationsService {
         },
       },
     });
+    await this.consumeVoucherForReservation(
+      transaction,
+      snapshot,
+      created.id,
+      origin,
+    );
     await transaction.bookingRevision.create({
       data: {
         reservationId: created.id,
@@ -516,6 +548,7 @@ export class ReservationsService {
     snapshot: BookingPaymentSnapshot,
     actor: AccessTokenPayload,
     context: SessionContext,
+    checkoutHoldId?: string,
   ): Promise<{ id: string; bookingReference: string }> {
     const holds = await this.lockPaymentRequestHolds(
       transaction,
@@ -574,6 +607,7 @@ export class ReservationsService {
       snapshot,
       'ADVANCE_RESERVATION',
       context,
+      { checkoutHoldId },
     );
     for (const hold of holds) {
       const requirement = record.accommodationRequirements.find(
@@ -684,6 +718,7 @@ export class ReservationsService {
       snapshot,
       'ADVANCE_RESERVATION',
       context,
+      { checkoutHoldId: holdId },
     );
     for (const hold of holds) {
       const requirement = record.accommodationRequirements.find(
@@ -737,6 +772,16 @@ export class ReservationsService {
       where: { bookingPaymentRequestId: requestId, blocksAvailability: true },
       data: { blocksAvailability: false },
     });
+    const request = await transaction.bookingPaymentRequest.findUnique({
+      where: { id: requestId },
+      select: { checkoutHoldId: true },
+    });
+    if (request)
+      await this.releaseVoucherForCheckoutHold(
+        transaction,
+        request.checkoutHoldId,
+        'Payment request rejected',
+      );
   }
 
   async replacePaymentRequestAssignments(
@@ -1044,6 +1089,8 @@ export class ReservationsService {
         endDate,
         dto.guestCount,
         dto.selectedExtras,
+        undefined,
+        dto.voucherCode,
       );
 
       return {
@@ -1079,6 +1126,9 @@ export class ReservationsService {
           packageSubtotal: pricing.packageSubtotal.toFixed(2),
           entranceSubtotal: pricing.entranceSubtotal.toFixed(2),
           extrasSubtotal: pricing.extrasSubtotal.toFixed(2),
+          voucher: pricing.voucher,
+          discountAmount: pricing.discountAmount.toFixed(2),
+          discountAllocations: pricing.discountAllocations,
           totalAmount: pricing.totalAmount.toFixed(2),
         },
         extras: pricing.extras,
@@ -1419,6 +1469,48 @@ export class ReservationsService {
     });
   }
 
+  async reserveVoucherForHold(
+    transaction: Prisma.TransactionClient,
+    snapshot: BookingPaymentSnapshot,
+    checkoutHoldId: string,
+  ): Promise<void> {
+    const voucherId = snapshot.pricing.voucher?.id;
+    if (voucherId)
+      await this.voucherRedemptions.reserve(
+        transaction,
+        voucherId,
+        checkoutHoldId,
+      );
+  }
+
+  async consumeVoucherForReservation(
+    transaction: Prisma.TransactionClient,
+    snapshot: BookingPaymentSnapshot,
+    reservationId: string,
+    origin: { checkoutHoldId?: string; bookingChangeId?: string } = {},
+  ): Promise<void> {
+    const voucherId = snapshot.pricing.voucher?.id;
+    if (voucherId)
+      await this.voucherRedemptions.consume(
+        transaction,
+        voucherId,
+        reservationId,
+        origin,
+      );
+  }
+
+  async releaseVoucherForCheckoutHold(
+    transaction: Prisma.TransactionClient,
+    checkoutHoldId: string,
+    reason: string,
+  ): Promise<void> {
+    await this.voucherRedemptions.releaseForCheckoutHolds(
+      transaction,
+      [checkoutHoldId],
+      reason,
+    );
+  }
+
   private async calculatePricing(
     database: ReservationDatabase,
     packageRecord: ReservationPackage,
@@ -1427,6 +1519,7 @@ export class ReservationsService {
     guestCount: number,
     selectedExtras: Array<{ extraId: string; quantity?: number }> = [],
     saved?: BookingPaymentSnapshot,
+    voucherCode?: string | null,
   ): Promise<{
     breakdown: PricingEntry[];
     packageBasePrice: Prisma.Decimal | null;
@@ -1434,8 +1527,15 @@ export class ReservationsService {
     chargedEntranceGuestCount: number;
     packageSubtotal: Prisma.Decimal;
     entranceSubtotal: Prisma.Decimal;
-    totalAmount: Prisma.Decimal;
     extrasSubtotal: Prisma.Decimal;
+    voucher: ReturnType<VouchersService['pricingSnapshot']> | null;
+    discountAmount: Prisma.Decimal;
+    discountAllocations: Array<{
+      date: string | null;
+      eligibleAmount: string;
+      discountAmount: string;
+    }>;
+    totalAmount: Prisma.Decimal;
     extras: Array<{
       id: string;
       name: string;
@@ -1665,6 +1765,40 @@ export class ReservationsService {
       .filter((entry) => entry.unit === 'PER_GUEST')
       .reduce((sum, entry) => sum.add(entry.subtotal), zero);
     const guestEntry = breakdown.find((entry) => entry.unit === 'PER_GUEST');
+    const effectiveVoucherCode =
+      voucherCode === undefined
+        ? (saved?.pricing.voucher?.code ?? null)
+        : voucherCode;
+    const voucher = effectiveVoucherCode
+      ? await this.vouchers.resolveForPricing(
+          database,
+          effectiveVoucherCode,
+          packageRecord.id,
+          packageRecord.type,
+        )
+      : null;
+    const preservesExistingVoucher =
+      voucher !== null && saved?.pricing.voucher?.id === voucher.id;
+    if (voucher && !preservesExistingVoucher)
+      await this.voucherRedemptions.assertAvailable(database, voucher.id);
+    const discount = this.calculateVoucherDiscount(
+      voucher,
+      breakdown,
+      extras,
+      dates,
+      packageRecord.type,
+      packageSubtotal,
+      entranceSubtotal,
+      extrasSubtotal,
+    );
+    const grossTotal = packageSubtotal
+      .add(entranceSubtotal)
+      .add(extrasSubtotal);
+    const totalAmount = grossTotal.sub(discount.discountAmount);
+    if (voucher && totalAmount.lessThanOrEqualTo(0))
+      throw new BadRequestException(
+        'Voucher cannot reduce the booking total to zero',
+      );
     return {
       breakdown,
       packageBasePrice: perGuest
@@ -1678,7 +1812,89 @@ export class ReservationsService {
       entranceSubtotal,
       extrasSubtotal,
       extras,
-      totalAmount: packageSubtotal.add(entranceSubtotal).add(extrasSubtotal),
+      voucher: voucher ? this.vouchers.pricingSnapshot(voucher) : null,
+      discountAmount: discount.discountAmount,
+      discountAllocations: discount.allocations,
+      totalAmount,
+    };
+  }
+
+  private calculateVoucherDiscount(
+    voucher: PricingVoucher | null,
+    breakdown: PricingEntry[],
+    extras: Array<{
+      pricingMode: BookingExtraPricingMode;
+      unitPrice: string;
+      quantity: number;
+    }>,
+    dates: Date[],
+    packageType: PackageType,
+    packageSubtotal: Prisma.Decimal,
+    entranceSubtotal: Prisma.Decimal,
+    extrasSubtotal: Prisma.Decimal,
+  ) {
+    const zero = new Prisma.Decimal(0);
+    if (!voucher)
+      return {
+        discountAmount: zero,
+        allocations: [] as Array<{
+          date: string | null;
+          eligibleAmount: string;
+          discountAmount: string;
+        }>,
+      };
+    const discountFor = (eligible: Prisma.Decimal) => {
+      if (eligible.isZero()) return zero;
+      const amount =
+        voucher.discountType === 'PERCENTAGE'
+          ? eligible.mul(voucher.value).div(100).toDecimalPlaces(2)
+          : Prisma.Decimal.min(voucher.value, eligible);
+      return amount.toDecimalPlaces(2);
+    };
+    if (voucher.applicationBasis === 'SUBTOTAL') {
+      const eligible = packageSubtotal
+        .add(entranceSubtotal)
+        .add(
+          voucher.chargeScope === 'PACKAGE_AND_EXTRAS' ? extrasSubtotal : zero,
+        );
+      const amount = discountFor(eligible);
+      return {
+        discountAmount: amount,
+        allocations: [
+          {
+            date: null,
+            eligibleAmount: eligible.toFixed(2),
+            discountAmount: amount.toFixed(2),
+          },
+        ],
+      };
+    }
+    if (packageType !== PackageType.OVERNIGHT)
+      throw new BadRequestException(
+        'Per-night vouchers require an overnight package',
+      );
+    const allocations = dates.map((date) => {
+      const day = this.toDateString(date);
+      let eligible = breakdown
+        .filter((entry) => entry.date === day)
+        .reduce((sum, entry) => sum.add(entry.subtotal), zero);
+      if (voucher.chargeScope === 'PACKAGE_AND_EXTRAS')
+        eligible = extras
+          .filter(({ pricingMode }) => pricingMode === 'PER_NIGHT')
+          .reduce((sum, extra) => sum.add(extra.unitPrice), eligible);
+      const amount = discountFor(eligible);
+      return {
+        date: day,
+        eligibleAmount: eligible.toFixed(2),
+        discountAmount: amount.toFixed(2),
+      };
+    });
+    return {
+      discountAmount: allocations.reduce(
+        (sum, allocation) => sum.add(allocation.discountAmount),
+        zero,
+      ),
+      allocations,
     };
   }
 
@@ -1761,6 +1977,14 @@ export class ReservationsService {
         packageSubtotal: record.packageSubtotal.toFixed(2),
         entranceSubtotal: record.entranceSubtotal.toFixed(2),
         extrasSubtotal: record.extrasSubtotal.toFixed(2),
+        voucher: record.voucherSnapshot
+          ? voucherEvidenceSchema.parse(record.voucherSnapshot)
+          : null,
+        discountAmount: record.discountAmount.toFixed(2),
+        discountAllocations: record.voucherSnapshot
+          ? voucherEvidenceSchema.parse(record.voucherSnapshot)
+              .discountAllocations
+          : [],
         totalAmount: record.totalAmount.toFixed(2),
       },
       paymentSummary: toPaymentSummaryResponse(paymentSummary),

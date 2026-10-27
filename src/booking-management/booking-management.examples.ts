@@ -15,6 +15,7 @@ export const bookingPreviewExample = {
     phone: '+639171234567',
     specialRequests: null,
     selectedExtras: [],
+    voucherCode: null,
   },
 };
 export const bookingRequestExample = {

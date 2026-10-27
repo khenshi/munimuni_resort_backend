@@ -52,8 +52,39 @@ export const pricingBreakdownEntrySchema = z
   });
 export const pricingBreakdownSchema = z.array(pricingBreakdownEntrySchema);
 
+export const voucherSnapshotSchema = z.object({
+  id: z.uuid(),
+  code: z.string(),
+  name: z.string(),
+  discountType: z.enum(['PERCENTAGE', 'AMOUNT']),
+  value: money,
+  applicationBasis: z.enum(['SUBTOTAL', 'PER_NIGHT']),
+  chargeScope: z.enum(['PACKAGE_ONLY', 'PACKAGE_AND_EXTRAS']),
+  packageType: z.enum(['DAY_TOUR', 'OVERNIGHT']).nullable(),
+  packageIds: z.array(z.uuid()),
+  startsAt: z.iso.datetime().nullable(),
+  endsAt: z.iso.datetime().nullable(),
+});
+
+export const discountAllocationSchema = z.object({
+  date: z.iso.date().nullable(),
+  eligibleAmount: money,
+  discountAmount: money,
+});
+
+export const voucherEvidenceSchema = voucherSnapshotSchema.extend({
+  discountAmount: money,
+  discountAllocations: z.array(discountAllocationSchema),
+});
+
 const snapshotFields = z.object({
-  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  version: z.union([
+    z.literal(1),
+    z.literal(2),
+    z.literal(3),
+    z.literal(4),
+    z.literal(5),
+  ]),
   schedule: stayTimePolicySchema.optional(),
   package: z.object({
     id: z.uuid(),
@@ -95,6 +126,9 @@ const snapshotFields = z.object({
     packageSubtotal: money,
     entranceSubtotal: money,
     extrasSubtotal: money.default('0.00'),
+    voucher: voucherSnapshotSchema.nullable().optional(),
+    discountAmount: money.optional(),
+    discountAllocations: z.array(discountAllocationSchema).optional(),
     totalAmount: money,
   }),
   policy: z.object({
@@ -129,6 +163,54 @@ export const bookingPaymentSnapshotSchema = snapshotFields.superRefine(
           code: 'custom',
           path: ['pricing', 'breakdown'],
           message: 'Breakdown must equal package and entrance subtotals',
+        });
+    }
+    if (snapshot.version === 5) {
+      const entries = snapshot.pricing.breakdown;
+      const discount = BigInt(
+        (snapshot.pricing.discountAmount ?? '0.00').replace('.', ''),
+      );
+      const gross =
+        BigInt(snapshot.pricing.packageSubtotal.replace('.', '')) +
+        BigInt(snapshot.pricing.entranceSubtotal.replace('.', '')) +
+        BigInt(snapshot.pricing.extrasSubtotal.replace('.', ''));
+      const allocated = (snapshot.pricing.discountAllocations ?? []).reduce(
+        (sum, allocation) =>
+          sum + BigInt(allocation.discountAmount.replace('.', '')),
+        0n,
+      );
+      if (!entries?.length)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'breakdown'],
+          message: 'Version 5 requires a pricing breakdown',
+        });
+      if (discount > gross)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'discountAmount'],
+          message: 'Discount cannot exceed the gross booking amount',
+        });
+      if (allocated !== discount)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'discountAllocations'],
+          message: 'Discount allocations must equal the discount amount',
+        });
+      if (
+        BigInt(snapshot.pricing.totalAmount.replace('.', '')) !==
+        gross - discount
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'totalAmount'],
+          message: 'Total must equal gross amount less discount',
+        });
+      if (!snapshot.pricing.voucher && discount !== 0n)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'voucher'],
+          message: 'A discount requires voucher evidence',
         });
     }
     if (snapshot.version >= 2 && !snapshot.schedule) {

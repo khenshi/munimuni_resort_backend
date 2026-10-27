@@ -5,8 +5,11 @@ import { guestPhoneInputSchema } from '../../guests/guest-normalization';
 import { paymentSummarySchema } from '../../payments/dto/payments.dto';
 import {
   bookingExtraSnapshotSchema,
+  discountAllocationSchema,
   pricingBreakdownSchema,
+  voucherSnapshotSchema,
 } from '../booking-payment-snapshot';
+import { voucherCodeSchema } from '../../vouchers/dto/vouchers.dto';
 
 const id = z.uuid();
 const date = z.iso.date();
@@ -115,6 +118,9 @@ const publicReservationResponse = z.object({
     packageSubtotal: money,
     entranceSubtotal: money,
     extrasSubtotal: money,
+    voucher: voucherSnapshotSchema.nullable().optional(),
+    discountAmount: money,
+    discountAllocations: z.array(discountAllocationSchema),
     totalAmount: money,
   }),
   paymentSummary: paymentSummarySchema,
@@ -135,6 +141,7 @@ export class CreatePublicReservationDto extends createZodDto(
       phone: guestPhoneInputSchema,
       specialRequests: nullableText(2000),
       selectedExtras: bookingExtraSelectionsSchema,
+      voucherCode: voucherCodeSchema.nullable().optional(),
     })
     .refine(({ startDate, endDate }) => !endDate || endDate > startDate, {
       path: ['endDate'],
@@ -149,6 +156,7 @@ const quoteInput = z
     endDate: date.optional(),
     guestCount: z.number().int().min(1).max(1000),
     selectedExtras: bookingExtraSelectionsSchema,
+    voucherCode: voucherCodeSchema.nullable().optional(),
   })
   .refine(({ startDate, endDate }) => !endDate || endDate > startDate, {
     path: ['endDate'],
@@ -266,6 +274,9 @@ export class PublicReservationQuoteResponseDto extends createZodDto(
       packageSubtotal: money,
       entranceSubtotal: money,
       extrasSubtotal: money,
+      voucher: voucherSnapshotSchema.nullable().optional(),
+      discountAmount: money,
+      discountAllocations: z.array(discountAllocationSchema),
       totalAmount: money,
     }),
     extras: z.array(bookingExtraSnapshotSchema),

@@ -1,4 +1,8 @@
-import { pricingBreakdownSchema } from './booking-payment-snapshot';
+import {
+  pricingBreakdownSchema,
+  voucherEvidenceSchema,
+  voucherSnapshotSchema,
+} from './booking-payment-snapshot';
 import { bookingFinancialSelect } from '../payments/payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
@@ -66,6 +70,8 @@ const staffReservationSelect = {
   packageSubtotal: true,
   entranceSubtotal: true,
   extrasSubtotal: true,
+  discountAmount: true,
+  voucherSnapshot: true,
   ...bookingFinancialSelect,
   totalAmount: true,
   depositPercentage: true,
@@ -559,6 +565,14 @@ export class ReservationManagementService {
         packageSubtotal: record.packageSubtotal.toFixed(2),
         entranceSubtotal: record.entranceSubtotal.toFixed(2),
         extrasSubtotal: record.extrasSubtotal.toFixed(2),
+        voucher: record.voucherSnapshot
+          ? voucherSnapshotSchema.parse(record.voucherSnapshot)
+          : null,
+        discountAmount: record.discountAmount.toFixed(2),
+        discountAllocations: record.voucherSnapshot
+          ? voucherEvidenceSchema.parse(record.voucherSnapshot)
+              .discountAllocations
+          : [],
         totalAmount: record.totalAmount.toFixed(2),
       },
       paymentSummary: toPaymentSummaryResponse(paymentSummary),

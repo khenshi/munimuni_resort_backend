@@ -25,6 +25,7 @@ import { SettingsModule } from '../settings/settings.module';
 import { HousekeepingModule } from '../housekeeping/housekeeping.module';
 import { UnifiedBookingsController } from './unified-bookings.controller';
 import { UnifiedBookingsService } from './unified-bookings.service';
+import { VouchersModule } from '../vouchers/vouchers.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { UnifiedBookingsService } from './unified-bookings.service';
     SettingsModule,
     HousekeepingModule,
     MediaModule,
+    VouchersModule,
   ],
   controllers: [
     PublicBookingManagementController,

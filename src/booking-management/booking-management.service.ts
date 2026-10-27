@@ -27,6 +27,8 @@ import { ReservationsService } from '../reservations/reservations.service';
 import {
   BookingPaymentSnapshot,
   bookingPaymentSnapshotSchema,
+  voucherEvidenceSchema,
+  voucherSnapshotSchema,
 } from '../reservations/booking-payment-snapshot';
 import { calculatePaymentSummary } from '../payments/payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
@@ -284,8 +286,11 @@ export class BookingManagementService {
     return b;
   }
   snapshot(b: Booking): BookingPaymentSnapshot {
+    const voucherEvidence = b.voucherSnapshot
+      ? voucherEvidenceSchema.parse(b.voucherSnapshot)
+      : null;
     return bookingPaymentSnapshotSchema.parse({
-      version: b.pricingBreakdown === null ? 3 : 4,
+      version: b.pricingBreakdown === null ? 3 : voucherEvidence ? 5 : 4,
       schedule: { checkInTime: b.checkInTime, checkOutTime: b.checkOutTime },
       package: {
         id: b.packageId,
@@ -340,6 +345,11 @@ export class BookingManagementService {
         packageSubtotal: b.packageSubtotal.toFixed(2),
         entranceSubtotal: b.entranceSubtotal.toFixed(2),
         extrasSubtotal: b.extrasSubtotal.toFixed(2),
+        voucher: voucherEvidence
+          ? voucherSnapshotSchema.parse(voucherEvidence)
+          : null,
+        discountAmount: b.discountAmount.toFixed(2),
+        discountAllocations: voucherEvidence?.discountAllocations ?? [],
         totalAmount: b.totalAmount.toFixed(2),
       },
       policy: { fullPaymentRequired: true, dayTourDailyCapacity: 1 },
@@ -1169,6 +1179,19 @@ export class BookingManagementService {
               where: { reservationId: b.id },
             });
             const d = snapshot;
+            const previousVoucher = b.voucherSnapshot
+              ? voucherEvidenceSchema.parse(b.voucherSnapshot)
+              : null;
+            if (
+              d.pricing.voucher &&
+              d.pricing.voucher.id !== previousVoucher?.id
+            )
+              await this.reservations.consumeVoucherForReservation(
+                tx,
+                d,
+                b.id,
+                { bookingChangeId: c.id },
+              );
             const contactProfile = await this.profiles.findOrCreateForBooking(
               tx,
               d.contact,
@@ -1198,6 +1221,14 @@ export class BookingManagementService {
                 packageSubtotal: d.pricing.packageSubtotal,
                 entranceSubtotal: d.pricing.entranceSubtotal,
                 extrasSubtotal: d.pricing.extrasSubtotal,
+                discountAmount: d.pricing.discountAmount ?? '0.00',
+                voucherSnapshot: d.pricing.voucher
+                  ? {
+                      ...d.pricing.voucher,
+                      discountAmount: d.pricing.discountAmount ?? '0.00',
+                      discountAllocations: d.pricing.discountAllocations ?? [],
+                    }
+                  : Prisma.DbNull,
                 totalAmount: d.pricing.totalAmount,
                 checkInTime: d.schedule!.checkInTime,
                 checkOutTime: d.schedule!.checkOutTime,

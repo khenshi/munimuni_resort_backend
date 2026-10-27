@@ -45,6 +45,8 @@ function booking() {
     checkInTime: '08:00',
     checkOutTime: '17:00',
     pricingBreakdown: null,
+    discountAmount: decimal('0'),
+    voucherSnapshot: null,
     packageSubtotal: decimal('1000'),
     entranceSubtotal: decimal('0'),
     extrasSubtotal: decimal('0'),
@@ -132,6 +134,7 @@ describe('Booking management workflow', () => {
   const reservations = {
     preparePaymentRequest: jest.fn(),
     expireStaleCheckoutHolds: jest.fn(),
+    consumeVoucherForReservation: jest.fn(),
   };
   const audit = { record: jest.fn() };
   const notifications = { bookingChange: jest.fn() };

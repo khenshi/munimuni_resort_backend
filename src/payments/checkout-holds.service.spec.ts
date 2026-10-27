@@ -47,6 +47,7 @@ describe('CheckoutHoldsService start', () => {
         dto.phone,
         null,
         dto.selectedExtras,
+        null,
         'FULL',
       ]),
     )
@@ -92,6 +93,8 @@ describe('CheckoutHoldsService start', () => {
       expireStaleCheckoutHolds: jest.fn(),
       preparePaymentRequest: jest.fn(),
       selectUnitsForSnapshot: jest.fn().mockResolvedValue([]),
+      reserveVoucherForHold: jest.fn(),
+      releaseVoucherForCheckoutHold: jest.fn(),
     };
     reservations.preparePaymentRequest.mockImplementation(
       async (tx: unknown) => {
@@ -122,6 +125,11 @@ describe('CheckoutHoldsService start', () => {
       dto,
       undefined,
       { deferAccommodationAvailability: true },
+    );
+    expect(reservations.reserveVoucherForHold).toHaveBeenCalledWith(
+      transaction,
+      snapshot,
+      record.id,
     );
     expect(transaction.checkoutHold.create).toHaveBeenCalledTimes(1);
   });
@@ -154,7 +162,7 @@ describe('CheckoutHoldsService start', () => {
     const publicRecord = { ...record, reference: 'HOLD-A1B2C3D4E5F60708' };
 
     it('authenticates with the original key and releases held units transactionally', async () => {
-      const { service, transaction, audit } = setup();
+      const { service, transaction, audit, reservations } = setup();
       transaction.checkoutHold.findUnique.mockResolvedValue(publicRecord);
       transaction.checkoutHold.findUniqueOrThrow.mockResolvedValue(
         publicRecord,
@@ -189,6 +197,11 @@ describe('CheckoutHoldsService start', () => {
         where: { checkoutHoldId: record.id, blocksAvailability: true },
         data: { blocksAvailability: false },
       });
+      expect(reservations.releaseVoucherForCheckoutHold).toHaveBeenCalledWith(
+        transaction,
+        record.id,
+        'Checkout hold cancelled',
+      );
       expect(audit.record).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'checkout_hold.cancelled',

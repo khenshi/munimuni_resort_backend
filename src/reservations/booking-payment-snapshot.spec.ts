@@ -70,4 +70,56 @@ describe('booking payment snapshots', () => {
       ).toBe(true);
     },
   );
+
+  it('validates version 5 discount evidence and net totals', () => {
+    const v5 = {
+      ...snapshot,
+      version: 5,
+      pricing: {
+        ...snapshot.pricing,
+        voucher: null,
+        discountAmount: '0.00',
+        discountAllocations: [],
+        totalAmount: '1200.00',
+      },
+    };
+    expect(bookingPaymentSnapshotSchema.safeParse(v5).success).toBe(true);
+    const discounted = {
+      ...v5,
+      pricing: {
+        ...v5.pricing,
+        voucher: {
+          id: '4da3afc6-497f-4a84-97ee-76f9769e1cb7',
+          code: 'STAY10',
+          name: 'Ten percent',
+          discountType: 'PERCENTAGE',
+          value: '10.00',
+          applicationBasis: 'SUBTOTAL',
+          chargeScope: 'PACKAGE_ONLY',
+          packageType: 'DAY_TOUR',
+          packageIds: [],
+          startsAt: null,
+          endsAt: null,
+        },
+        discountAmount: '100.00',
+        discountAllocations: [
+          {
+            date: null,
+            eligibleAmount: '1200.00',
+            discountAmount: '100.00',
+          },
+        ],
+        totalAmount: '1100.00',
+      },
+    };
+    expect(bookingPaymentSnapshotSchema.safeParse(discounted).success).toBe(
+      true,
+    );
+    expect(
+      bookingPaymentSnapshotSchema.safeParse({
+        ...discounted,
+        pricing: { ...discounted.pricing, totalAmount: '1200.00' },
+      }).success,
+    ).toBe(false);
+  });
 });

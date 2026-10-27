@@ -190,6 +190,11 @@ export class StaffCheckoutHoldsService {
               where: { id: lockedHold.id, status: 'ACTIVE' },
               data: { status: 'EXPIRED', expiredAt: lockedHold.expiresAt },
             });
+            await this.reservations.releaseVoucherForCheckoutHold(
+              transaction,
+              lockedHold.id,
+              'Staff checkout hold expired',
+            );
             throw new GoneException('Staff checkout hold has expired');
           }
           if (lockedHold.status !== 'ACTIVE')

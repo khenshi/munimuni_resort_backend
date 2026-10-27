@@ -122,6 +122,7 @@ describe('StaffCheckoutHoldsService', () => {
         id: 'reservation-id',
         bookingReference: 'MUNI-A1B2C3D4E5F60708',
       }),
+      releaseVoucherForCheckoutHold: jest.fn(),
     };
     const management = {
       findOne: jest.fn().mockResolvedValue({ id: 'reservation-id' }),

@@ -19,6 +19,7 @@ import { EquipmentRentalsModule } from './equipment-rentals/equipment-rentals.mo
 import { EquipmentModule } from './equipment/equipment.module';
 import { PermissionsModule } from './permissions/permissions.module';
 import { PackagesModule } from './packages/packages.module';
+import { VouchersModule } from './vouchers/vouchers.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RolesModule } from './roles/roles.module';
 import { ReservationsModule } from './reservations/reservations.module';
@@ -111,6 +112,7 @@ import {
     GuestsModule,
     PermissionsModule,
     PackagesModule,
+    VouchersModule,
     PaymentsModule,
     ReservationsModule,
     SettingsModule,

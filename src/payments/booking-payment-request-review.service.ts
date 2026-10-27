@@ -43,6 +43,7 @@ const reviewSelect = {
   },
   checkoutHold: {
     select: {
+      id: true,
       reference: true,
       status: true,
       expiresAt: true,
@@ -165,6 +166,7 @@ export class BookingPaymentRequestReviewService {
           snapshot,
           actor,
           context,
+          request.checkoutHold.id,
         );
         const payment = await transaction.payment.create({
           data: {

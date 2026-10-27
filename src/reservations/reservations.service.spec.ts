@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { GuestProfilesService } from '../guests/guest-profiles.service';
 import { ReservationsService } from './reservations.service';
 import { SettingsService } from '../settings/settings.service';
+import { VouchersService } from '../vouchers/vouchers.service';
 
 describe('ReservationsService availability', () => {
   const database = {
@@ -22,7 +23,11 @@ describe('ReservationsService availability', () => {
       findFirst: jest.fn(),
     },
     reservationAccommodationRequirement: { groupBy: jest.fn() },
-    bookingPaymentRequest: { aggregate: jest.fn(), findMany: jest.fn() },
+    bookingPaymentRequest: {
+      aggregate: jest.fn(),
+      findMany: jest.fn(),
+      findUnique: jest.fn(),
+    },
     reservationUnitAssignment: {
       findMany: jest.fn(),
       update: jest.fn(),
@@ -48,11 +53,23 @@ describe('ReservationsService availability', () => {
       reservationDepositPercentage: 50,
     }),
   };
+  const vouchers = {
+    resolveForPricing: jest.fn(),
+    pricingSnapshot: jest.fn(),
+  };
+  const voucherRedemptions = {
+    assertAvailable: jest.fn(),
+    reserve: jest.fn(),
+    consume: jest.fn(),
+    releaseForCheckoutHolds: jest.fn(),
+  };
   const service = new ReservationsService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
     guestProfiles as unknown as GuestProfilesService,
     settings as unknown as SettingsService,
+    vouchers as unknown as VouchersService,
+    voucherRedemptions as never,
   );
 
   beforeEach(() => {
@@ -64,9 +81,11 @@ describe('ReservationsService availability', () => {
       _sum: { guestCount: 0 },
     });
     database.bookingPaymentRequest.findMany.mockResolvedValue([]);
+    database.bookingPaymentRequest.findUnique.mockResolvedValue(null);
     database.reservationUnitAssignment.findMany.mockResolvedValue([]);
     database.accommodationUnit.findMany.mockResolvedValue([]);
     database.checkoutHold.findMany.mockResolvedValue([]);
+    database.checkoutHold.updateMany.mockResolvedValue({ count: 0 });
     database.checkoutHold.aggregate.mockResolvedValue({
       _sum: { guestCount: 0 },
     });
@@ -119,6 +138,7 @@ describe('ReservationsService availability', () => {
       chargedEntranceGuestCount: 0,
       packageSubtotal: '1200.00',
       entranceSubtotal: '0.00',
+      extrasSubtotal: '0.00',
       totalAmount: '1200.00',
     },
   };
@@ -789,7 +809,7 @@ describe('ReservationsService availability', () => {
       expect(result).toMatchObject({
         available: status === 'ACTIVE',
         snapshot: {
-          version: 4,
+          version: 5,
           schedule: { checkInTime: '08:00', checkOutTime: '17:00' },
           pricing: { totalAmount: '1200.00' },
           policy: { fullPaymentRequired: true },
@@ -801,6 +821,72 @@ describe('ReservationsService availability', () => {
       expect(guestProfiles.findOrCreateForBooking).not.toHaveBeenCalled();
     },
   );
+
+  it('applies an applicable voucher after resolving package prices', async () => {
+    database.package.findFirst.mockResolvedValue({
+      id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+      name: 'Basic Day Tour',
+      status: 'ACTIVE',
+      slug: 'basic-day-tour',
+      type: 'DAY_TOUR',
+      pricingMode: 'PER_PERSON',
+      basePrice: new Prisma.Decimal('600.00'),
+      includedGuests: null,
+      maxGuests: null,
+      requirements: [],
+      inclusions: [],
+    });
+    database.reservation.aggregate.mockResolvedValue({
+      _sum: { guestCount: 0 },
+    });
+    const voucher = {
+      id: '4da3afc6-497f-4a84-97ee-76f9769e1cb7',
+      code: 'STAY10',
+      name: 'Ten percent',
+      discountType: 'PERCENTAGE',
+      value: new Prisma.Decimal('10.00'),
+      applicationBasis: 'SUBTOTAL',
+      chargeScope: 'PACKAGE_ONLY',
+      packageType: 'DAY_TOUR',
+      startsAt: null,
+      endsAt: null,
+      targets: [],
+    };
+    vouchers.resolveForPricing.mockResolvedValue(voucher);
+    vouchers.pricingSnapshot.mockReturnValue({
+      id: voucher.id,
+      code: voucher.code,
+      name: voucher.name,
+      discountType: voucher.discountType,
+      value: '10.00',
+      applicationBasis: voucher.applicationBasis,
+      chargeScope: voucher.chargeScope,
+      packageType: voucher.packageType,
+      packageIds: [],
+      startsAt: null,
+      endsAt: null,
+    });
+    const result = await service.preparePaymentRequest(
+      database as unknown as Prisma.TransactionClient,
+      {
+        packageId: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+        startDate: '2026-10-01',
+        guestCount: 2,
+        firstName: 'Maria',
+        lastName: 'Santos',
+        email: 'maria@example.com',
+        phone: '+639171234567',
+        selectedExtras: [],
+        voucherCode: 'stay10',
+      },
+    );
+    expect(result.snapshot.pricing).toMatchObject({
+      entranceSubtotal: '1200.00',
+      discountAmount: '120.00',
+      totalAmount: '1080.00',
+      voucher: { code: 'STAY10' },
+    });
+  });
 
   it('checks overnight guest and accommodation capacity', async () => {
     database.package.findFirst.mockResolvedValue({
@@ -1226,5 +1312,99 @@ describe('ReservationsService availability', () => {
     );
     expect(result.snapshot.pricing.packageSubtotal).toBe('5000.00');
     expect(result.snapshot.package.name).toBe('New package');
+  });
+
+  describe('voucher discount calculation', () => {
+    type DiscountResult = {
+      discountAmount: Prisma.Decimal;
+      allocations: Array<{
+        date: string | null;
+        eligibleAmount: string;
+        discountAmount: string;
+      }>;
+    };
+    const calculate = (
+      ...args: [
+        unknown,
+        unknown,
+        unknown,
+        Date[],
+        unknown,
+        Prisma.Decimal,
+        Prisma.Decimal,
+        Prisma.Decimal,
+      ]
+    ) =>
+      (
+        service as unknown as {
+          calculateVoucherDiscount: (...values: typeof args) => DiscountResult;
+        }
+      ).calculateVoucherDiscount(...args);
+
+    it('applies a percentage to the selected subtotal once', () => {
+      const result = calculate(
+        {
+          discountType: 'PERCENTAGE',
+          value: new Prisma.Decimal('10.00'),
+          applicationBasis: 'SUBTOTAL',
+          chargeScope: 'PACKAGE_AND_EXTRAS',
+        },
+        [],
+        [],
+        [],
+        'DAY_TOUR',
+        new Prisma.Decimal('1000.00'),
+        new Prisma.Decimal('200.00'),
+        new Prisma.Decimal('500.00'),
+      );
+      expect(result.discountAmount.toFixed(2)).toBe('170.00');
+      expect(result.allocations).toEqual([
+        {
+          date: null,
+          eligibleAmount: '1700.00',
+          discountAmount: '170.00',
+        },
+      ]);
+    });
+
+    it('caps fixed per-night discounts independently and excludes non-nightly extras', () => {
+      const result = calculate(
+        {
+          discountType: 'AMOUNT',
+          value: new Prisma.Decimal('1000.00'),
+          applicationBasis: 'PER_NIGHT',
+          chargeScope: 'PACKAGE_AND_EXTRAS',
+        },
+        [
+          { date: '2030-01-01', subtotal: '900.00' },
+          { date: '2030-01-02', subtotal: '1500.00' },
+        ],
+        [
+          { pricingMode: 'PER_NIGHT', unitPrice: '100.00', quantity: 2 },
+          { pricingMode: 'FLAT', unitPrice: '500.00', quantity: 1 },
+        ],
+        [
+          new Date('2030-01-01T00:00:00.000Z'),
+          new Date('2030-01-02T00:00:00.000Z'),
+        ],
+        'OVERNIGHT',
+        new Prisma.Decimal('2400.00'),
+        new Prisma.Decimal('0.00'),
+        new Prisma.Decimal('600.00'),
+      );
+      expect(result.discountAmount.toFixed(2)).toBe('2000.00');
+      expect(result.allocations).toEqual([
+        {
+          date: '2030-01-01',
+          eligibleAmount: '1000.00',
+          discountAmount: '1000.00',
+        },
+        {
+          date: '2030-01-02',
+          eligibleAmount: '1600.00',
+          discountAmount: '1000.00',
+        },
+      ]);
+    });
   });
 });
