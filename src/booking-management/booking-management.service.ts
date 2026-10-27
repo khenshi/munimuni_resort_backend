@@ -285,7 +285,7 @@ export class BookingManagementService {
   }
   snapshot(b: Booking): BookingPaymentSnapshot {
     return bookingPaymentSnapshotSchema.parse({
-      version: 3,
+      version: b.pricingBreakdown === null ? 3 : 4,
       schedule: { checkInTime: b.checkInTime, checkOutTime: b.checkOutTime },
       package: {
         id: b.packageId,
@@ -335,6 +335,7 @@ export class BookingManagementService {
           earlyCheckInTime: x.earlyCheckInTime,
         })),
       pricing: {
+        breakdown: b.pricingBreakdown ?? undefined,
         chargedEntranceGuestCount: b.chargedEntranceGuestCount,
         packageSubtotal: b.packageSubtotal.toFixed(2),
         entranceSubtotal: b.entranceSubtotal.toFixed(2),
@@ -1193,6 +1194,7 @@ export class BookingManagementService {
                 entrancePricePerGuest: d.package.entrancePricePerGuest,
                 includedGuests: d.package.includedGuests,
                 chargedEntranceGuestCount: d.pricing.chargedEntranceGuestCount,
+                pricingBreakdown: d.pricing.breakdown ?? Prisma.DbNull,
                 packageSubtotal: d.pricing.packageSubtotal,
                 entranceSubtotal: d.pricing.entranceSubtotal,
                 extrasSubtotal: d.pricing.extrasSubtotal,

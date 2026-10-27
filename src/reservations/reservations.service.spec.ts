@@ -12,8 +12,9 @@ describe('ReservationsService availability', () => {
   const database = {
     accommodationUnit: { findMany: jest.fn() },
     reservationUnitOccupancy: { findMany: jest.fn().mockResolvedValue([]) },
-    package: { findFirst: jest.fn() },
+    package: { findFirst: jest.fn(), findMany: jest.fn() },
     bookingExtra: { findMany: jest.fn() },
+    packagePriceRule: { findMany: jest.fn() },
     bookingRevision: { create: jest.fn() },
     reservation: {
       aggregate: jest.fn(),
@@ -58,6 +59,7 @@ describe('ReservationsService availability', () => {
     jest.clearAllMocks();
     database.reservationUnitOccupancy.findMany.mockResolvedValue([]);
     database.bookingExtra.findMany.mockResolvedValue([]);
+    database.packagePriceRule.findMany.mockResolvedValue([]);
     database.bookingPaymentRequest.aggregate.mockResolvedValue({
       _sum: { guestCount: 0 },
     });
@@ -157,9 +159,7 @@ describe('ReservationsService availability', () => {
       status: 'ACTIVE',
       type: 'DAY_TOUR',
       pricingMode: 'PER_PERSON',
-      basePrice: null,
-      weekdayPricePerGuest: new Prisma.Decimal('600.00'),
-      weekendPricePerGuest: new Prisma.Decimal('700.00'),
+      basePrice: new Prisma.Decimal('600.00'),
       includedGuests: null,
       maxGuests: null,
       requirements: [
@@ -221,8 +221,7 @@ describe('ReservationsService availability', () => {
       type: 'OVERNIGHT',
       pricingMode: 'FIXED',
       basePrice: new Prisma.Decimal('1200.00'),
-      weekdayPricePerGuest: null,
-      weekendPricePerGuest: null,
+
       includedGuests: null,
       maxGuests: 1,
       requirements: [
@@ -346,6 +345,49 @@ describe('ReservationsService availability', () => {
       }),
     );
     expect(database.reservationUnitAssignment.update).not.toHaveBeenCalled();
+  });
+
+  it('copies held version 4 price evidence into the reservation without resolving it again', async () => {
+    const breakdown = [
+      {
+        date: paidSnapshot.stay.startDate,
+        sourcePackageId: paidSnapshot.package.id,
+        sourcePackageName: paidSnapshot.package.name,
+        ruleId: null,
+        ruleKind: 'BASE' as const,
+        rateName: 'Regular price',
+        unit: 'PER_GUEST' as const,
+        unitPrice: '600.00',
+        quantity: 2,
+        subtotal: '1200.00',
+      },
+    ];
+    database.reservation.create.mockResolvedValue({
+      id: 'reservation-id',
+      bookingReference: 'MUNI-A1B2C3D4E5F60708',
+      accommodationRequirements: [],
+    });
+    await service.createFromReviewedPayment(
+      database as unknown as Prisma.TransactionClient,
+      requestId,
+      {
+        ...paidSnapshot,
+        version: 4,
+        schedule: { checkInTime: '08:00', checkOutTime: '17:00' },
+        pricing: { ...paidSnapshot.pricing, breakdown },
+      },
+      actor,
+      {},
+    );
+    expect(database.reservation.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          pricingBreakdown: breakdown,
+          totalAmount: '1200.00',
+        }) as unknown,
+      }),
+    );
+    expect(database.packagePriceRule.findMany).not.toHaveBeenCalled();
   });
 
   it('materializes immutable extra snapshots during payment approval', async () => {
@@ -641,6 +683,78 @@ describe('ReservationsService availability', () => {
     });
   });
 
+  it('resolves a fixed day tour and extra guests from their respective packages', async () => {
+    const fixedId = 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38';
+    const basicId = '1dd95db8-50b9-439d-b42a-78d29ba7412b';
+    database.package.findFirst.mockResolvedValue({
+      id: fixedId,
+      name: 'Cottage',
+      status: 'ACTIVE',
+      slug: 'cottage',
+      type: 'DAY_TOUR',
+      pricingMode: 'FIXED',
+      basePrice: new Prisma.Decimal('1000'),
+      includedGuests: 2,
+      maxGuests: null,
+      requirements: [],
+      inclusions: [],
+    });
+    database.package.findMany.mockResolvedValue([
+      {
+        id: basicId,
+        name: 'Basic Day Tour',
+        basePrice: new Prisma.Decimal('250'),
+      },
+    ]);
+    database.reservation.aggregate.mockResolvedValue({
+      _sum: { guestCount: 0 },
+    });
+    database.packagePriceRule.findMany.mockResolvedValue([
+      {
+        id: '88356b8d-e585-4009-9339-f05d5fe90001',
+        packageId: basicId,
+        unit: 'PER_GUEST',
+        kind: 'WEEKDAY',
+        dayOfWeek: 4,
+        startDate: null,
+        endDate: null,
+        amount: new Prisma.Decimal('300'),
+        name: 'Thursday',
+      },
+    ]);
+    const result = await service.preparePaymentRequest(
+      database as unknown as Prisma.TransactionClient,
+      {
+        packageId: fixedId,
+        startDate: '2026-10-01',
+        guestCount: 4,
+        firstName: 'Maria',
+        lastName: 'Santos',
+        email: 'maria@example.com',
+        phone: '+639171234567',
+      },
+    );
+    expect(result.snapshot.pricing).toMatchObject({
+      packageSubtotal: '1000.00',
+      entranceSubtotal: '600.00',
+      totalAmount: '1600.00',
+      breakdown: [
+        expect.objectContaining({
+          sourcePackageId: fixedId,
+          unit: 'PER_PACKAGE',
+          subtotal: '1000.00',
+        }),
+        expect.objectContaining({
+          sourcePackageId: basicId,
+          unit: 'PER_GUEST',
+          quantity: 2,
+          subtotal: '600.00',
+        }),
+      ],
+    });
+    expect(database.packagePriceRule.findMany).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['ACTIVE', 'INACTIVE'])(
     'prepares snapshots without booking writes for %s packages',
     async (status) => {
@@ -651,9 +765,7 @@ describe('ReservationsService availability', () => {
         slug: 'basic-day-tour',
         type: 'DAY_TOUR',
         pricingMode: 'PER_PERSON',
-        basePrice: null,
-        weekdayPricePerGuest: new Prisma.Decimal('600.00'),
-        weekendPricePerGuest: new Prisma.Decimal('700.00'),
+        basePrice: new Prisma.Decimal('600.00'),
         includedGuests: null,
         maxGuests: null,
         requirements: [],
@@ -677,7 +789,7 @@ describe('ReservationsService availability', () => {
       expect(result).toMatchObject({
         available: status === 'ACTIVE',
         snapshot: {
-          version: 3,
+          version: 4,
           schedule: { checkInTime: '08:00', checkOutTime: '17:00' },
           pricing: { totalAmount: '1200.00' },
           policy: { fullPaymentRequired: true },
@@ -814,8 +926,7 @@ describe('ReservationsService availability', () => {
       type: 'OVERNIGHT',
       pricingMode: 'FIXED',
       basePrice: new Prisma.Decimal('12500.00'),
-      weekdayPricePerGuest: null,
-      weekendPricePerGuest: null,
+
       includedGuests: null,
       maxGuests: 8,
       inclusions: [],
@@ -830,7 +941,7 @@ describe('ReservationsService availability', () => {
     });
 
     expect(result.stay.numberOfNights).toBe(3);
-    expect(result.pricing).toEqual({
+    expect(result.pricing).toMatchObject({
       basePricePerNight: '12500.00',
       chargedEntranceGuestCount: 0,
       packageSubtotal: '37500.00',
@@ -857,8 +968,7 @@ describe('ReservationsService availability', () => {
       type: 'OVERNIGHT',
       pricingMode: 'FIXED',
       basePrice: new Prisma.Decimal('12500.00'),
-      weekdayPricePerGuest: null,
-      weekendPricePerGuest: null,
+
       includedGuests: null,
       maxGuests: 8,
       inclusions: [],
@@ -958,7 +1068,7 @@ describe('ReservationsService availability', () => {
       expect(response.available).toBe(overlap);
     },
   );
-  it('keeps saved overnight and extra rates when current catalog prices change', async () => {
+  it('uses current rates for newly added dates while keeping saved extra rates', async () => {
     const extraId = '18cad0fb-c0f6-4198-9715-0809d5d5de46';
     database.package.findFirst.mockResolvedValue({
       id: roomSnapshot.package.id,
@@ -967,8 +1077,7 @@ describe('ReservationsService availability', () => {
       type: 'OVERNIGHT',
       pricingMode: 'FIXED',
       basePrice: new Prisma.Decimal(2500),
-      weekdayPricePerGuest: null,
-      weekendPricePerGuest: null,
+
       includedGuests: null,
       maxGuests: 8,
       status: 'ACTIVE',
@@ -1020,11 +1129,71 @@ describe('ReservationsService availability', () => {
       },
       saved,
     );
-    expect(result.snapshot.pricing.packageSubtotal).toBe('2400.00');
+    expect(result.snapshot.pricing.packageSubtotal).toBe('5000.00');
     expect(result.snapshot.pricing.extrasSubtotal).toBe('60.00');
     expect(result.snapshot.extras[0].name).toBe('Saved extra');
     expect(result.snapshot.package.name).toBe('Saved Room Package');
   });
+  it('keeps a saved nightly rate and resolves only the newly added date', async () => {
+    database.package.findFirst.mockResolvedValue({
+      id: roomSnapshot.package.id,
+      name: 'Current room',
+      slug: 'room',
+      type: 'OVERNIGHT',
+      pricingMode: 'FIXED',
+      basePrice: new Prisma.Decimal('2500.00'),
+      includedGuests: null,
+      maxGuests: 8,
+      status: 'ACTIVE',
+      inclusions: [],
+      requirements: [],
+    });
+    const oldEntry = {
+      date: '2030-01-01',
+      sourcePackageId: roomSnapshot.package.id,
+      sourcePackageName: 'Saved Room Package',
+      ruleId: null,
+      ruleKind: 'BASE' as const,
+      rateName: 'Regular price',
+      unit: 'PER_NIGHT' as const,
+      unitPrice: '1200.00',
+      quantity: 1,
+      subtotal: '1200.00',
+    };
+    const saved = {
+      ...roomSnapshot,
+      version: 4 as const,
+      schedule: { checkInTime: '14:00', checkOutTime: '12:00' },
+      stay: {
+        ...roomSnapshot.stay,
+        startDate: '2030-01-01',
+        endDate: '2030-01-02',
+      },
+      pricing: { ...roomSnapshot.pricing, breakdown: [oldEntry] },
+    };
+    const result = await service.preparePaymentRequest(
+      database as unknown as Prisma.TransactionClient,
+      {
+        packageId: roomSnapshot.package.id,
+        startDate: '2030-01-01',
+        endDate: '2030-01-03',
+        guestCount: 2,
+        firstName: 'Guest',
+        lastName: 'Person',
+        email: 'guest@example.com',
+        phone: '+639171234567',
+        selectedExtras: [],
+      },
+      saved,
+    );
+    expect(result.snapshot.pricing.packageSubtotal).toBe('3700.00');
+    expect(result.snapshot.pricing.breakdown).toEqual([
+      oldEntry,
+      expect.objectContaining({ date: '2030-01-02', unitPrice: '2500.00' }),
+    ]);
+    expect(database.packagePriceRule.findMany).toHaveBeenCalledTimes(1);
+  });
+
   it('snapshots current rates for a newly selected package', async () => {
     const newPackageId = '18cad0fb-c0f6-4198-9715-0809d5d5de46';
     database.package.findFirst.mockResolvedValue({
@@ -1034,8 +1203,7 @@ describe('ReservationsService availability', () => {
       type: 'OVERNIGHT',
       pricingMode: 'FIXED',
       basePrice: new Prisma.Decimal(2500),
-      weekdayPricePerGuest: null,
-      weekendPricePerGuest: null,
+
       includedGuests: null,
       maxGuests: 8,
       status: 'ACTIVE',

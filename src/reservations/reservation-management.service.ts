@@ -1,3 +1,4 @@
+import { pricingBreakdownSchema } from './booking-payment-snapshot';
 import { bookingFinancialSelect } from '../payments/payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
@@ -61,6 +62,7 @@ const staffReservationSelect = {
   entrancePricePerGuest: true,
   includedGuests: true,
   chargedEntranceGuestCount: true,
+  pricingBreakdown: true,
   packageSubtotal: true,
   entranceSubtotal: true,
   extrasSubtotal: true,
@@ -549,6 +551,10 @@ export class ReservationManagementService {
         })),
       ),
       pricing: {
+        breakdown:
+          record.pricingBreakdown === null
+            ? null
+            : pricingBreakdownSchema.parse(record.pricingBreakdown),
         chargedEntranceGuestCount: record.chargedEntranceGuestCount,
         packageSubtotal: record.packageSubtotal.toFixed(2),
         entranceSubtotal: record.entranceSubtotal.toFixed(2),

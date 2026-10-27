@@ -37,6 +37,7 @@ const reservationRecord = (
   entrancePricePerGuest: new Prisma.Decimal('300.00'),
   includedGuests: null,
   chargedEntranceGuestCount: 4,
+  pricingBreakdown: null,
   packageSubtotal: new Prisma.Decimal('0.00'),
   entranceSubtotal: new Prisma.Decimal('1200.00'),
   extrasSubtotal: new Prisma.Decimal('0.00'),

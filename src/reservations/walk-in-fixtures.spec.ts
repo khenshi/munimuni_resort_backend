@@ -41,9 +41,7 @@ describe('Development walk-in fixtures', () => {
           name: 'Package',
           type: overnight ? 'OVERNIGHT' : 'DAY_TOUR',
           pricingMode: overnight ? 'FIXED' : 'PER_PERSON',
-          weekdayPricePerGuest: new Prisma.Decimal(250),
-          weekendPricePerGuest: new Prisma.Decimal(300),
-          basePrice: new Prisma.Decimal(12500),
+          basePrice: new Prisma.Decimal(overnight ? 12500 : 250),
           includedGuests: null,
           inclusions: [],
           requirements: [],
@@ -108,9 +106,9 @@ describe('Development walk-in fixtures', () => {
     ][];
     expect(payments[0][0].data.method).toBe('CASH');
     expect(payments[0][0].data.externalReference).toBeNull();
-    expect(payments[0][0].data.amount.toFixed(2)).toBe('600.00');
+    expect(payments[0][0].data.amount.toFixed(2)).toBe('500.00');
     expect(payments[1][0].data.evidence).toBeDefined();
-    expect(payments[1][0].data.amount.toFixed(2)).toBe('1100.00');
+    expect(payments[1][0].data.amount.toFixed(2)).toBe('1000.00');
     expect(payments[2][0].data.evidence).toBeUndefined();
     expect(payments[2][0].data.externalReference).toBeTruthy();
   });

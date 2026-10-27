@@ -3,7 +3,10 @@ import { z } from 'zod';
 import { stayScheduleSchema } from '../stay-schedule';
 import { guestPhoneInputSchema } from '../../guests/guest-normalization';
 import { paymentSummarySchema } from '../../payments/dto/payments.dto';
-import { bookingExtraSnapshotSchema } from '../booking-payment-snapshot';
+import {
+  bookingExtraSnapshotSchema,
+  pricingBreakdownSchema,
+} from '../booking-payment-snapshot';
 
 const id = z.uuid();
 const date = z.iso.date();
@@ -107,6 +110,7 @@ const publicReservationResponse = z.object({
   extras: z.array(bookingExtraSnapshotSchema),
   occupantRegistration: occupantRegistrationSummary,
   pricing: z.object({
+    breakdown: pricingBreakdownSchema.nullable(),
     chargedEntranceGuestCount: z.number().int().nonnegative(),
     packageSubtotal: money,
     entranceSubtotal: money,
@@ -257,6 +261,7 @@ export class PublicReservationQuoteResponseDto extends createZodDto(
     }),
     pricing: z.object({
       basePricePerNight: money.nullable(),
+      breakdown: pricingBreakdownSchema,
       chargedEntranceGuestCount: z.number().int().nonnegative(),
       packageSubtotal: money,
       entranceSubtotal: money,

@@ -1,3 +1,9 @@
+import {
+  PackageRateResolver,
+  PricingEntry,
+  RateSource,
+} from '../packages/package-rate-resolver';
+import { pricingBreakdownSchema } from './booking-payment-snapshot';
 import { bookingFinancialSelect } from '../payments/payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
@@ -62,8 +68,6 @@ const reservationPackageSelect = {
   type: true,
   pricingMode: true,
   basePrice: true,
-  weekdayPricePerGuest: true,
-  weekendPricePerGuest: true,
   includedGuests: true,
   maxGuests: true,
   inclusions: {
@@ -114,6 +118,7 @@ const reservationSelect = {
   entrancePricePerGuest: true,
   includedGuests: true,
   chargedEntranceGuestCount: true,
+  pricingBreakdown: true,
   packageSubtotal: true,
   entranceSubtotal: true,
   extrasSubtotal: true,
@@ -174,6 +179,8 @@ export class ReservationsService {
     private readonly guestProfiles: GuestProfilesService,
     private readonly settings: SettingsService,
     @Optional() private readonly notifications?: NotificationPublisherService,
+    @Optional()
+    private readonly rates: PackageRateResolver = new PackageRateResolver(),
   ) {}
 
   // Called inside the submission transaction. Reuse the authoritative booking
@@ -228,7 +235,7 @@ export class ReservationsService {
       saved,
     );
     const snapshot = bookingPaymentSnapshotSchema.parse({
-      version: 3,
+      version: 4,
       schedule:
         packageRecord.type === PackageType.OVERNIGHT
           ? {
@@ -280,6 +287,7 @@ export class ReservationsService {
       specialRequests: dto.specialRequests ?? null,
       extras: pricing.extras,
       pricing: {
+        breakdown: pricing.breakdown,
         chargedEntranceGuestCount: pricing.chargedEntranceGuestCount,
         packageSubtotal: pricing.packageSubtotal.toFixed(2),
         entranceSubtotal: pricing.entranceSubtotal.toFixed(2),
@@ -445,6 +453,7 @@ export class ReservationsService {
         entrancePricePerGuest: snapshot.package.entrancePricePerGuest,
         includedGuests: snapshot.package.includedGuests,
         chargedEntranceGuestCount: snapshot.pricing.chargedEntranceGuestCount,
+        pricingBreakdown: snapshot.pricing.breakdown ?? Prisma.DbNull,
         packageSubtotal: snapshot.pricing.packageSubtotal,
         entranceSubtotal: snapshot.pricing.entranceSubtotal,
         extrasSubtotal: snapshot.pricing.extrasSubtotal,
@@ -1065,6 +1074,7 @@ export class ReservationsService {
             packageRecord.type === PackageType.OVERNIGHT
               ? (pricing.packageBasePrice?.toFixed(2) ?? null)
               : null,
+          breakdown: pricing.breakdown,
           chargedEntranceGuestCount: pricing.chargedEntranceGuestCount,
           packageSubtotal: pricing.packageSubtotal.toFixed(2),
           entranceSubtotal: pricing.entranceSubtotal.toFixed(2),
@@ -1418,6 +1428,7 @@ export class ReservationsService {
     selectedExtras: Array<{ extraId: string; quantity?: number }> = [],
     saved?: BookingPaymentSnapshot,
   ): Promise<{
+    breakdown: PricingEntry[];
     packageBasePrice: Prisma.Decimal | null;
     entrancePricePerGuest: Prisma.Decimal | null;
     chargedEntranceGuestCount: number;
@@ -1440,10 +1451,6 @@ export class ReservationsService {
     if (saved?.package.id === packageRecord.id)
       packageRecord = {
         ...packageRecord,
-        basePrice:
-          saved.package.basePrice === null
-            ? null
-            : new Prisma.Decimal(saved.package.basePrice),
         includedGuests: saved.package.includedGuests,
       };
     const extraIds = selectedExtras.map(({ extraId }) => extraId);
@@ -1536,42 +1543,136 @@ export class ReservationsService {
       (total, extra) => total.add(extra.subtotal),
       zero,
     );
-    if (packageRecord.type === PackageType.OVERNIGHT) {
-      if (!packageRecord.basePrice) {
-        throw new ConflictException('Package pricing is incomplete');
-      }
-      const packageSubtotal = packageRecord.basePrice.mul(
-        this.numberOfNights(packageRecord.type, startDate, endDate),
-      );
-      return {
-        packageBasePrice: packageRecord.basePrice,
-        entrancePricePerGuest: null,
-        chargedEntranceGuestCount: 0,
-        packageSubtotal,
-        entranceSubtotal: zero,
-        extrasSubtotal,
-        extras,
-        totalAmount: packageSubtotal.add(extrasSubtotal),
-      };
-    }
-
-    const entrancePrice =
-      saved?.package.id === packageRecord.id &&
-      saved.package.entrancePricePerGuest !== null
-        ? new Prisma.Decimal(saved.package.entrancePricePerGuest)
-        : packageRecord.pricingMode === PackagePricingMode.PER_PERSON
-          ? this.priceForDate(packageRecord, startDate)
-          : await this.findBasicEntrancePrice(database, startDate);
-    const chargedEntranceGuestCount =
-      packageRecord.pricingMode === PackagePricingMode.PER_PERSON
+    const samePackage = saved?.package.id === packageRecord.id;
+    const savedEntries = samePackage ? (saved?.pricing.breakdown ?? []) : [];
+    const dates: Date[] = [];
+    for (
+      let day = new Date(startDate);
+      day < endDate;
+      day = new Date(day.getTime() + 86_400_000)
+    )
+      dates.push(day);
+    const overnight = packageRecord.type === PackageType.OVERNIGHT;
+    const perGuest =
+      packageRecord.pricingMode === PackagePricingMode.PER_PERSON;
+    const chargedEntranceGuestCount = overnight
+      ? 0
+      : perGuest
         ? guestCount
         : Math.max(guestCount - (packageRecord.includedGuests ?? 0), 0);
-    const packageSubtotal = packageRecord.basePrice ?? zero;
-    const entranceSubtotal = entrancePrice.mul(chargedEntranceGuestCount);
-
+    const sources: Array<{
+      package: RateSource;
+      unit: 'PER_NIGHT' | 'PER_PACKAGE' | 'PER_GUEST';
+      dates: Date[];
+      quantity: number;
+    }> = [];
+    if (overnight)
+      sources.push({
+        package: packageRecord,
+        unit: 'PER_NIGHT',
+        dates,
+        quantity: 1,
+      });
+    else if (perGuest)
+      sources.push({
+        package: packageRecord,
+        unit: 'PER_GUEST',
+        dates: [startDate],
+        quantity: guestCount,
+      });
+    else {
+      sources.push({
+        package: packageRecord,
+        unit: 'PER_PACKAGE',
+        dates: [startDate],
+        quantity: 1,
+      });
+      if (chargedEntranceGuestCount) {
+        const basic = await database.package.findMany({
+          where: {
+            type: PackageType.DAY_TOUR,
+            pricingMode: PackagePricingMode.PER_PERSON,
+            status: PackageStatus.ACTIVE,
+          },
+          select: { id: true, name: true, basePrice: true },
+          take: 2,
+        });
+        if (basic.length !== 1)
+          throw new ConflictException(
+            'Exactly one active Basic Day Tour is required for extra-guest pricing',
+          );
+        const priorGuestRate =
+          samePackage && saved?.stay.startDate === this.toDateString(startDate)
+            ? saved.pricing.breakdown?.find(
+                (entry) =>
+                  entry.date === saved.stay.startDate &&
+                  entry.unit === 'PER_GUEST',
+              )
+            : undefined;
+        sources.push({
+          package: priorGuestRate
+            ? {
+                id: priorGuestRate.sourcePackageId,
+                name: priorGuestRate.sourcePackageName,
+                basePrice: new Prisma.Decimal(priorGuestRate.unitPrice),
+              }
+            : basic[0],
+          unit: 'PER_GUEST',
+          dates: [startDate],
+          quantity: chargedEntranceGuestCount,
+        });
+      }
+    }
+    if (samePackage && saved && !saved.pricing.breakdown) {
+      for (const source of sources) {
+        const historicalPrice =
+          source.unit === 'PER_GUEST'
+            ? saved.package.entrancePricePerGuest
+            : saved.package.basePrice;
+        if (!historicalPrice) continue;
+        for (const date of source.dates) {
+          const day = this.toDateString(date);
+          const unchanged =
+            source.unit === 'PER_NIGHT'
+              ? day >= saved.stay.startDate && day < saved.stay.endDate
+              : day === saved.stay.startDate;
+          if (unchanged)
+            savedEntries.push({
+              date: day,
+              sourcePackageId: source.package.id,
+              sourcePackageName:
+                source.package.id === saved.package.id
+                  ? saved.package.name
+                  : source.package.name,
+              ruleId: null,
+              ruleKind: 'BASE',
+              rateName: 'Historical price',
+              unit: source.unit,
+              unitPrice: historicalPrice,
+              quantity: source.quantity,
+              subtotal: new Prisma.Decimal(historicalPrice)
+                .mul(source.quantity)
+                .toFixed(2),
+            });
+        }
+      }
+    }
+    const breakdown = await this.rates.resolve(database, sources, savedEntries);
+    const packageSubtotal = breakdown
+      .filter((entry) => entry.unit !== 'PER_GUEST')
+      .reduce((sum, entry) => sum.add(entry.subtotal), zero);
+    const entranceSubtotal = breakdown
+      .filter((entry) => entry.unit === 'PER_GUEST')
+      .reduce((sum, entry) => sum.add(entry.subtotal), zero);
+    const guestEntry = breakdown.find((entry) => entry.unit === 'PER_GUEST');
     return {
-      packageBasePrice: packageRecord.basePrice,
-      entrancePricePerGuest: entrancePrice,
+      breakdown,
+      packageBasePrice: perGuest
+        ? null
+        : new Prisma.Decimal(breakdown[0].unitPrice),
+      entrancePricePerGuest: guestEntry
+        ? new Prisma.Decimal(guestEntry.unitPrice)
+        : null,
       chargedEntranceGuestCount,
       packageSubtotal,
       entranceSubtotal,
@@ -1579,43 +1680,6 @@ export class ReservationsService {
       extras,
       totalAmount: packageSubtotal.add(entranceSubtotal).add(extrasSubtotal),
     };
-  }
-
-  private async findBasicEntrancePrice(
-    database: ReservationDatabase,
-    startDate: Date,
-  ): Promise<Prisma.Decimal> {
-    const basicPackages = await database.package.findMany({
-      where: {
-        type: PackageType.DAY_TOUR,
-        pricingMode: PackagePricingMode.PER_PERSON,
-        status: PackageStatus.ACTIVE,
-      },
-      select: { weekdayPricePerGuest: true, weekendPricePerGuest: true },
-      take: 2,
-    });
-    if (basicPackages.length !== 1) {
-      throw new ConflictException(
-        'Exactly one active Basic Day Tour is required for extra-guest pricing',
-      );
-    }
-    return this.priceForDate(basicPackages[0], startDate);
-  }
-
-  private priceForDate(
-    prices: {
-      weekdayPricePerGuest: Prisma.Decimal | null;
-      weekendPricePerGuest: Prisma.Decimal | null;
-    },
-    date: Date,
-  ): Prisma.Decimal {
-    const day = date.getUTCDay();
-    const price =
-      day === 0 || day === 6
-        ? prices.weekendPricePerGuest
-        : prices.weekdayPricePerGuest;
-    if (!price) throw new ConflictException('Package pricing is incomplete');
-    return price;
   }
 
   private toPublicResponse(
@@ -1689,6 +1753,10 @@ export class ReservationsService {
         complete: record._count.occupants === record.guestCount,
       },
       pricing: {
+        breakdown:
+          record.pricingBreakdown === null
+            ? null
+            : pricingBreakdownSchema.parse(record.pricingBreakdown),
         chargedEntranceGuestCount: record.chargedEntranceGuestCount,
         packageSubtotal: record.packageSubtotal.toFixed(2),
         entranceSubtotal: record.entranceSubtotal.toFixed(2),

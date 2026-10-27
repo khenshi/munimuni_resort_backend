@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { legacyStayTimes, stayTimePolicySchema } from './stay-schedule';
 
-const money = z.string().regex(/^(?:0|[1-9]\d{0,9})\.\d{2}$/);
+const moneyPattern = /^(?:0|[1-9]\d{0,9})\.\d{2}$/;
+const money = z.string().regex(moneyPattern);
 export const bookingExtraSnapshotSchema = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -16,8 +17,43 @@ export const bookingExtraSnapshotSchema = z.object({
     .nullable(),
 });
 
+export const pricingBreakdownEntrySchema = z
+  .object({
+    date: z.iso.date(),
+    sourcePackageId: z.uuid(),
+    sourcePackageName: z.string(),
+    ruleId: z.uuid().nullable(),
+    ruleKind: z.enum(['BASE', 'DATE_RANGE', 'WEEKDAY']),
+    rateName: z.string(),
+    unit: z.enum(['PER_PACKAGE', 'PER_NIGHT', 'PER_GUEST']),
+    unitPrice: money,
+    quantity: z.number().int().positive(),
+    subtotal: money,
+  })
+  .superRefine((entry, ctx) => {
+    if (entry.unit !== 'PER_GUEST' && entry.quantity !== 1)
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Package and nightly rates require quantity one',
+      });
+    if ((entry.ruleKind === 'BASE') !== (entry.ruleId === null))
+      ctx.addIssue({ code: 'custom', message: 'Rule source is inconsistent' });
+    if (
+      moneyPattern.test(entry.unitPrice) &&
+      moneyPattern.test(entry.subtotal) &&
+      Number.isSafeInteger(entry.quantity) &&
+      BigInt(entry.unitPrice.replace('.', '')) * BigInt(entry.quantity) !==
+        BigInt(entry.subtotal.replace('.', ''))
+    )
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Subtotal does not match rate and quantity',
+      });
+  });
+export const pricingBreakdownSchema = z.array(pricingBreakdownEntrySchema);
+
 const snapshotFields = z.object({
-  version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
   schedule: stayTimePolicySchema.optional(),
   package: z.object({
     id: z.uuid(),
@@ -54,6 +90,7 @@ const snapshotFields = z.object({
   specialRequests: z.string().nullable(),
   extras: z.array(bookingExtraSnapshotSchema).default([]),
   pricing: z.object({
+    breakdown: pricingBreakdownSchema.optional(),
     chargedEntranceGuestCount: z.number().int().nonnegative(),
     packageSubtotal: money,
     entranceSubtotal: money,
@@ -69,6 +106,31 @@ const snapshotFields = z.object({
 
 export const bookingPaymentSnapshotSchema = snapshotFields.superRefine(
   (snapshot, ctx) => {
+    if (snapshot.version === 4) {
+      const entries = snapshot.pricing.breakdown;
+      if (!entries?.length)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'breakdown'],
+          message: 'Version 4 requires a pricing breakdown',
+        });
+      else if (
+        entries.every((entry) => moneyPattern.test(entry.subtotal)) &&
+        moneyPattern.test(snapshot.pricing.packageSubtotal) &&
+        moneyPattern.test(snapshot.pricing.entranceSubtotal) &&
+        entries.reduce(
+          (sum, item) => sum + BigInt(item.subtotal.replace('.', '')),
+          0n,
+        ) !==
+          BigInt(snapshot.pricing.packageSubtotal.replace('.', '')) +
+            BigInt(snapshot.pricing.entranceSubtotal.replace('.', ''))
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'breakdown'],
+          message: 'Breakdown must equal package and entrance subtotals',
+        });
+    }
     if (snapshot.version >= 2 && !snapshot.schedule) {
       ctx.addIssue({
         code: 'custom',

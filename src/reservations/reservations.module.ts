@@ -1,3 +1,4 @@
+import { PackagesModule } from '../packages/packages.module';
 import { BookingManagementService } from '../booking-management/booking-management.service';
 import {
   PublicBookingManagementController,
@@ -27,6 +28,7 @@ import { UnifiedBookingsService } from './unified-bookings.service';
 
 @Module({
   imports: [
+    PackagesModule,
     AuditModule,
     GuestsModule,
     SettingsModule,

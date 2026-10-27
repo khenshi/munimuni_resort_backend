@@ -44,6 +44,7 @@ function booking() {
     specialRequests: null,
     checkInTime: '08:00',
     checkOutTime: '17:00',
+    pricingBreakdown: null,
     packageSubtotal: decimal('1000'),
     entranceSubtotal: decimal('0'),
     extrasSubtotal: decimal('0'),
