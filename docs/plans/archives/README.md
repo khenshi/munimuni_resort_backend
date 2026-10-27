@@ -63,7 +63,7 @@ current contracts documented in the frontend integration guide:
 - [Equipment rental transition](./equipment-rental-frontend-transition.md)
 
 Use current Swagger and the canonical
-[frontend integration guide](../../frontend-integration-guide.md) for present
-API behavior; archived plans are historical context, not active instructions.
+[frontend integration guides](../../frontend-integrations/) for present API
+behavior; archived plans are historical context, not active instructions.
 
 - [Milestone 25: Seed consolidation](./25-seed-consolidation.md) — one operational reset file and separate foundation/account seeds.

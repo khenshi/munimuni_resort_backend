@@ -448,7 +448,7 @@ feat(equipment): add type image galleries
 ### Part 5: Integration and deployment hardening
 
 - Update Swagger success and error examples.
-- Update `docs/frontend-integration-guide.md`, `docs/routes.md`, and deployment
+- Update the relevant `docs/frontend-integrations/*.md` guide, `docs/routes.md`, and deployment
   documentation.
 - Add mocked-provider e2e coverage for upload and cleanup failure paths.
 - Run Prisma validation/generation, migration checks, unit/e2e tests, lint,

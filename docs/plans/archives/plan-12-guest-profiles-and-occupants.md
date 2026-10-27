@@ -424,7 +424,7 @@ feat(occupants): add public guest list management
 
 - Add registration summaries to existing reservation responses.
 - Update Swagger success/error examples.
-- Update `docs/routes.md`, `docs/frontend-integration-guide.md`, and deployment
+- Update `docs/routes.md`, the relevant `docs/frontend-integrations/*.md` guide, and deployment
   migration instructions.
 - Add the completed `docs/12-guest-profiles-and-occupants.md` record.
 - Run Prisma validation/generation, migration status, unit/e2e tests, lint,

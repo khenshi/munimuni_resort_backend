@@ -229,5 +229,5 @@ Modified files:
 - `src/reservations/reservation-confirmation.service.spec.ts`
 - `src/reservations/reservation-management.service.ts`
 - `src/reservations/unit-occupancy.ts`
-- `docs/frontend-integration-guide.md`
+- `docs/frontend-integrations/`
 - `docs/plans/current.md`

@@ -357,7 +357,7 @@ and Neon wake-up latency. Managed provider/region/budget selection and deployed
 latency/ACL/TLS checks remain pending at the user's request.
 
 See [cache operations and repeatable verification](../../guides/catalog-cache.md)
-and [frontend freshness notes](../../frontend-integration-guide.md).
+and [frontend integration guides](../../frontend-integrations/).
 
 Verification notes: the first unit run overlapped Prisma generation and was
 rerun successfully after generation finished. Node 24 HTTP tests initially

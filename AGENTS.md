@@ -163,9 +163,9 @@ Important module boundaries:
 - [`docs/plans/archives/`](./docs/plans/archives/) contains completed milestone
   records and historical/finished plans. Read it only when historical detail
   or a prior decision is relevant.
-- [`docs/frontend-integration-guide.md`](./docs/frontend-integration-guide.md)
-  is the canonical frontend handoff. Add contract and workflow notes there
-  whenever a frontend-facing feature is completed.
+- [`docs/frontend-integrations/`](./docs/frontend-integrations/)
+  contains the canonical frontend handoff guides. Add contract and workflow
+  notes there whenever a frontend-facing feature is completed.
 - [`docs/test-accounts.md`](./docs/test-accounts.md) contains development-only
   accounts and seeded test records. Never copy its credentials into code or
   production documentation.

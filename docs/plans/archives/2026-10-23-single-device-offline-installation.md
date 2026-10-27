@@ -312,7 +312,7 @@ Implementation record (2026-10-23):
 - Restore only into an explicitly approved disposable target during verification.
 - Document first setup, bootstrap, startup, shutdown, update, disk/storage errors,
   backup, restore, and the destructive nature of volume deletion.
-- Update `docs/frontend-integration-guide.md` for completed API/workflow changes
+- Update the relevant `docs/frontend-integrations/*.md` guide for completed API/workflow changes
   and `docs/README.md` with the local deployment guide.
 - Keep this plan current with completed milestones, verification, and blockers.
   Archive it with the implementation record only after acceptance is established.
