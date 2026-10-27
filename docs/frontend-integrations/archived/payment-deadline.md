@@ -1,7 +1,7 @@
 # Frontend Integration Guide — Payment Deadline Removal
 
 **Updated:** 2026-10-16 (Asia/Manila)
-**Status** admin frontend implemented
+**Status:** Finished — admin frontend implemented
 
 This guide covers only the recent removal of reservation payment deadlines and
 the `EXPIRED` reservation status. It is a breaking frontend contract change.

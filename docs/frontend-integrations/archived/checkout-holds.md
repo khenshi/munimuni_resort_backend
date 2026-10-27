@@ -1,7 +1,7 @@
 # Frontend Integration Guide — Customer Checkout Holds
 
 **Updated:** 2026-10-18 (Asia/Manila)
-**Status:** backend contract implemented; admin frontend implemented
+**Status:** Finished — backend contract and admin frontend implemented
 
 Customer checkout uses a server-enforced payment window. The default window is
 ten minutes and staff can change it in resort settings for future holds. Use

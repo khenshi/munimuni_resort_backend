@@ -1,5 +1,7 @@
 # Housekeeping material inventory
 
+**Status:** Finished — backend contract and Admin frontend integration implemented
+
 All routes use the `/api/v1` prefix and staff bearer authentication. Materials
 are `CONSUMABLE` or `REUSABLE`. Replace the retired `LINEN` value in Admin forms,
 filters, parsers, and fixtures.

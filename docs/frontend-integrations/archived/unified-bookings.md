@@ -1,7 +1,7 @@
 # Frontend Integration Guide — Unified Staff Bookings
 
 **Updated:** 2026-10-16 (Asia/Manila)
-**Status:** backend contract implemented; admin frontend implemented
+**Status:** Finished — backend contract and admin frontend implemented
 
 This is a staff-frontend contract. The backend changes are implemented and
 verified locally; deploy the backend before running frontend QA against a live
