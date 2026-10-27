@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { PrismaNeon } from '@prisma/adapter-neon';
+import { createDatabaseAdapter } from '../src/prisma/database-adapter';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -75,7 +75,7 @@ export async function main(
     connection: string,
   ) => Pick<PrismaClient, '$transaction' | '$disconnect'> = (connection) =>
     new PrismaClient({
-      adapter: new PrismaNeon({ connectionString: connection }),
+      adapter: createDatabaseAdapter(connection, process.env.DATABASE_PROVIDER),
     }),
 ) {
   if (process.argv.includes('--preview')) {
@@ -183,6 +183,11 @@ export async function main(
             `SELECT count(*) FROM ${quote(table)}`,
           );
           counts[table] = Number(row.count);
+          if (table === 'package_price_rules') {
+            if (counts[table])
+              throw new Error('Price rules must not be seeded');
+            continue;
+          }
           if (!counts[table])
             throw new Error(`Seed coverage missing table: ${table}`);
           for (const field of model.fields.filter(
@@ -203,6 +208,14 @@ export async function main(
           }
         }
         for (const [type, values] of enums) {
+          if (
+            [
+              'PackagePriceUnit',
+              'PackagePriceRuleKind',
+              'PackagePriceRuleStatus',
+            ].includes(type)
+          )
+            continue;
           const found = new Set<string>();
           for (const model of models) {
             for (const field of model.fields.filter(
@@ -552,8 +565,7 @@ export async function seedDemoData(
       shortDescription: 'Entrance-only day access',
       type: PackageType.DAY_TOUR,
       pricingMode: PackagePricingMode.PER_PERSON,
-      weekdayPricePerGuest: decimal('250.00'),
-      weekendPricePerGuest: decimal('300.00'),
+      basePrice: decimal('250.00'),
       status: PackageStatus.ACTIVE,
       inclusions: { create: [{ text: 'Swimming pool access', position: 0 }] },
       images: { create: image('basic-day-tour', IMAGE.basicDayTour) },
@@ -2870,12 +2882,8 @@ export async function seedWalkInFixtures(
     });
     const overnight = pkg.type === 'OVERNIGHT';
     const count = overnight ? 4 : 2;
-    const entrance = overnight
-      ? null
-      : [0, 6].includes(start.getUTCDay())
-        ? pkg.weekendPricePerGuest
-        : pkg.weekdayPricePerGuest;
-    const packageSubtotal = overnight ? pkg.basePrice! : new Prisma.Decimal(0);
+    const entrance = overnight ? null : pkg.basePrice;
+    const packageSubtotal = overnight ? pkg.basePrice : new Prisma.Decimal(0);
     const entranceSubtotal = (entrance ?? new Prisma.Decimal(0)).mul(count);
     const extra = scenario.extras
       ? await db.bookingExtra.findUniqueOrThrow({ where: { slug: 'corkage' } })
