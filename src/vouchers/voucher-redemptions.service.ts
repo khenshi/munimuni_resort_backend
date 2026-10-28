@@ -8,6 +8,7 @@ import { Prisma } from '../generated/prisma/client';
 type Owner = { reservationId?: string; checkoutHoldId?: string };
 type ConsumeOrigin = { checkoutHoldId?: string; bookingChangeId?: string };
 type Redemption = Prisma.VoucherRedemptionGetPayload<object>;
+export type VoucherAudience = 'PUBLIC' | 'STAFF';
 
 @Injectable()
 export class VoucherRedemptionsService {
@@ -15,21 +16,24 @@ export class VoucherRedemptionsService {
     tx: Prisma.TransactionClient,
     voucherId: string,
     owner: Owner = {},
+    audience: VoucherAudience = 'STAFF',
   ): Promise<void> {
     const current = await this.active(tx, voucherId);
-    if (current && !this.belongsTo(current, owner)) this.unavailable(current);
+    if (current && !this.belongsTo(current, owner))
+      this.unavailable(current, audience);
   }
 
   async reserve(
     tx: Prisma.TransactionClient,
     voucherId: string,
     checkoutHoldId: string,
+    audience: VoucherAudience = 'STAFF',
   ): Promise<Redemption> {
     await this.lock(tx, voucherId);
     const current = await this.active(tx, voucherId);
     if (current) {
       if (current.checkoutHoldId === checkoutHoldId) return current;
-      this.unavailable(current);
+      this.unavailable(current, audience);
     }
     const previous = await tx.voucherRedemption.findUnique({
       where: { checkoutHoldId },
@@ -119,6 +123,27 @@ export class VoucherRedemptionsService {
     }
   }
 
+  async releaseExpiredCheckoutHolds(
+    tx: Prisma.TransactionClient,
+    now = new Date(),
+  ): Promise<void> {
+    const stale = await tx.voucherRedemption.findMany({
+      where: {
+        status: 'HELD',
+        checkoutHold: { status: 'ACTIVE', expiresAt: { lte: now } },
+      },
+      select: { checkoutHoldId: true },
+      orderBy: { checkoutHoldId: 'asc' },
+    });
+    await this.releaseForCheckoutHolds(
+      tx,
+      stale.flatMap(({ checkoutHoldId }) =>
+        checkoutHoldId ? [checkoutHoldId] : [],
+      ),
+      'Checkout hold expired during voucher reconciliation',
+    );
+  }
+
   private active(tx: Prisma.TransactionClient, voucherId: string) {
     return tx.voucherRedemption.findFirst({
       where: { voucherId, status: { in: ['HELD', 'CONSUMED'] } },
@@ -166,7 +191,15 @@ export class VoucherRedemptionsService {
     }
   }
 
-  private unavailable(current: Redemption): never {
+  private unavailable(
+    current: Redemption,
+    audience: VoucherAudience = 'STAFF',
+  ): never {
+    if (audience === 'PUBLIC')
+      throw new ConflictException({
+        code: 'VOUCHER_UNAVAILABLE',
+        message: 'Voucher code is unavailable; request a fresh quote',
+      });
     throw new ConflictException({
       code:
         current.status === 'CONSUMED'

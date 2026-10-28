@@ -9,6 +9,7 @@ import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { VoucherRedemptionStatus } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
+import { VoucherRedemptionsService } from './voucher-redemptions.service';
 import {
   CreateVoucherDto,
   ListVouchersQueryDto,
@@ -40,6 +41,7 @@ export class VouchersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly redemptions: VoucherRedemptionsService,
   ) {}
 
   async list(query: ListVouchersQueryDto): Promise<VoucherListResponseDto> {
@@ -52,16 +54,19 @@ export class VouchersService {
           ]
         : undefined,
     };
-    const [records, total] = await this.prisma.$transaction([
-      this.prisma.voucher.findMany({
-        where,
-        include,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
-      }),
-      this.prisma.voucher.count({ where }),
-    ]);
+    const [records, total] = await this.prisma.$transaction(async (tx) => {
+      await this.redemptions.releaseExpiredCheckoutHolds(tx);
+      return Promise.all([
+        tx.voucher.findMany({
+          where,
+          include,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip: (query.page - 1) * query.limit,
+          take: query.limit,
+        }),
+        tx.voucher.count({ where }),
+      ]);
+    });
     return {
       data: records.map((record) => this.response(record)),
       pagination: {
@@ -74,9 +79,12 @@ export class VouchersService {
   }
 
   async findOne(id: string): Promise<VoucherResponseDto> {
-    const record = await this.prisma.voucher.findUnique({
-      where: { id },
-      include,
+    const record = await this.prisma.$transaction(async (tx) => {
+      await this.redemptions.releaseExpiredCheckoutHolds(tx);
+      return tx.voucher.findUnique({
+        where: { id },
+        include,
+      });
     });
     if (!record) throw new NotFoundException('Voucher not found');
     return this.response(record);

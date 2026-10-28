@@ -95,10 +95,12 @@ export class WalkInsService {
             return { id: this.resolve(concurrent, fingerprint), reused: true };
           this.assertToday(dto.startDate);
           const { snapshot, available } =
-            await this.reservations.preparePaymentRequest(tx, {
-              ...dto,
-              paymentOption: 'FULL',
-            });
+            await this.reservations.preparePaymentRequest(
+              tx,
+              { ...dto, paymentOption: 'FULL' },
+              undefined,
+              { voucherAudience: 'STAFF' },
+            );
           if (!available)
             throw new ConflictException('Walk-in inventory is unavailable');
           const total = new Prisma.Decimal(snapshot.pricing.totalAmount);

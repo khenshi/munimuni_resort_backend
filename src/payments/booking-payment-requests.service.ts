@@ -207,6 +207,13 @@ export class BookingPaymentRequestsService {
               where: { checkoutHoldId: hold.id, blocksAvailability: true },
               data: { blocksAvailability: false },
             });
+            await this.reservations.releaseVoucherForCheckoutHold(
+              transaction,
+              hold.id,
+              rejectionCode === 'PAYMENT_WINDOW_EXPIRED'
+                ? 'Payment proof submitted after checkout hold expiry'
+                : 'Payment proof rejected because the amount did not match',
+            );
           }
           await this.audit.record(
             {

@@ -116,6 +116,8 @@ describe('Walk-in booking transaction', () => {
     expect(reservations.preparePaymentRequest).toHaveBeenCalledWith(
       db,
       expect.objectContaining({ paymentOption: 'FULL' }),
+      undefined,
+      { voucherAudience: 'STAFF' },
     );
     expect(reservations.createSnapshotReservation).toHaveBeenCalledWith(
       db,

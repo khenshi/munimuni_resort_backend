@@ -100,7 +100,10 @@ describe('BookingPaymentRequestsService', () => {
     createAuthenticatedImageUrl: jest.fn(),
   };
   const audit = { record: jest.fn() };
-  const reservations = { expireStaleCheckoutHolds: jest.fn() };
+  const reservations = {
+    expireStaleCheckoutHolds: jest.fn(),
+    releaseVoucherForCheckoutHold: jest.fn(),
+  };
   const logger = { error: jest.fn() };
   const service = new BookingPaymentRequestsService(
     database as unknown as PrismaService,
@@ -251,6 +254,11 @@ describe('BookingPaymentRequestsService', () => {
       rejectionCode: 'AMOUNT_MISMATCH',
       bookingReference: null,
     });
+    expect(reservations.releaseVoucherForCheckoutHold).toHaveBeenCalledWith(
+      database,
+      expect.any(String),
+      'Payment proof rejected because the amount did not match',
+    );
   });
 
   it('replays an identical idempotency key without uploading again', async () => {

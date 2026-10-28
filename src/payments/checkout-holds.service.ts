@@ -55,6 +55,7 @@ export class CheckoutHoldsService {
     const record = await this.startInternal(dto, context, {
       referencePrefix: 'HOLD-',
       fingerprintScope: 'PUBLIC',
+      voucherAudience: 'PUBLIC',
     });
     return this.toResponse(record);
   }
@@ -67,6 +68,7 @@ export class CheckoutHoldsService {
     const record = await this.startInternal(dto, context, {
       referencePrefix: 'STAFF-HOLD-',
       fingerprintScope: `STAFF:${actor.sub}`,
+      voucherAudience: 'STAFF',
     });
     return this.toStaffResponse(record);
   }
@@ -84,6 +86,7 @@ export class CheckoutHoldsService {
     options: {
       referencePrefix: 'HOLD-' | 'STAFF-HOLD-';
       fingerprintScope: string;
+      voucherAudience: 'PUBLIC' | 'STAFF';
     },
   ): Promise<HoldRecord> {
     const staffTiming = options.referencePrefix === 'STAFF-HOLD-';
@@ -154,7 +157,10 @@ export class CheckoutHoldsService {
             transaction,
             dto,
             undefined,
-            { deferAccommodationAvailability: true },
+            {
+              deferAccommodationAvailability: true,
+              voucherAudience: options.voucherAudience,
+            },
           );
         stages.bookingPreparationMs = performance.now() - preparedStartedAt;
         if (!available)
@@ -218,6 +224,7 @@ export class CheckoutHoldsService {
           transaction,
           snapshot,
           record.id,
+          options.voucherAudience,
         );
         await this.audit.record(
           {

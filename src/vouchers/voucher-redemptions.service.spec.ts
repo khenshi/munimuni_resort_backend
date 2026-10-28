@@ -114,6 +114,25 @@ describe('VoucherRedemptionsService', () => {
     expect(tx.voucherRedemption.create).not.toHaveBeenCalled();
   });
 
+  it('uses a generic unavailable conflict for public claims', async () => {
+    tx.voucherRedemption.findFirst.mockResolvedValue(consumed);
+    await expect(
+      service.assertAvailable(tx as never, voucherId, {}, 'PUBLIC'),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'VOUCHER_UNAVAILABLE',
+        message: 'Voucher code is unavailable; request a fresh quote',
+      }) as unknown,
+    });
+    await expect(
+      service.reserve(tx as never, voucherId, 'other', 'PUBLIC'),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'VOUCHER_UNAVAILABLE',
+      }) as unknown,
+    });
+  });
+
   it('retains a released attempt and requires a new hold for another claim', async () => {
     tx.voucherRedemption.findUnique.mockResolvedValue({
       ...held,
@@ -230,6 +249,25 @@ describe('VoucherRedemptionsService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.$queryRaw).not.toHaveBeenCalled();
     expect(tx.voucherRedemption.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('releases held claims whose checkout windows have expired', async () => {
+    tx.voucherRedemption.findMany
+      .mockResolvedValueOnce([{ checkoutHoldId: 'hold' }])
+      .mockResolvedValueOnce([{ id: held.id, voucherId }]);
+    await service.releaseExpiredCheckoutHolds(
+      tx as never,
+      new Date('2030-01-01T00:00:00.000Z'),
+    );
+    expect(tx.voucherRedemption.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: held.id, status: 'HELD' },
+        data: expect.objectContaining({
+          status: 'RELEASED',
+          releaseReason: 'Checkout hold expired during voucher reconciliation',
+        }) as unknown,
+      }) as unknown,
+    );
   });
 
   it('maps a last-authority unique-index race to an unavailable-code conflict', async () => {

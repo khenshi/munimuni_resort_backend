@@ -124,12 +124,13 @@ describe('CheckoutHoldsService start', () => {
       transaction,
       dto,
       undefined,
-      { deferAccommodationAvailability: true },
+      { deferAccommodationAvailability: true, voucherAudience: 'STAFF' },
     );
     expect(reservations.reserveVoucherForHold).toHaveBeenCalledWith(
       transaction,
       snapshot,
       record.id,
+      'STAFF',
     );
     expect(transaction.checkoutHold.create).toHaveBeenCalledTimes(1);
   });

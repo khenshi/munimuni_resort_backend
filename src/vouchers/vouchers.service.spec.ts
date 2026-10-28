@@ -48,6 +48,8 @@ describe('voucher definitions', () => {
     $queryRaw: jest.fn(),
     voucher: {
       findUnique: jest.fn(),
+      findMany: jest.fn(),
+      count: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
     },
@@ -58,11 +60,18 @@ describe('voucher definitions', () => {
     $transaction: jest.fn((work: (value: typeof tx) => unknown) => work(tx)),
   };
   const audit = { record: jest.fn() };
-  const service = new VouchersService(db as never, audit as never);
+  const redemptions = { releaseExpiredCheckoutHolds: jest.fn() };
+  const service = new VouchersService(
+    db as never,
+    audit as never,
+    redemptions as never,
+  );
 
   beforeEach(() => {
     jest.clearAllMocks();
     tx.voucher.findUnique.mockResolvedValue(record);
+    tx.voucher.findMany.mockResolvedValue([record]);
+    tx.voucher.count.mockResolvedValue(1);
     tx.voucher.create.mockResolvedValue(record);
     tx.voucher.update.mockResolvedValue(record);
     tx.package.findMany.mockResolvedValue([
@@ -193,6 +202,22 @@ describe('voucher definitions', () => {
         {},
       ),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('reconciles expired holds before returning staff redemption state', async () => {
+    const heldRecord = {
+      ...record,
+      redemptions: [{ status: 'HELD' as const, consumedAt: null }],
+    };
+    tx.voucher.findMany.mockResolvedValue([heldRecord]);
+    redemptions.releaseExpiredCheckoutHolds.mockImplementation(() => {
+      heldRecord.redemptions = [];
+    });
+
+    const result = await service.list({ page: 1, limit: 20 });
+
+    expect(redemptions.releaseExpiredCheckoutHolds).toHaveBeenCalledWith(tx);
+    expect(result.data[0]).toMatchObject({ redemptionStatus: 'AVAILABLE' });
   });
 
   it('converts normalized unique-code conflicts into 409 responses', async () => {

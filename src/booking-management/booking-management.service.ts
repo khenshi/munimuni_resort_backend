@@ -644,6 +644,7 @@ export class BookingManagementService {
             tx,
             { ...d, email: d.email ?? undefined, paymentOption: 'FULL' },
             this.snapshot(b),
+            { voucherAudience: managementToken ? 'PUBLIC' : 'STAFF' },
           );
           snapshot = prepared.snapshot;
           this.validateOccupants(b, snapshot);
