@@ -36,7 +36,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { GuestProfilesService } from '../guests/guest-profiles.service';
 import { SettingsService } from '../settings/settings.service';
 import { PricingVoucher, VouchersService } from '../vouchers/vouchers.service';
-import { VoucherRedemptionsService } from '../vouchers/voucher-redemptions.service';
+import {
+  VoucherAudience,
+  VoucherRedemptionsService,
+} from '../vouchers/voucher-redemptions.service';
 import {
   calculatePaymentSummary,
   paymentSummaryPaymentsSelect,
@@ -199,7 +202,10 @@ export class ReservationsService {
       paymentOption?: 'FULL' | 'DOWNPAYMENT';
     },
     saved?: BookingPaymentSnapshot,
-    options?: { deferAccommodationAvailability?: boolean },
+    options?: {
+      deferAccommodationAvailability?: boolean;
+      voucherAudience?: VoucherAudience;
+    },
   ): Promise<{
     snapshot: BookingPaymentSnapshot;
     available: boolean;
@@ -241,6 +247,7 @@ export class ReservationsService {
       dto.selectedExtras,
       saved,
       dto.voucherCode,
+      options?.voucherAudience ?? 'STAFF',
     );
     const snapshot = bookingPaymentSnapshotSchema.parse({
       version: 5,
@@ -1091,6 +1098,7 @@ export class ReservationsService {
         dto.selectedExtras,
         undefined,
         dto.voucherCode,
+        'PUBLIC',
       );
 
       return {
@@ -1473,6 +1481,7 @@ export class ReservationsService {
     transaction: Prisma.TransactionClient,
     snapshot: BookingPaymentSnapshot,
     checkoutHoldId: string,
+    audience: VoucherAudience = 'STAFF',
   ): Promise<void> {
     const voucherId = snapshot.pricing.voucher?.id;
     if (voucherId)
@@ -1480,6 +1489,7 @@ export class ReservationsService {
         transaction,
         voucherId,
         checkoutHoldId,
+        audience,
       );
   }
 
@@ -1520,6 +1530,7 @@ export class ReservationsService {
     selectedExtras: Array<{ extraId: string; quantity?: number }> = [],
     saved?: BookingPaymentSnapshot,
     voucherCode?: string | null,
+    voucherAudience: VoucherAudience = 'STAFF',
   ): Promise<{
     breakdown: PricingEntry[];
     packageBasePrice: Prisma.Decimal | null;
@@ -1531,6 +1542,8 @@ export class ReservationsService {
     voucher: ReturnType<VouchersService['pricingSnapshot']> | null;
     discountAmount: Prisma.Decimal;
     discountAllocations: Array<{
+      type: 'PACKAGE' | 'ENTRANCE' | 'EXTRA';
+      lineId: string;
       date: string | null;
       eligibleAmount: string;
       discountAmount: string;
@@ -1780,16 +1793,18 @@ export class ReservationsService {
     const preservesExistingVoucher =
       voucher !== null && saved?.pricing.voucher?.id === voucher.id;
     if (voucher && !preservesExistingVoucher)
-      await this.voucherRedemptions.assertAvailable(database, voucher.id);
+      await this.voucherRedemptions.assertAvailable(
+        database,
+        voucher.id,
+        {},
+        voucherAudience,
+      );
     const discount = this.calculateVoucherDiscount(
       voucher,
       breakdown,
       extras,
       dates,
       packageRecord.type,
-      packageSubtotal,
-      entranceSubtotal,
-      extrasSubtotal,
     );
     const grossTotal = packageSubtotal
       .add(entranceSubtotal)
@@ -1823,21 +1838,22 @@ export class ReservationsService {
     voucher: PricingVoucher | null,
     breakdown: PricingEntry[],
     extras: Array<{
+      id: string;
       pricingMode: BookingExtraPricingMode;
       unitPrice: string;
       quantity: number;
+      subtotal: string;
     }>,
     dates: Date[],
     packageType: PackageType,
-    packageSubtotal: Prisma.Decimal,
-    entranceSubtotal: Prisma.Decimal,
-    extrasSubtotal: Prisma.Decimal,
   ) {
     const zero = new Prisma.Decimal(0);
     if (!voucher)
       return {
         discountAmount: zero,
         allocations: [] as Array<{
+          type: 'PACKAGE' | 'ENTRANCE' | 'EXTRA';
+          lineId: string;
           date: string | null;
           eligibleAmount: string;
           discountAmount: string;
@@ -1851,43 +1867,116 @@ export class ReservationsService {
           : Prisma.Decimal.min(voucher.value, eligible);
       return amount.toDecimalPlaces(2);
     };
+    const allocate = (
+      lines: Array<{
+        type: 'PACKAGE' | 'ENTRANCE' | 'EXTRA';
+        lineId: string;
+        date: string;
+        eligible: Prisma.Decimal;
+      }>,
+      amount: Prisma.Decimal,
+    ) => {
+      const total = lines.reduce((sum, line) => sum.add(line.eligible), zero);
+      let remaining = BigInt(amount.toFixed(2).replace('.', ''));
+      const eligibleCents = lines.map((line) =>
+        BigInt(line.eligible.toFixed(2).replace('.', '')),
+      );
+      const allocations = lines.map((line, index) => {
+        const share = total.isZero()
+          ? 0n
+          : (BigInt(amount.toFixed(2).replace('.', '')) *
+              eligibleCents[index]) /
+            BigInt(total.toFixed(2).replace('.', ''));
+        const cents =
+          share > eligibleCents[index] ? eligibleCents[index] : share;
+        remaining -= cents;
+        return {
+          type: line.type,
+          lineId: line.lineId,
+          date: line.date,
+          eligibleAmount: line.eligible.toFixed(2),
+          discountAmount: cents,
+        };
+      });
+      for (const allocation of allocations) {
+        if (remaining <= 0n) break;
+        const eligible = BigInt(allocation.eligibleAmount.replace('.', ''));
+        const assigned = allocation.discountAmount;
+        const increment =
+          remaining < eligible - assigned ? remaining : eligible - assigned;
+        allocation.discountAmount += increment;
+        remaining -= increment;
+      }
+      return allocations.map((allocation) => ({
+        type: allocation.type,
+        lineId: allocation.lineId,
+        date: allocation.date,
+        eligibleAmount: allocation.eligibleAmount,
+        discountAmount: new Prisma.Decimal(allocation.discountAmount.toString())
+          .div(100)
+          .toFixed(2),
+      }));
+    };
+    const packageLines: Array<{
+      type: 'PACKAGE' | 'ENTRANCE' | 'EXTRA';
+      lineId: string;
+      date: string;
+      eligible: Prisma.Decimal;
+    }> = breakdown.map((entry) => ({
+      type:
+        entry.unit === 'PER_GUEST'
+          ? ('ENTRANCE' as const)
+          : ('PACKAGE' as const),
+      lineId: entry.sourcePackageId,
+      date: entry.date,
+      eligible: new Prisma.Decimal(entry.subtotal),
+    }));
     if (voucher.applicationBasis === 'SUBTOTAL') {
-      const eligible = packageSubtotal
-        .add(entranceSubtotal)
-        .add(
-          voucher.chargeScope === 'PACKAGE_AND_EXTRAS' ? extrasSubtotal : zero,
-        );
+      const lines = packageLines.concat(
+        voucher.chargeScope === 'PACKAGE_AND_EXTRAS'
+          ? extras.map((extra) => ({
+              type: 'EXTRA' as const,
+              lineId: extra.id,
+              date: dates[0] ? this.toDateString(dates[0]) : '',
+              eligible: new Prisma.Decimal(extra.subtotal),
+            }))
+          : [],
+      );
+      const eligible = lines.reduce(
+        (sum, line) => sum.add(line.eligible),
+        zero,
+      );
       const amount = discountFor(eligible);
       return {
         discountAmount: amount,
-        allocations: [
-          {
-            date: null,
-            eligibleAmount: eligible.toFixed(2),
-            discountAmount: amount.toFixed(2),
-          },
-        ],
+        allocations: allocate(lines, amount),
       };
     }
     if (packageType !== PackageType.OVERNIGHT)
       throw new BadRequestException(
         'Per-night vouchers require an overnight package',
       );
-    const allocations = dates.map((date) => {
+    const allocations = dates.flatMap((date) => {
       const day = this.toDateString(date);
-      let eligible = breakdown
-        .filter((entry) => entry.date === day)
-        .reduce((sum, entry) => sum.add(entry.subtotal), zero);
-      if (voucher.chargeScope === 'PACKAGE_AND_EXTRAS')
-        eligible = extras
-          .filter(({ pricingMode }) => pricingMode === 'PER_NIGHT')
-          .reduce((sum, extra) => sum.add(extra.unitPrice), eligible);
-      const amount = discountFor(eligible);
-      return {
-        date: day,
-        eligibleAmount: eligible.toFixed(2),
-        discountAmount: amount.toFixed(2),
-      };
+      const lines = packageLines
+        .filter((line) => line.date === day)
+        .concat(
+          voucher.chargeScope === 'PACKAGE_AND_EXTRAS'
+            ? extras
+                .filter(({ pricingMode }) => pricingMode === 'PER_NIGHT')
+                .map((extra) => ({
+                  type: 'EXTRA' as const,
+                  lineId: extra.id,
+                  date: day,
+                  eligible: new Prisma.Decimal(extra.unitPrice),
+                }))
+            : [],
+        );
+      const eligible = lines.reduce(
+        (sum, line) => sum.add(line.eligible),
+        zero,
+      );
+      return allocate(lines, discountFor(eligible));
     });
     return {
       discountAmount: allocations.reduce(

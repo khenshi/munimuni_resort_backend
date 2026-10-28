@@ -68,6 +68,8 @@ export const voucherSnapshotSchema = z.object({
 
 export const discountAllocationSchema = z.object({
   date: z.iso.date().nullable(),
+  type: z.enum(['PACKAGE', 'ENTRANCE', 'EXTRA']).optional(),
+  lineId: z.uuid().optional(),
   eligibleAmount: money,
   discountAmount: money,
 });
@@ -174,28 +176,50 @@ export const bookingPaymentSnapshotSchema = snapshotFields.superRefine(
         BigInt(snapshot.pricing.packageSubtotal.replace('.', '')) +
         BigInt(snapshot.pricing.entranceSubtotal.replace('.', '')) +
         BigInt(snapshot.pricing.extrasSubtotal.replace('.', ''));
-      const allocated = (snapshot.pricing.discountAllocations ?? []).reduce(
-        (sum, allocation) =>
-          sum + BigInt(allocation.discountAmount.replace('.', '')),
-        0n,
-      );
       if (!entries?.length)
         ctx.addIssue({
           code: 'custom',
           path: ['pricing', 'breakdown'],
           message: 'Version 5 requires a pricing breakdown',
         });
+      const packageSubtotal = (entries ?? [])
+        .filter((entry) => entry.unit !== 'PER_GUEST')
+        .reduce((sum, entry) => sum + cents(entry.subtotal), 0n);
+      const entranceSubtotal = (entries ?? [])
+        .filter((entry) => entry.unit === 'PER_GUEST')
+        .reduce((sum, entry) => sum + cents(entry.subtotal), 0n);
+      if (
+        packageSubtotal !== cents(snapshot.pricing.packageSubtotal) ||
+        entranceSubtotal !== cents(snapshot.pricing.entranceSubtotal)
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'breakdown'],
+          message: 'Breakdown must equal package and entrance subtotals',
+        });
+      const extrasSubtotal = snapshot.extras.reduce((sum, extra) => {
+        if (
+          cents(extra.unitPrice) * BigInt(extra.quantity) !==
+          cents(extra.subtotal)
+        )
+          ctx.addIssue({
+            code: 'custom',
+            path: ['extras'],
+            message: 'Extra subtotal does not match unit price and quantity',
+          });
+        return sum + cents(extra.subtotal);
+      }, 0n);
+      if (extrasSubtotal !== cents(snapshot.pricing.extrasSubtotal))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'extrasSubtotal'],
+          message: 'Extras must equal the saved extras subtotal',
+        });
       if (discount > gross)
         ctx.addIssue({
           code: 'custom',
           path: ['pricing', 'discountAmount'],
           message: 'Discount cannot exceed the gross booking amount',
-        });
-      if (allocated !== discount)
-        ctx.addIssue({
-          code: 'custom',
-          path: ['pricing', 'discountAllocations'],
-          message: 'Discount allocations must equal the discount amount',
         });
       if (
         BigInt(snapshot.pricing.totalAmount.replace('.', '')) !==
@@ -206,12 +230,21 @@ export const bookingPaymentSnapshotSchema = snapshotFields.superRefine(
           path: ['pricing', 'totalAmount'],
           message: 'Total must equal gross amount less discount',
         });
-      if (!snapshot.pricing.voucher && discount !== 0n)
+      const voucher = snapshot.pricing.voucher;
+      if (!voucher && discount !== 0n)
         ctx.addIssue({
           code: 'custom',
           path: ['pricing', 'voucher'],
           message: 'A discount requires voucher evidence',
         });
+      if (!voucher && (snapshot.pricing.discountAllocations?.length ?? 0) > 0)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'discountAllocations'],
+          message: 'Discount allocations require voucher evidence',
+        });
+      if (voucher)
+        validateVoucherEvidence(snapshot, entries ?? [], discount, ctx);
     }
     if (snapshot.version >= 2 && !snapshot.schedule) {
       ctx.addIssue({
@@ -234,6 +267,343 @@ export const bookingPaymentSnapshotSchema = snapshotFields.superRefine(
     }
   },
 );
+
+type AllocationType = 'PACKAGE' | 'ENTRANCE' | 'EXTRA';
+type ExpectedLine = {
+  type: AllocationType;
+  lineId: string;
+  date: string;
+  eligible: bigint;
+};
+
+function cents(value: string) {
+  return BigInt(value.replace('.', ''));
+}
+
+function percentageDiscount(eligible: bigint, value: bigint) {
+  const numerator = eligible * value;
+  return (numerator + 5000n) / 10000n;
+}
+
+function validateVoucherEvidence(
+  snapshot: z.infer<typeof snapshotFields>,
+  entries: z.infer<typeof pricingBreakdownSchema>,
+  discount: bigint,
+  ctx: z.RefinementCtx,
+) {
+  const voucher = snapshot.pricing.voucher;
+  if (!voucher) return;
+  const allocations = snapshot.pricing.discountAllocations;
+  if (snapshot.pricing.discountAmount === undefined || !allocations)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['pricing', 'discountAllocations'],
+      message: 'Voucher evidence must include discount amount and allocations',
+    });
+  if (voucher.packageType && voucher.packageType !== snapshot.package.type)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['pricing', 'voucher', 'packageType'],
+      message: 'Voucher package type does not match the saved package',
+    });
+  if (
+    voucher.packageIds.length > 0 &&
+    !voucher.packageIds.includes(snapshot.package.id)
+  )
+    ctx.addIssue({
+      code: 'custom',
+      path: ['pricing', 'voucher', 'packageIds'],
+      message: 'Voucher is not eligible for the saved package',
+    });
+  if (
+    voucher.applicationBasis === 'PER_NIGHT' &&
+    snapshot.package.type !== 'OVERNIGHT'
+  )
+    ctx.addIssue({
+      code: 'custom',
+      path: ['pricing', 'voucher', 'applicationBasis'],
+      message: 'Per-night vouchers require an overnight package',
+    });
+  const value = cents(voucher.value);
+  if (value <= 0n)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['pricing', 'voucher', 'value'],
+      message: 'Voucher value must be positive',
+    });
+  if (voucher.discountType === 'PERCENTAGE' && value > 10000n)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['pricing', 'voucher', 'value'],
+      message: 'Voucher percentage cannot exceed 100',
+    });
+
+  const inStay = (date: string) =>
+    date >= snapshot.stay.startDate && date < snapshot.stay.endDate;
+  const lines: ExpectedLine[] = entries.map((entry) => ({
+    type: entry.unit === 'PER_GUEST' ? 'ENTRANCE' : 'PACKAGE',
+    lineId: entry.sourcePackageId,
+    date: entry.date,
+    eligible: cents(entry.subtotal),
+  }));
+  const chargedDates = Array.from(
+    {
+      length:
+        snapshot.package.type === 'OVERNIGHT'
+          ? snapshot.stay.numberOfNights
+          : 1,
+    },
+    (_, index) => addDays(snapshot.stay.startDate, index),
+  );
+  if (snapshot.package.type === 'OVERNIGHT' && snapshot.stay.numberOfNights < 1)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['stay', 'numberOfNights'],
+      message: 'Overnight voucher evidence requires at least one charged night',
+    });
+  if (
+    chargedDates.some((date) => !entries.some((entry) => entry.date === date))
+  )
+    ctx.addIssue({
+      code: 'custom',
+      path: ['pricing', 'breakdown'],
+      message: 'Pricing breakdown must include every charged stay date',
+    });
+  if (
+    voucher.applicationBasis === 'PER_NIGHT' &&
+    entries.some((entry) => entry.unit !== 'PER_NIGHT')
+  )
+    ctx.addIssue({
+      code: 'custom',
+      path: ['pricing', 'breakdown'],
+      message: 'Per-night vouchers require nightly package pricing lines',
+    });
+  const eligibleLines =
+    voucher.chargeScope === 'PACKAGE_ONLY'
+      ? lines
+      : lines.concat(
+          snapshot.extras.flatMap((extra) => {
+            if (voucher.applicationBasis === 'PER_NIGHT') {
+              if (extra.pricingMode !== 'PER_NIGHT') return [];
+              if (extra.quantity !== snapshot.stay.numberOfNights)
+                ctx.addIssue({
+                  code: 'custom',
+                  path: ['extras'],
+                  message:
+                    'Per-night extra quantity must equal the stay nights',
+                });
+              return Array.from(
+                { length: snapshot.stay.numberOfNights },
+                (_, index) => {
+                  const date = addDays(snapshot.stay.startDate, index);
+                  return {
+                    type: 'EXTRA' as const,
+                    lineId: extra.id,
+                    date,
+                    eligible: cents(extra.unitPrice),
+                  };
+                },
+              );
+            }
+            return [
+              {
+                type: 'EXTRA' as const,
+                lineId: extra.id,
+                date: snapshot.stay.startDate,
+                eligible: cents(extra.subtotal),
+              },
+            ];
+          }),
+        );
+  for (const line of lines)
+    if (!inStay(line.date))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pricing', 'breakdown'],
+        message: 'Pricing breakdown contains a date outside the saved stay',
+      });
+  const grouped = new Map<string, ExpectedLine[]>();
+  for (const line of eligibleLines) {
+    const key =
+      voucher.applicationBasis === 'PER_NIGHT' ? line.date : 'SUBTOTAL';
+    grouped.set(key, [...(grouped.get(key) ?? []), line]);
+  }
+  const discountFor = (eligible: bigint) =>
+    voucher.discountType === 'PERCENTAGE'
+      ? percentageDiscount(eligible, value)
+      : eligible < value
+        ? eligible
+        : value;
+  const expectedByGroup = new Map<string, bigint>();
+  for (const [key, group] of grouped)
+    expectedByGroup.set(
+      key,
+      discountFor(group.reduce((sum, line) => sum + line.eligible, 0n)),
+    );
+  const expectedDiscount = [...expectedByGroup.values()].reduce(
+    (sum, amount) => sum + amount,
+    0n,
+  );
+  if (discount !== expectedDiscount)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['pricing', 'discountAmount'],
+      message:
+        'Discount does not match the saved voucher rule and eligible lines',
+    });
+  const allocationRows = allocations ?? [];
+  const hasIdentity = allocationRows.some(
+    (allocation) =>
+      allocation.type !== undefined || allocation.lineId !== undefined,
+  );
+  if (hasIdentity)
+    validateLineAllocations(
+      allocationRows,
+      eligibleLines,
+      expectedByGroup,
+      ctx,
+    );
+  else validateLegacyAllocations(allocationRows, grouped, expectedByGroup, ctx);
+}
+
+function validateLineAllocations(
+  allocations: z.infer<typeof discountAllocationSchema>[],
+  expected: ExpectedLine[],
+  expectedByGroup: Map<string, bigint>,
+  ctx: z.RefinementCtx,
+) {
+  const expectedByKey = new Map(
+    expected.map((line) => [lineKey(line.type, line.lineId, line.date), line]),
+  );
+  const seen = new Set<string>();
+  const groupTotals = new Map<string, bigint>();
+  for (const allocation of allocations) {
+    if (!allocation.type || !allocation.lineId) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pricing', 'discountAllocations'],
+        message: 'Allocation identity must include type and lineId',
+      });
+      continue;
+    }
+    const date = allocation.date;
+    if (!date) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pricing', 'discountAllocations'],
+        message: 'Line allocations require a date',
+      });
+      continue;
+    }
+    const line = expectedByKey.get(
+      lineKey(allocation.type, allocation.lineId, date),
+    );
+    const key = lineKey(allocation.type, allocation.lineId, date);
+    if (!line || seen.has(key)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pricing', 'discountAllocations'],
+        message:
+          'Allocation does not identify an eligible pricing line exactly once',
+      });
+      continue;
+    }
+    seen.add(key);
+    if (cents(allocation.eligibleAmount) !== line.eligible)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pricing', 'discountAllocations'],
+        message: 'Allocation eligible amount does not match the saved line',
+      });
+    const amount = cents(allocation.discountAmount);
+    if (amount > line.eligible)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pricing', 'discountAllocations'],
+        message: 'Line discount cannot exceed its eligible amount',
+      });
+    const group = expectedByGroup.has('SUBTOTAL') ? 'SUBTOTAL' : date;
+    groupTotals.set(group, (groupTotals.get(group) ?? 0n) + amount);
+  }
+  if (seen.size !== expected.length)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['pricing', 'discountAllocations'],
+      message: 'Every eligible pricing line requires allocation evidence',
+    });
+  for (const [group, amount] of expectedByGroup)
+    if (groupTotals.get(group) !== amount)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pricing', 'discountAllocations'],
+        message:
+          'Line allocations must equal the discount for each pricing group',
+      });
+}
+
+function validateLegacyAllocations(
+  allocations: z.infer<typeof discountAllocationSchema>[],
+  grouped: Map<string, ExpectedLine[]>,
+  expectedByGroup: Map<string, bigint>,
+  ctx: z.RefinementCtx,
+) {
+  const seen = new Set<string>();
+  for (const allocation of allocations) {
+    const group = allocation.date === null ? 'SUBTOTAL' : allocation.date;
+    const lines = grouped.get(group);
+    const expectedEligible = lines?.reduce(
+      (sum, line) => sum + line.eligible,
+      0n,
+    );
+    if (
+      !lines ||
+      expectedEligible !== cents(allocation.eligibleAmount) ||
+      seen.has(group)
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pricing', 'discountAllocations'],
+        message: 'Legacy allocation does not match the eligible pricing group',
+      });
+    if (cents(allocation.discountAmount) > (expectedEligible ?? 0n))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pricing', 'discountAllocations'],
+        message: 'Legacy allocation cannot exceed its eligible amount',
+      });
+    seen.add(group);
+  }
+  if (seen.size !== expectedByGroup.size)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['pricing', 'discountAllocations'],
+      message: 'Every eligible pricing group requires allocation evidence',
+    });
+  for (const [group, expected] of expectedByGroup) {
+    const actual = allocations
+      .filter(
+        (allocation) =>
+          (allocation.date === null ? 'SUBTOTAL' : allocation.date) === group,
+      )
+      .reduce((sum, allocation) => sum + cents(allocation.discountAmount), 0n);
+    if (actual !== expected)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pricing', 'discountAllocations'],
+        message: 'Allocations must equal the discount for each pricing group',
+      });
+  }
+}
+
+function lineKey(type: AllocationType, lineId: string, date: string) {
+  return `${type}:${lineId}:${date}`;
+}
+
+function addDays(start: string, offset: number) {
+  const date = new Date(`${start}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
 
 export const bookingPaymentPublicSnapshotSchema = snapshotFields.pick({
   package: true,

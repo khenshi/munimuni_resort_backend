@@ -101,15 +101,15 @@ describe('booking payment snapshots', () => {
           startsAt: null,
           endsAt: null,
         },
-        discountAmount: '100.00',
+        discountAmount: '120.00',
         discountAllocations: [
           {
             date: null,
             eligibleAmount: '1200.00',
-            discountAmount: '100.00',
+            discountAmount: '120.00',
           },
         ],
-        totalAmount: '1100.00',
+        totalAmount: '1080.00',
       },
     };
     expect(bookingPaymentSnapshotSchema.safeParse(discounted).success).toBe(
@@ -118,8 +118,64 @@ describe('booking payment snapshots', () => {
     expect(
       bookingPaymentSnapshotSchema.safeParse({
         ...discounted,
-        pricing: { ...discounted.pricing, totalAmount: '1200.00' },
+        pricing: { ...discounted.pricing, totalAmount: '1100.00' },
       }).success,
+    ).toBe(false);
+
+    expect(
+      bookingPaymentSnapshotSchema.safeParse({
+        ...discounted,
+        pricing: {
+          ...discounted.pricing,
+          discountAllocations: [
+            {
+              type: 'ENTRANCE',
+              lineId: entry.sourcePackageId,
+              date: entry.date,
+              eligibleAmount: '1200.00',
+              discountAmount: '120.00',
+            },
+          ],
+        },
+      }).success,
+    ).toBe(true);
+
+    const packageOnlyWithExtra = {
+      ...discounted,
+      extras: [
+        {
+          id: 'b9271c63-36dc-4c1e-adc6-27d58b019ba8',
+          name: 'Extra',
+          pricingMode: 'FLAT',
+          unitPrice: '900.00',
+          quantity: 1,
+          subtotal: '900.00',
+          effect: 'NONE',
+          earlyCheckInTime: null,
+        },
+      ],
+      pricing: {
+        ...discounted.pricing,
+        voucher: {
+          ...discounted.pricing.voucher,
+          discountType: 'AMOUNT',
+          value: '200.00',
+          chargeScope: 'PACKAGE_ONLY',
+        },
+        extrasSubtotal: '900.00',
+        discountAmount: '200.00',
+        discountAllocations: [
+          {
+            date: null,
+            eligibleAmount: '2100.00',
+            discountAmount: '200.00',
+          },
+        ],
+        totalAmount: '1900.00',
+      },
+    };
+    expect(
+      bookingPaymentSnapshotSchema.safeParse(packageOnlyWithExtra).success,
     ).toBe(false);
   });
 });

@@ -1318,22 +1318,15 @@ describe('ReservationsService availability', () => {
     type DiscountResult = {
       discountAmount: Prisma.Decimal;
       allocations: Array<{
+        type: 'PACKAGE' | 'ENTRANCE' | 'EXTRA';
+        lineId: string;
         date: string | null;
         eligibleAmount: string;
         discountAmount: string;
       }>;
     };
     const calculate = (
-      ...args: [
-        unknown,
-        unknown,
-        unknown,
-        Date[],
-        unknown,
-        Prisma.Decimal,
-        Prisma.Decimal,
-        Prisma.Decimal,
-      ]
+      ...args: [unknown, unknown, unknown, Date[], unknown, Prisma.Decimal]
     ) =>
       (
         service as unknown as {
@@ -1349,20 +1342,66 @@ describe('ReservationsService availability', () => {
           applicationBasis: 'SUBTOTAL',
           chargeScope: 'PACKAGE_AND_EXTRAS',
         },
-        [],
-        [],
-        [],
+        [
+          {
+            date: '2030-01-01',
+            sourcePackageId: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+            sourcePackageName: 'Package',
+            ruleId: null,
+            ruleKind: 'BASE',
+            rateName: 'Base',
+            unit: 'PER_PACKAGE',
+            unitPrice: '1000.00',
+            quantity: 1,
+            subtotal: '1000.00',
+          },
+          {
+            date: '2030-01-01',
+            sourcePackageId: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+            sourcePackageName: 'Package',
+            ruleId: null,
+            ruleKind: 'BASE',
+            rateName: 'Entrance',
+            unit: 'PER_GUEST',
+            unitPrice: '100.00',
+            quantity: 2,
+            subtotal: '200.00',
+          },
+        ],
+        [
+          {
+            id: 'b9271c63-36dc-4c1e-adc6-27d58b019ba8',
+            pricingMode: 'FLAT',
+            unitPrice: '500.00',
+            quantity: 1,
+            subtotal: '500.00',
+          },
+        ],
+        [new Date('2030-01-01T00:00:00.000Z')],
         'DAY_TOUR',
-        new Prisma.Decimal('1000.00'),
-        new Prisma.Decimal('200.00'),
-        new Prisma.Decimal('500.00'),
       );
       expect(result.discountAmount.toFixed(2)).toBe('170.00');
       expect(result.allocations).toEqual([
         {
-          date: null,
-          eligibleAmount: '1700.00',
-          discountAmount: '170.00',
+          type: 'PACKAGE',
+          lineId: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+          date: '2030-01-01',
+          eligibleAmount: '1000.00',
+          discountAmount: '100.00',
+        },
+        {
+          type: 'ENTRANCE',
+          lineId: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+          date: '2030-01-01',
+          eligibleAmount: '200.00',
+          discountAmount: '20.00',
+        },
+        {
+          type: 'EXTRA',
+          lineId: 'b9271c63-36dc-4c1e-adc6-27d58b019ba8',
+          date: '2030-01-01',
+          eligibleAmount: '500.00',
+          discountAmount: '50.00',
         },
       ]);
     });
@@ -1376,33 +1415,82 @@ describe('ReservationsService availability', () => {
           chargeScope: 'PACKAGE_AND_EXTRAS',
         },
         [
-          { date: '2030-01-01', subtotal: '900.00' },
-          { date: '2030-01-02', subtotal: '1500.00' },
+          {
+            date: '2030-01-01',
+            sourcePackageId: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+            sourcePackageName: 'Package',
+            ruleId: null,
+            ruleKind: 'BASE',
+            rateName: 'Night one',
+            unit: 'PER_NIGHT',
+            unitPrice: '900.00',
+            quantity: 1,
+            subtotal: '900.00',
+          },
+          {
+            date: '2030-01-02',
+            sourcePackageId: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+            sourcePackageName: 'Package',
+            ruleId: null,
+            ruleKind: 'BASE',
+            rateName: 'Night two',
+            unit: 'PER_NIGHT',
+            unitPrice: '1500.00',
+            quantity: 1,
+            subtotal: '1500.00',
+          },
         ],
         [
-          { pricingMode: 'PER_NIGHT', unitPrice: '100.00', quantity: 2 },
-          { pricingMode: 'FLAT', unitPrice: '500.00', quantity: 1 },
+          {
+            id: 'b9271c63-36dc-4c1e-adc6-27d58b019ba8',
+            pricingMode: 'PER_NIGHT',
+            unitPrice: '100.00',
+            quantity: 2,
+            subtotal: '200.00',
+          },
+          {
+            id: 'c72a1f2c-6d3d-45a4-8d11-8f6e1488ecf8',
+            pricingMode: 'FLAT',
+            unitPrice: '500.00',
+            quantity: 1,
+            subtotal: '500.00',
+          },
         ],
         [
           new Date('2030-01-01T00:00:00.000Z'),
           new Date('2030-01-02T00:00:00.000Z'),
         ],
         'OVERNIGHT',
-        new Prisma.Decimal('2400.00'),
-        new Prisma.Decimal('0.00'),
-        new Prisma.Decimal('600.00'),
       );
       expect(result.discountAmount.toFixed(2)).toBe('2000.00');
       expect(result.allocations).toEqual([
         {
+          type: 'PACKAGE',
+          lineId: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
           date: '2030-01-01',
-          eligibleAmount: '1000.00',
-          discountAmount: '1000.00',
+          eligibleAmount: '900.00',
+          discountAmount: '900.00',
         },
         {
+          type: 'EXTRA',
+          lineId: 'b9271c63-36dc-4c1e-adc6-27d58b019ba8',
+          date: '2030-01-01',
+          eligibleAmount: '100.00',
+          discountAmount: '100.00',
+        },
+        {
+          type: 'PACKAGE',
+          lineId: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
           date: '2030-01-02',
-          eligibleAmount: '1600.00',
-          discountAmount: '1000.00',
+          eligibleAmount: '1500.00',
+          discountAmount: '937.50',
+        },
+        {
+          type: 'EXTRA',
+          lineId: 'b9271c63-36dc-4c1e-adc6-27d58b019ba8',
+          date: '2030-01-02',
+          eligibleAmount: '100.00',
+          discountAmount: '62.50',
         },
       ]);
     });
