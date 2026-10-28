@@ -5,6 +5,7 @@ Start with the repository-wide [agent instructions](../AGENTS.md) and the
 
 - [Seasonal pricing integration guide](./frontend-integrations/seasonal-pricing.md) — package rules, quotes, and amendment pricing
 - [Voucher integration guide](./frontend-integrations/vouchers.md) — voucher management, discount calculation, and booking/payment integration
+- [Voucher remediation guide](./frontend-integrations/voucher-remediation.md) — public conflicts, payment-proof rejection, allocation evidence, staff state, and gross/discount revenue reporting
 - [Finished housekeeping inventory guide](./frontend-integrations/archived/housekeeping-inventory.md) — available/in-use balances, room and processing holdings, consumption, and returns
 - [Finished rental equipment guide](./frontend-integrations/archived/rental-equipment.md) — rental-only catalog, required rates, and Admin migration checklist
 
