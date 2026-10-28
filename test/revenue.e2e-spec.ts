@@ -106,6 +106,8 @@ describe('Revenue HTTP contracts', () => {
       timezone: 'Asia/Manila',
       generatedAt: metadata.generatedAt,
       filters: { from: '2026-10-01', to: '2026-10-05' },
+      bookingGrossSales: '120.00',
+      bookingDiscounts: '20.00',
       bookingSales: '100.00',
       rentalSales: '50.00',
       completedSales: '150.00',

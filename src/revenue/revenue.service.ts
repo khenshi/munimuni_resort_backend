@@ -244,9 +244,16 @@ export class RevenueService {
       range = revenueRange(query, now);
     return this.snapshot(async (tx) => {
       const [sales] = await tx.$queryRaw<
-        { booking: string; rental: string; count: number; legacy: number }[]
+        {
+          bookingGross: string;
+          discounts: string;
+          booking: string;
+          rental: string;
+          count: number;
+          legacy: number;
+        }[]
       >(
-        Prisma.sql`SELECT COALESCE(sum(completed_booking_sales),0)::text AS booking, COALESCE(sum(completed_rental_sales),0)::text AS rental, (count(*) FILTER (WHERE completed_booking_sales IS NOT NULL))::int AS count, (count(*) FILTER (WHERE completed_booking_sales IS NULL))::int AS legacy FROM reservations WHERE status = 'CHECKED_OUT' AND checked_out_at >= ${range.start} AND checked_out_at < ${range.end}`,
+        Prisma.sql`SELECT COALESCE(sum(completed_booking_sales + discount_amount),0)::text AS "bookingGross", COALESCE(sum(discount_amount),0)::text AS discounts, COALESCE(sum(completed_booking_sales),0)::text AS booking, COALESCE(sum(completed_rental_sales),0)::text AS rental, (count(*) FILTER (WHERE completed_booking_sales IS NOT NULL))::int AS count, (count(*) FILTER (WHERE completed_booking_sales IS NULL))::int AS legacy FROM reservations WHERE status = 'CHECKED_OUT' AND checked_out_at >= ${range.start} AND checked_out_at < ${range.end}`,
       );
       const [fees] = await tx.$queryRaw<{ amount: string; count: number }[]>(
         Prisma.sql`SELECT COALESCE(sum(s.retained_fee),0)::text AS amount, count(*)::int AS count FROM booking_settlements s JOIN booking_changes c ON c.id = s.change_id WHERE c.kind = 'CANCELLATION' AND c.status = 'APPROVED' AND s.created_at >= ${range.start} AND s.created_at < ${range.end}`,
@@ -256,6 +263,8 @@ export class RevenueService {
         timezone: 'Asia/Manila' as const,
         generatedAt: now.toISOString(),
         filters: { from: range.from, to: range.to },
+        bookingGrossSales: new Prisma.Decimal(sales.bookingGross).toFixed(2),
+        bookingDiscounts: new Prisma.Decimal(sales.discounts).toFixed(2),
         bookingSales: new Prisma.Decimal(sales.booking).toFixed(2),
         rentalSales: new Prisma.Decimal(sales.rental).toFixed(2),
         completedSales: new Prisma.Decimal(sales.booking)

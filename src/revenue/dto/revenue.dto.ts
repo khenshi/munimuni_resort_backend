@@ -134,6 +134,8 @@ export class SalesSummaryResponseDto extends createZodDto(
     timezone: z.literal('Asia/Manila'),
     generatedAt: z.iso.datetime(),
     filters: z.object({ from: z.iso.date(), to: z.iso.date() }),
+    bookingGrossSales: money,
+    bookingDiscounts: money,
     bookingSales: money,
     rentalSales: money,
     completedSales: money,

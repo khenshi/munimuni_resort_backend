@@ -5,6 +5,7 @@ import {
   RevenueQueryDto,
   RevenueTrendsQueryDto,
   RevenueTransactionsQueryDto,
+  SalesQueryDto,
 } from './dto/revenue.dto';
 
 describe('Revenue reporting', () => {
@@ -118,5 +119,28 @@ describe('Revenue reporting', () => {
       service.summary(RevenueQueryDto.schema.parse({})),
     ).rejects.toThrow('backfill is incomplete');
     expect(tx.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('reports gross booking sales and voucher discounts separately', async () => {
+    tx.$queryRaw
+      .mockResolvedValueOnce([
+        {
+          bookingGross: '120.00',
+          discounts: '20.00',
+          booking: '100.00',
+          rental: '30.00',
+          count: 1,
+          legacy: 0,
+        },
+      ])
+      .mockResolvedValueOnce([{ amount: '0.00', count: 0 }]);
+    const result = await service.sales(SalesQueryDto.schema.parse({}));
+    expect(result).toMatchObject({
+      bookingGrossSales: '120.00',
+      bookingDiscounts: '20.00',
+      bookingSales: '100.00',
+      rentalSales: '30.00',
+      completedSales: '130.00',
+    });
   });
 });

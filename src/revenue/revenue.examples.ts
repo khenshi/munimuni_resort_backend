@@ -77,6 +77,8 @@ export const salesSummaryExample = {
   timezone: 'Asia/Manila',
   generatedAt: metadata.generatedAt,
   filters: { from: '2026-10-01', to: '2026-10-05' },
+  bookingGrossSales: '5500.00',
+  bookingDiscounts: '500.00',
   bookingSales: '5000.00',
   rentalSales: '1000.00',
   completedSales: '6000.00',
