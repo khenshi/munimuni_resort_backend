@@ -32,6 +32,11 @@ The quote/preview response returns `pricing.voucher`,
 the final `pricing.totalAmount`. Use these values for the review screen and
 payment amount.
 
+Each new discount allocation identifies its `type` (`PACKAGE`, `ENTRANCE`, or
+`EXTRA`), `lineId`, date, eligible amount, and allocated discount. Older saved
+snapshots may contain aggregate allocation rows for compatibility; clients
+should render the rows returned by the server without recomputing them.
+
 ## Discount behavior
 
 - `SUBTOTAL` applies once to the eligible package/entrance subtotal, optionally
@@ -50,6 +55,12 @@ payment amount.
 The response's gross price lines remain the original seasonal/package prices.
 The discount is recorded separately and saved into the booking snapshot. Later
 voucher edits or deactivation do not change an existing reservation or hold.
+
+Revenue sales reports expose `bookingGrossSales`, `bookingDiscounts`, and
+`bookingSales`. Gross booking sales are the completed net booking sales plus the
+saved voucher discount, so booking extras and approved financial adjustments
+already included in completed sales remain included. Discounts are reporting
+values only and never create payment or refund ledger rows.
 
 Each voucher code is single-use. Multiple codes may share the same discount
 rules, but each code is consumed independently. A quote or amendment preview

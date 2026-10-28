@@ -14,6 +14,10 @@ path so agents can work from `../current.md` without loading old plans.
 
 - [Package price rules](./2026-10-27-package-price-rules.md) — package-specific period and weekday pricing, immutable breakdowns, and disposable database verification; archived 2026-10-27
 
+- [Voucher and booking discounts](./2026-10-27-voucher-booking-discounts.md) — voucher catalog, server-side discounts, immutable pricing snapshots, single-use redemption claims, booking integrations, and frontend contract; archived 2026-10-28
+
+- [Voucher remediation and release hardening](./2026-10-28-voucher-remediation-release-hardening.md) — payment-proof release, public/staff error boundaries, snapshot evidence, gross/discount revenue reporting, stale redemption reconciliation, and Neon verification; archived 2026-10-28
+
 ## Completed milestone records
 
 - [Guest transactional emails](./2026-10-23-guest-transactional-emails.md) — shared guest HTML/text templates and local preview verification; archived 2026-10-23
