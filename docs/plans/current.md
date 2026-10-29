@@ -1,131 +1,212 @@
 # Current Work
 
-## Draft: Attendance Workflow Simplification and Authority Hardening
+## HRIS Contract Cleanup: Required Leave Reasons and Attendance Simplification
 
-**Status:** Direction approved by owner on 2026-10-28. Implementation not yet started.
+**Status:** Active remaining scope as of 2026-10-29. The major attendance,
+correction, leave-approval, authority, request-history, and duty-release work
+is archived at
+[`docs/plans/archives/2026-10-29-hris-attendance-authority.md`](./archives/2026-10-29-hris-attendance-authority.md).
 
-### Problem
+**Implementation record (2026-10-29):** The leave-type and `extraMinutes`
+cleanup is implemented in source, Prisma schema/migration, reset fixtures,
+tests, verifier, examples, controllers, and frontend handoff. Prisma generate,
+build, lint, formatting, verifier syntax, diff checks, and 67 focused HRIS
+tests pass. The HRIS HTTP E2E and full Jest commands exit with code 139 before
+reporting results. Docker is unavailable, so the isolated database verifier
+has not run. No database reset or configured database mutation was performed.
 
-The current HRIS attendance workflow is safe but asks for a free-text reason on
-routine attendance recording and every leave/correction decision. It also uses
-one broad `hris:approve` permission for managers, HR, admins, and superadmins,
-while department-manager scope is the main organizational boundary. The result
-is extra data-entry friction without always adding meaningful audit evidence.
+This plan covers only the decisions made after that implementation:
 
-### Proposed target workflow
+- Remove leave types from the active leave-request workflow.
+- Require a reason on every new leave request.
+- Remove `extraMinutes` from attendance persistence and responses.
 
-1. Keep published rosters as the source of truth for duties.
-2. Let authorized managers record attendance for staff in their assigned
-   departments. HR/admin/superadmin retain resort-wide operational authority.
-   Managers cannot record their own attendance. HR/admin/superadmin users may
-   record their own attendance if linked to a staff profile. Employees cannot
-   clock in.
-3. Do not add employee self clock-in for this milestone. Employees use
-   self-service to view duties, submit corrections, and request/withdraw leave.
-4. Make routine attendance recording reason-free at the API boundary. Preserve
-   the append-only revision/audit record with a server-generated label when no
-   note is supplied.
-5. Require a correction reason because it changes historical attendance.
-6. Make approval notes optional when approving a valid request, but require a
-   reason when rejecting, cancelling, or overriding one.
-7. Keep self-approval forbidden for attendance corrections and leave. Any
-   authorized manager assigned to the employee's department may approve team
-   requests. HR/admin/superadmin approve manager requests and retain
-   resort-wide approval authority.
-8. Automatically release overlapping duties in the leave-approval transaction.
-   Remove `releaseDuties` from the API; the frontend should show the affected
-   duty count before the user confirms approval. Released duties are restored
-   only by a later roster publication.
-9. Accept actual attendance before/after scheduled times. Track extra minutes
-   separately from worked, late, and undertime minutes; extra minutes are not
-   automatically approved overtime. Early arrival is allowed as a factual
-   attendance time, but attendance cannot be pre-recorded before the shift has
-   started.
-10. Preserve version checks, overlap constraints, immutable revisions, and
-   transactional approval. These are safety controls, not workflow friction.
+The deployed database may be reset as the rollout strategy. Therefore this
+milestone may completely remove the superseded leave-type and `extraMinutes`
+schema instead of preserving legacy rows through a compatibility window. A
+database reset is not executed by this plan; it remains a separately authorized
+operational action with backup and environment confirmation.
 
-### Reason policy proposal
+The staff-admin frontend is not changed in this milestone, but its handoff
+contract must be updated.
 
-| Action | User reason | Rule |
+## Locked contract
+
+### Leave requests
+
+New leave requests contain only:
+
+```json
+{
+  "from": "2026-11-01",
+  "to": "2026-11-02",
+  "reason": "Medical appointment"
+}
+```
+
+- `leaveTypeId` is removed from the API and database model.
+- `reason` is required and persisted on `StaffLeave`.
+- Leave approval does not require a reviewer reason.
+- Leave rejection requires a reviewer reason.
+- Request-history events always retain a non-null reason. Approval uses the
+  server label `Approved` when the reviewer provides no note.
+- Existing leave approval, duty release, notification, cancellation, and
+  roster-restoration behavior remains unchanged.
+
+### Attendance
+
+- Initial attendance recording has no user-entered reason.
+- The server retains `Attendance recorded` for attendance revision and audit
+  history.
+- Attendance correction requests still require a reason.
+- Correction approval does not require a reviewer reason.
+- Correction rejection requires a reviewer reason.
+- `extraMinutes` is removed from the database, calculations, API responses,
+  summaries, examples, tests, and frontend handoff.
+- Existing raw times, worked minutes, late minutes, undertime minutes,
+  attendance outcomes, statuses, revisions, and version checks remain.
+
+### Reason nullability target
+
+| Field | Database target | Rule |
 | --- | --- | --- |
-| Initial attendance record | Optional | Default audit label when omitted |
-| Attendance correction request | Required | Explains historical change |
-| Correction approval | Optional | Default `Approved` audit label |
-| Correction rejection | Required | Explains denial |
-| Leave request | Optional by default | Required only when the selected leave type requires it |
-| Leave approval | Optional | Default `Approved` audit label |
-| Leave rejection | Required | Explains denial |
-| Employee leave withdrawal | Optional | Routine self-service withdrawal |
-| Staff/admin cancellation of leave | Required | Administrative override |
-| Roster correction affecting attendance | Required | Explains schedule-history change |
+| `AttendanceCorrection.reason` | `NOT NULL` | Required when submitting a correction |
+| `AttendanceCorrection.reviewReason` | Nullable | Required only when rejecting |
+| `StaffLeave.reason` | `NOT NULL` | Required when submitting leave |
+| `StaffLeave.reviewReason` | Nullable | Required only when rejecting; may hold cancellation/withdrawal reason |
+| `AttendanceRevision.reason` | `NOT NULL` | Every revision has an audit label |
+| `HrisRequestEvent.reason` | `NOT NULL` | Every request-history event has a user or server reason |
 
-Leave types will gain a `reasonRequired` policy flag, defaulting to `false`.
-Normal vacation/personal leave does not require an explanation. Special or
-exception leave types such as sick, emergency, medical, or other/unpaid leave
-should be configured with `reasonRequired=true`. The leave request stores a
-nullable explanation when the selected type does not require one; internal
-request events still receive a server-generated label when no user reason is
-provided.
+## Implementation steps
 
-### Authority model to confirm
+### 1. Inspect the compatibility boundary
 
-- **STAFF:** read own duties/attendance; request attendance corrections; request
-  and withdraw own leave; no direct attendance recording or approval.
-- **MANAGER:** read and act within assigned departments; record attendance for
-  team members but not themselves; request corrections or leave on behalf of
-  staff; approve team leave/corrections; never approve own requests.
-- **HR:** resort-wide HRIS administration, attendance, and approvals. HR is an
-  approver for manager requests and may record their own attendance.
-- **ADMIN/SUPERADMIN:** retain current resort-wide operational authority,
-  approve manager requests, and may record their own attendance. Self-approval
-  remains prohibited for leave and corrections.
+Before editing schema or contracts, locate all source readers and writers of:
 
-### Edge cases to resolve before implementation
+- `LeaveType`, `leaveTypeId`, and `leaveTypeName`
+- `reasonRequired`
+- `extraMinutes`
+- `DEFAULT_LEAVE_REQUEST_REASON`
+- `DEFAULT_ATTENDANCE_REASON`, `DEFAULT_APPROVED_REASON`, and
+  `DEFAULT_WITHDRAWN_REASON`
+- leave and correction history endpoints
 
-1. Attendance-period lock/finalization is deferred with payroll; this milestone
-   will not add a payroll cutoff.
+Inspect source consumers before removing the fields. The reset rollout means
+historical database rows do not need a compatibility backfill, but preserve
+unrelated worktree edits. Do not add a dependency or change authority behavior
+from the archived milestone.
 
-### Implementation slices after decisions
+### 2. Simplify DTOs, controllers, and examples
 
-1. Update DTOs and service defaults for conditional/optional reasons without
-   weakening audit history; add nullable leave explanations and the
-   leave-type `reasonRequired` flag.
-2. Enforce the selected role hierarchy and manager self-attendance block.
-3. Remove `releaseDuties`; automatically release overlapping duties during
-   leave approval and retain permanent release until a new roster publication.
-4. Add separate extra-minute calculation/storage/reporting while preserving
-   late, undertime, and worked-minute semantics; do not label extra minutes as
-   approved overtime. The initial calculation is:
-   `extraMinutes = earlyMinutes + postShiftMinutes`, where early minutes are
-   before scheduled start and post-shift minutes are after scheduled end.
-   Keep the existing guard against implausible attendance durations.
-5. Add only the missing invariants: one open correction per attendance and the
-   confirmed self-attendance boundary.
-6. Update Swagger examples, frontend handoff documentation, unit tests, HTTP
-   tests, migration checks, and isolated database checks.
+Update `src/hris/dto/hris.dto.ts`, controllers, and Swagger examples together:
 
-### Non-goals
+- Remove `leaveTypeId` from `LeaveDto`.
+- Make leave `reason` required.
+- Remove leave-type response fields from active leave responses.
+- Remove active leave-type CRUD DTOs, examples, and routes.
+- Remove user-entered `reason` from initial `AttendanceDto`; keep the internal
+  server label in the service.
+- Keep `CorrectionDto.reason` required.
+- Keep approval `ReviewDto.reason` optional and require it only for rejection.
+- Remove `extraMinutes` from attendance and summary response schemas.
 
-No biometric/kiosk clocking, payroll, overtime calculation, leave balances,
-holiday calendar, shift swaps, notifications redesign, or unrelated HRIS
-refactor is included in this plan.
+### 3. Update Prisma schema and reset migration
 
-### Acceptance criteria
+Update `prisma/schema.prisma` and the pending HRIS migration:
 
-- Routine attendance and approvals do not require unnecessary free-text entry.
-- Leave types can require explanations selectively.
-- Historical changes and administrative overrides remain attributable and
-  explainable.
-- Employees cannot create attendance records; managers cannot create their own
-  attendance records.
-- Early arrival is recordable after the shift has started; it is reported as
-  extra time and is not automatically approved overtime.
-- Approval scope matches the confirmed hierarchy and department boundary.
-- Leave approval automatically releases overlapping duties transactionally;
-  only a later roster publication can restore them.
-- Extra attendance minutes are visible separately and are not treated as
-  approved overtime.
-- Leave approval, duty release, cancellation, and correction behavior are
-  explicit, transactional, and covered by route/service/database tests.
-- The frontend can complete the common attendance and leave flows with the
-  minimum number of screens and fields.
+- Change `StaffLeave.reason` to non-nullable.
+- Remove `StaffAttendance.extraMinutes` and its migration backfill. Do not
+  replace it with another derived attendance column.
+- Remove `LeaveType.reasonRequired`.
+- Remove the `LeaveType` model/table completely.
+- Remove `StaffLeave.leaveTypeId`, `StaffLeave.leaveTypeName`, and the
+  `StaffLeave.leaveType` relation completely.
+- Preserve `AttendanceRevision`, `AttendanceCorrection`, `StaffLeave`, and
+  `HrisRequestEvent` history and foreign-key protections.
+
+The schema path is:
+
+```text
+reset database → generate fresh schema → verify new contract
+```
+
+The reset is destructive and must not be executed until the target environment,
+backup position, and explicit operational approval are confirmed.
+
+### 4. Update service behavior
+
+In `src/hris/hris.service.ts` and `src/hris/hris.rules.ts`:
+
+- Remove leave-type lookup and `reasonRequired` validation from `requestLeave`.
+- Require and persist the leave request reason directly.
+- Remove `DEFAULT_LEAVE_REQUEST_REASON`; new leave requests cannot omit a
+  reason.
+- Keep `DEFAULT_APPROVED_REASON` for request-history and audit labels, not as a
+  replacement for the leave or correction request reason.
+- Keep `DEFAULT_ATTENDANCE_REASON` only for revision/audit history, not the
+  `StaffAttendance` row.
+- Keep withdrawal/cancellation history behavior and its existing reason
+  policy.
+- Remove `extraMinutes` from `metrics`, attendance serializers, summaries, and
+  all service return values.
+- Do not alter the archived authority, approval, locking, duty-release, or
+  request-history behavior except where required by these contract changes.
+
+### 5. Update tests, verifier, and frontend handoff
+
+Update focused tests and fixtures for:
+
+- Leave requests without `leaveTypeId` and with a required reason.
+- Approval with no reviewer reason.
+- Rejection without a reason failing validation.
+- Initial attendance without a user-entered reason.
+- Correction requests retaining their required reason.
+- No `extraMinutes` in attendance, duties, summaries, or examples.
+- Fresh-schema `NOT NULL` leave reason and absence of the leave-type and
+  `extraMinutes` tables/columns.
+- Active API absence of leave-type fields/routes.
+
+Update:
+
+- `scripts/verify-hris-database.mjs`
+- `docs/frontend-integrations/hris-attendance.md`
+- Swagger examples and API contract assertions
+
+The frontend handoff must show the simplified leave request and the reduced
+attendance response.
+
+### 6. Verification gates
+
+Run and record results in this plan:
+
+1. `npx prisma generate`
+2. Focused HRIS rules/service/access tests
+3. `npm run lint`
+4. `npm run build`
+5. `npm run test:e2e -- --runInBand test/hris.e2e-spec.ts`
+6. `npm test -- --runInBand`
+7. Isolated PostgreSQL migration/verifier using an explicitly approved
+   disposable database container
+8. `git diff --check`
+
+Separate unit-test, HTTP, isolated-database, and production evidence. Do not
+claim live migration safety, concurrency proof, or frontend/browser
+qualification from source tests alone.
+
+## Acceptance criteria
+
+- Active leave requests require only dates and a reason.
+- Leave types and `reasonRequired` are absent from the active API contract.
+- Leave approval accepts `{ "decision": "APPROVED" }`.
+- Leave rejection requires a reason.
+- Initial attendance has no user-entered reason requirement.
+- Correction requests require a reason; correction approval does not; rejection
+  does.
+- `extraMinutes` is absent from persistence, calculation, responses, summaries,
+  tests, and handoff documentation.
+- Existing attendance revisions and request-history events remain attributable.
+- `StaffLeave.reason` is `NOT NULL` in the fresh schema.
+- The `LeaveType` table/relation and `extraMinutes` column are absent from the
+  fresh schema.
+- No unrelated authority, duty-release, notification, or request-history
+  behavior regresses.

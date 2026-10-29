@@ -18,6 +18,8 @@ path so agents can work from `../current.md` without loading old plans.
 
 - [Voucher remediation and release hardening](./2026-10-28-voucher-remediation-release-hardening.md) — payment-proof release, public/staff error boundaries, snapshot evidence, gross/discount revenue reporting, stale redemption reconciliation, and Neon verification; archived 2026-10-28
 
+- [HRIS attendance workflow and authority hardening](./2026-10-29-hris-attendance-authority.md) — attendance/correction workflow, leave approval, authority boundaries, request history, duty release, and focused verification; archived 2026-10-29
+
 ## Completed milestone records
 
 - [Guest transactional emails](./2026-10-23-guest-transactional-emails.md) — shared guest HTML/text templates and local preview verification; archived 2026-10-23
