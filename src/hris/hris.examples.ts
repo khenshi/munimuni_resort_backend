@@ -72,8 +72,6 @@ export const ROSTER_EXAMPLE = {
 export const LEAVE_EXAMPLE = {
   id: HRIS_IDS.request,
   staffId: HRIS_IDS.staff,
-  leaveTypeId: HRIS_IDS.title,
-  leaveTypeName: 'Vacation',
   from: '2026-10-05',
   to: '2026-10-06',
   reason: 'Personal time',

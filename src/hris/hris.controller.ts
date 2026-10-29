@@ -111,41 +111,6 @@ export class HrisController {
   ) {
     return this.hris.catalogSave(actor, 'job-titles', dto, params.id);
   }
-  @Get('leave-types')
-  @ApiSuccessExample(D.CatalogListDto, HRIS_EXAMPLES['CatalogListDto'], 200)
-  @ZodResponse({ status: 200, type: D.CatalogListDto })
-  leavetypesList(@CurrentUser() actor: AccessTokenPayload) {
-    return this.hris.catalogList(actor, 'leave-types');
-  }
-  @Post('leave-types')
-  @RequirePermissions('staff:manage')
-  @ApiSuccessExample(
-    D.CatalogResponseDto,
-    HRIS_EXAMPLES['CatalogResponseDto'],
-    201,
-  )
-  @ZodResponse({ status: 201, type: D.CatalogResponseDto })
-  leavetypesCreate(
-    @CurrentUser() actor: AccessTokenPayload,
-    @Body() dto: D.CatalogDto,
-  ) {
-    return this.hris.catalogSave(actor, 'leave-types', dto);
-  }
-  @Patch('leave-types/:id')
-  @RequirePermissions('staff:manage')
-  @ApiSuccessExample(
-    D.CatalogResponseDto,
-    HRIS_EXAMPLES['CatalogResponseDto'],
-    200,
-  )
-  @ZodResponse({ status: 200, type: D.CatalogResponseDto })
-  leavetypesUpdate(
-    @CurrentUser() actor: AccessTokenPayload,
-    @Param() params: D.IdDto,
-    @Body() dto: D.CatalogDto,
-  ) {
-    return this.hris.catalogSave(actor, 'leave-types', dto, params.id);
-  }
   @Get('departments/:id/managers')
   @RequirePermissions('staff:manage')
   @ApiSuccessExample(D.ManagerListDto, HRIS_EXAMPLES['ManagerListDto'], 200)

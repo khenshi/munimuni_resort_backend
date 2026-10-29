@@ -2379,8 +2379,6 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       reason: 'Test published roster',
     },
   });
-  const leaveType = await db.leaveType.create({ data: { name: 'Vacation' } });
-  await db.leaveType.create({ data: { name: 'Retired Leave', active: false } });
   for (const [index, status] of [
     'PENDING',
     'APPROVED',
@@ -2391,8 +2389,6 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
     const leave = await db.staffLeave.create({
       data: {
         staffId: staff[0].id,
-        leaveTypeId: leaveType.id,
-        leaveTypeName: leaveType.name,
         from: day(10 + index * 2),
         to: day(10 + index * 2),
         reason: 'Test leave',

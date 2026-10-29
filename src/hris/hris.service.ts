@@ -23,10 +23,13 @@ import * as D from './dto/hris.dto';
 import { dateOnly, manilaDate, nextDate, metrics } from './hris.rules';
 
 type DB = Prisma.TransactionClient;
-type Catalog = 'departments' | 'job-titles' | 'leave-types';
+type Catalog = 'departments' | 'job-titles';
 type CatalogRecord = { id: string; name: string; active: boolean };
 type DepartmentCatalogRecord = CatalogRecord & { housekeepingEnabled: boolean };
 const broadRoles = ['SUPERADMIN', 'ADMIN', 'HR'];
+const DEFAULT_ATTENDANCE_REASON = 'Attendance recorded';
+const DEFAULT_APPROVED_REASON = 'Approved';
+const DEFAULT_WITHDRAWN_REASON = 'Withdrawn';
 const asJson = (value: unknown): Prisma.InputJsonValue =>
   JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 
@@ -87,6 +90,7 @@ export class HrisService {
     id: string,
     operation: string,
     version?: number,
+    reason?: string,
   ) {
     await this.audit.record(
       {
@@ -94,7 +98,11 @@ export class HrisService {
         action: 'HRIS_CHANGED',
         targetType: 'HRIS',
         targetId: id,
-        details: { operation, ...(version === undefined ? {} : { version }) },
+        details: {
+          operation,
+          ...(version === undefined ? {} : { version }),
+          ...(reason === undefined ? {} : { reason }),
+        },
       },
       tx,
     );
@@ -102,6 +110,17 @@ export class HrisService {
   private version(actual: number, expected: number) {
     if (actual !== expected)
       throw new ConflictException('Stale revision; reload the record');
+  }
+  private ownerAutoApproval(
+    actor: AccessTokenPayload,
+    staff: StaffProfile,
+    requestedBy: string,
+  ) {
+    return (
+      (actor.role === 'ADMIN' || actor.role === 'SUPERADMIN') &&
+      actor.sub === requestedBy &&
+      staff.userId === actor.sub
+    );
   }
   private async departmentAccess(
     tx: DB,
@@ -503,7 +522,7 @@ export class HrisService {
   ): Promise<DepartmentCatalogRecord[]>;
   async catalogList(
     actor: AccessTokenPayload,
-    kind: 'job-titles' | 'leave-types',
+    kind: 'job-titles',
   ): Promise<CatalogRecord[]>;
   async catalogList(actor: AccessTokenPayload, kind: Catalog) {
     if (!this.broad(actor) && actor.role !== 'MANAGER')
@@ -519,9 +538,7 @@ export class HrisService {
         orderBy: { name: 'asc' },
       });
     }
-    return kind === 'job-titles'
-      ? this.prisma.staffJobTitle.findMany({ orderBy: { name: 'asc' } })
-      : this.prisma.leaveType.findMany({ orderBy: { name: 'asc' } });
+    return this.prisma.staffJobTitle.findMany({ orderBy: { name: 'asc' } });
   }
   async catalogSave(
     actor: AccessTokenPayload,
@@ -531,7 +548,7 @@ export class HrisService {
   ): Promise<DepartmentCatalogRecord>;
   async catalogSave(
     actor: AccessTokenPayload,
-    kind: 'job-titles' | 'leave-types',
+    kind: 'job-titles',
     dto: D.CatalogDto,
     id?: string,
   ): Promise<CatalogRecord>;
@@ -559,12 +576,8 @@ export class HrisService {
         result = id
           ? await tx.staffJobTitle.update({ where: { id }, data })
           : await tx.staffJobTitle.create({ data });
-      } else {
-        const data = { name: dto.name, active: dto.active };
-        result = id
-          ? await tx.leaveType.update({ where: { id }, data })
-          : await tx.leaveType.create({ data });
       }
+      if (!result) throw new BadRequestException('Unsupported catalog');
       await this.log(tx, actor, result.id, `CATALOG_${kind}`);
       return result;
     });
@@ -1031,7 +1044,7 @@ export class HrisService {
         snapshot: asJson(a),
       },
     });
-    await this.log(tx, actor, a.id, 'ATTENDANCE_REVISION', a.version);
+    await this.log(tx, actor, a.id, 'ATTENDANCE_REVISION', a.version, reason);
     return this.attendanceResponse(a);
   }
   async recordAttendance(
@@ -1042,11 +1055,19 @@ export class HrisService {
     this.permission(actor, 'hris:attendance');
     return this.mutate(async (tx) => {
       const d = await this.duty(tx, actor, id);
+      const target =
+        actor.role === 'MANAGER'
+          ? await tx.staffProfile.findUnique({ where: { id: d.staffId } })
+          : null;
+      if (target?.userId === actor.sub)
+        throw new ForbiddenException(
+          'Managers cannot record their own attendance',
+        );
       if (d.attendance)
         throw new ConflictException(
           'Use the correction request workflow for recorded attendance',
         );
-      return this.writeAttendance(tx, actor, d, dto, dto.reason);
+      return this.writeAttendance(tx, actor, d, dto, DEFAULT_ATTENDANCE_REASON);
     });
   }
   async attendanceHistory(actor: AccessTokenPayload, id: string, self = false) {
@@ -1098,6 +1119,14 @@ export class HrisService {
       if (s.id !== a.duty.staffId)
         throw new NotFoundException('Attendance not found');
       this.version(a.version, dto.version);
+      if (
+        await tx.attendanceCorrection.findFirst({
+          where: { attendanceId: id, status: 'PENDING' },
+        })
+      )
+        throw new ConflictException(
+          'Attendance already has a pending correction',
+        );
       const c = await tx.attendanceCorrection.create({
         data: {
           attendanceId: id,
@@ -1107,15 +1136,60 @@ export class HrisService {
           reason: dto.reason,
         },
       });
+      const requestEventAt = new Date();
       await tx.hrisRequestEvent.create({
         data: {
           correctionId: c.id,
           actorId: actor.sub,
           status: 'PENDING',
           reason: dto.reason,
+          createdAt: requestEventAt,
         },
       });
-      await this.log(tx, actor, c.id, 'CORRECTION_REQUESTED');
+      await this.log(
+        tx,
+        actor,
+        c.id,
+        'CORRECTION_REQUESTED',
+        undefined,
+        dto.reason,
+      );
+      if (this.ownerAutoApproval(actor, s, actor.sub)) {
+        await this.writeAttendance(
+          tx,
+          actor,
+          a.duty,
+          D.attendanceSchema.parse(c.proposal),
+          c.reason,
+          a,
+        );
+        const approved = await tx.attendanceCorrection.update({
+          where: { id: c.id },
+          data: {
+            status: 'APPROVED',
+            reviewedBy: actor.sub,
+            reviewReason: null,
+          },
+        });
+        await tx.hrisRequestEvent.create({
+          data: {
+            correctionId: c.id,
+            actorId: actor.sub,
+            status: 'APPROVED',
+            reason: DEFAULT_APPROVED_REASON,
+            createdAt: new Date(requestEventAt.getTime() + 1),
+          },
+        });
+        await this.log(
+          tx,
+          actor,
+          c.id,
+          'CORRECTION_APPROVED',
+          undefined,
+          DEFAULT_APPROVED_REASON,
+        );
+        return this.correctionResponse(approved);
+      }
       return this.correctionResponse(c);
     });
   }
@@ -1143,10 +1217,11 @@ export class HrisService {
       if (!c) throw new NotFoundException('Correction not found');
       const staff = await this.staff(tx, actor, c.attendance.duty.staffId);
       this.noSelfApproval(actor, staff, c.requestedBy);
+      const reviewReason = dto.reason ?? null;
       if (
         c.status === dto.decision &&
         c.reviewedBy === actor.sub &&
-        c.reviewReason === dto.reason
+        c.reviewReason === reviewReason
       )
         return this.correctionResponse(c);
       if (c.status !== 'PENDING')
@@ -1167,7 +1242,7 @@ export class HrisService {
         data: {
           status: dto.decision,
           reviewedBy: actor.sub,
-          reviewReason: dto.reason,
+          reviewReason,
         },
       });
       await tx.hrisRequestEvent.create({
@@ -1175,10 +1250,17 @@ export class HrisService {
           correctionId: id,
           actorId: actor.sub,
           status: dto.decision,
-          reason: dto.reason,
+          reason: dto.reason ?? DEFAULT_APPROVED_REASON,
         },
       });
-      await this.log(tx, actor, id, 'CORRECTION_' + dto.decision);
+      await this.log(
+        tx,
+        actor,
+        id,
+        'CORRECTION_' + dto.decision,
+        undefined,
+        dto.reason ?? DEFAULT_APPROVED_REASON,
+      );
       return this.correctionResponse(updated);
     });
   }
@@ -1204,6 +1286,91 @@ export class HrisService {
       createdAt: l.createdAt.toISOString(),
     };
   }
+  private async decideLeave(
+    tx: DB,
+    actor: AccessTokenPayload,
+    leave: StaffLeave,
+    staff: StaffProfile,
+    decision: 'APPROVED' | 'REJECTED',
+    reviewReason: string | null,
+    decisionEventAt = new Date(),
+  ) {
+    if (decision === 'APPROVED') {
+      if (staff.status !== 'ACTIVE' || leave.from < staff.startDate)
+        throw new ConflictException('Staff employment changed');
+      if (
+        await tx.staffLeave.count({
+          where: {
+            staffId: leave.staffId,
+            id: { not: leave.id },
+            status: 'APPROVED',
+            from: { lte: leave.to },
+            to: { gte: leave.from },
+          },
+        })
+      )
+        throw new ConflictException('Approved leave overlap');
+      const duties = await tx.staffDuty.findMany({
+        where: {
+          staffId: leave.staffId,
+          released: false,
+          kind: 'SHIFT',
+          startsAt: {
+            lt: new Date(`${nextDate(dateOnly(leave.to))}T00:00:00+08:00`),
+          },
+          endsAt: { gt: new Date(`${dateOnly(leave.from)}T00:00:00+08:00`) },
+        },
+        include: { attendance: true },
+      });
+      if (
+        duties.some((d) => d.attendance && d.attendance.outcome !== 'EXCUSED')
+      )
+        throw new ConflictException(
+          'Correct existing attendance to EXCUSED before leave approval',
+        );
+      await tx.staffDuty.updateMany({
+        where: { id: { in: duties.map((d) => d.id) } },
+        data: { released: true },
+      });
+      if (duties.length)
+        await this.notifications?.schedule(
+          tx,
+          leave.id,
+          1,
+          [leave.staffId],
+          true,
+        );
+    }
+    const updated = await tx.staffLeave.update({
+      where: { id: leave.id },
+      data: {
+        status: decision,
+        reviewedBy: actor.sub,
+        reviewReason,
+      },
+    });
+    await tx.hrisRequestEvent.create({
+      data: {
+        leaveId: leave.id,
+        actorId: actor.sub,
+        status: decision,
+        reason:
+          reviewReason ??
+          (decision === 'APPROVED' ? DEFAULT_APPROVED_REASON : 'Rejected'),
+        createdAt: decisionEventAt,
+      },
+    });
+    await this.log(
+      tx,
+      actor,
+      leave.id,
+      'LEAVE_' + decision,
+      undefined,
+      reviewReason ??
+        (decision === 'APPROVED' ? DEFAULT_APPROVED_REASON : 'Rejected'),
+    );
+    return this.leaveResponse(updated);
+  }
   async requestLeave(actor: AccessTokenPayload, dto: D.LeaveDto, self = false) {
     if (!self) this.permission(actor, 'hris:leave');
     return this.mutate(async (tx) => {
@@ -1219,11 +1386,8 @@ export class HrisService {
         );
       if (s.status !== 'ACTIVE' || dto.from < dateOnly(s.startDate))
         throw new ConflictException('Leave is outside active employment');
-      const type = await tx.leaveType.findUnique({
-        where: { id: dto.leaveTypeId },
-      });
-      if (!type?.active)
-        throw new BadRequestException('Leave type is inactive');
+      if (!dto.reason)
+        throw new BadRequestException('Leave reason is required');
       const overlap = await tx.staffLeave.findFirst({
         where: {
           staffId: s.id,
@@ -1239,23 +1403,33 @@ export class HrisService {
       const l = await tx.staffLeave.create({
         data: {
           staffId: s.id,
-          leaveTypeId: type.id,
-          leaveTypeName: type.name,
           from: new Date(dto.from),
           to: new Date(dto.to),
           reason: dto.reason,
           requestedBy: actor.sub,
         },
       });
+      const requestEventAt = new Date();
       await tx.hrisRequestEvent.create({
         data: {
           leaveId: l.id,
           actorId: actor.sub,
           status: 'PENDING',
           reason: dto.reason,
+          createdAt: requestEventAt,
         },
       });
-      await this.log(tx, actor, l.id, 'LEAVE_REQUESTED');
+      await this.log(tx, actor, l.id, 'LEAVE_REQUESTED', undefined, dto.reason);
+      if (this.ownerAutoApproval(actor, s, actor.sub))
+        return this.decideLeave(
+          tx,
+          actor,
+          l,
+          s,
+          'APPROVED',
+          null,
+          new Date(requestEventAt.getTime() + 1),
+        );
       return this.leaveResponse(l);
     });
   }
@@ -1266,98 +1440,61 @@ export class HrisService {
       if (!l) throw new NotFoundException('Leave not found');
       const staff = await this.staff(tx, actor, l.staffId);
       this.noSelfApproval(actor, staff, l.requestedBy);
+      const reviewReason = dto.reason ?? null;
       if (
         l.status === dto.decision &&
         l.reviewedBy === actor.sub &&
-        l.reviewReason === dto.reason
+        l.reviewReason === reviewReason
       )
         return this.leaveResponse(l);
       if (l.status !== 'PENDING')
         throw new ConflictException('Request has already been decided');
-      if (dto.decision === 'APPROVED') {
-        if (staff.status !== 'ACTIVE' || l.from < staff.startDate)
-          throw new ConflictException('Staff employment changed');
-        if (
-          await tx.staffLeave.count({
-            where: {
-              staffId: l.staffId,
-              id: { not: id },
-              status: 'APPROVED',
-              from: { lte: l.to },
-              to: { gte: l.from },
-            },
-          })
-        )
-          throw new ConflictException('Approved leave overlap');
-        const duties = await tx.staffDuty.findMany({
-          where: {
-            staffId: l.staffId,
-            released: false,
-            kind: 'SHIFT',
-            startsAt: {
-              lt: new Date(`${nextDate(dateOnly(l.to))}T00:00:00+08:00`),
-            },
-            endsAt: { gt: new Date(`${dateOnly(l.from)}T00:00:00+08:00`) },
-          },
-          include: { attendance: true },
-        });
-        if (
-          duties.some((d) => d.attendance && d.attendance.outcome !== 'EXCUSED')
-        )
-          throw new ConflictException(
-            'Correct existing attendance to EXCUSED before leave approval',
-          );
-        if (duties.length && !dto.releaseDuties)
-          throw new ConflictException(
-            'Approval requires explicit releaseDuties confirmation',
-          );
-        await tx.staffDuty.updateMany({
-          where: { id: { in: duties.map((d) => d.id) } },
-          data: { released: true },
-        });
-        if (duties.length)
-          await this.notifications?.schedule(tx, id, 1, [l.staffId], true);
-      }
-      const updated = await tx.staffLeave.update({
-        where: { id },
-        data: {
-          status: dto.decision,
-          reviewedBy: actor.sub,
-          reviewReason: dto.reason,
-        },
-      });
-      await tx.hrisRequestEvent.create({
-        data: {
-          leaveId: id,
-          actorId: actor.sub,
-          status: dto.decision,
-          reason: dto.reason,
-        },
-      });
-      await this.log(tx, actor, id, 'LEAVE_' + dto.decision);
-      return this.leaveResponse(updated);
+      return this.decideLeave(tx, actor, l, staff, dto.decision, reviewReason);
     });
   }
   async cancelLeave(
     actor: AccessTokenPayload,
     id: string,
-    dto: D.ReasonDto,
+    dto: D.ReasonDto | D.WithdrawalDto,
     self = false,
   ) {
     if (!self) this.permission(actor, 'hris:approve');
     return this.mutate(async (tx) => {
       const l = await tx.staffLeave.findUnique({ where: { id } });
       if (!l) throw new NotFoundException('Leave not found');
+      const reason = dto.reason ?? DEFAULT_WITHDRAWN_REASON;
       if (self) {
         const s = await this.own(tx, actor);
         if (s.id !== l.staffId) throw new NotFoundException('Leave not found');
-        if (l.status !== 'PENDING' && l.status !== 'WITHDRAWN')
+        if (
+          l.status === 'WITHDRAWN' &&
+          l.reviewedBy === actor.sub &&
+          l.reviewReason === reason
+        )
+          return this.leaveResponse(l);
+        if (l.status !== 'PENDING')
           throw new ConflictException(
             'Employees can withdraw pending requests only',
           );
       } else {
         const employee = await this.staff(tx, actor, l.staffId);
-        if (l.status !== 'PENDING' || l.requestedBy !== actor.sub)
+        if (!dto.reason)
+          throw new BadRequestException('Cancellation reason is required');
+        if (
+          l.status === 'CANCELLED' &&
+          l.reviewedBy === actor.sub &&
+          l.reviewReason === reason
+        )
+          return this.leaveResponse(l);
+        const ownerCancellation =
+          l.status === 'APPROVED' &&
+          l.requestedBy === actor.sub &&
+          employee.userId === actor.sub &&
+          (actor.role === 'ADMIN' || actor.role === 'SUPERADMIN');
+        if (
+          !ownerCancellation &&
+          (l.status !== 'PENDING' || l.requestedBy !== actor.sub)
+        )
           this.noSelfApproval(actor, employee, l.requestedBy);
       }
       const status = self
@@ -1365,18 +1502,16 @@ export class HrisService {
         : l.status === 'PENDING'
           ? 'WITHDRAWN'
           : 'CANCELLED';
-      if (l.status === status && l.reviewReason === dto.reason)
-        return this.leaveResponse(l);
       if (!['PENDING', 'APPROVED'].includes(l.status))
         throw new ConflictException('Request cannot be cancelled');
       const updated = await tx.staffLeave.update({
         where: { id },
-        data: { status, reviewedBy: actor.sub, reviewReason: dto.reason },
+        data: { status, reviewedBy: actor.sub, reviewReason: reason },
       });
       await tx.hrisRequestEvent.create({
-        data: { leaveId: id, actorId: actor.sub, status, reason: dto.reason },
+        data: { leaveId: id, actorId: actor.sub, status, reason },
       });
-      await this.log(tx, actor, id, 'LEAVE_' + status);
+      await this.log(tx, actor, id, 'LEAVE_' + status, undefined, reason);
       return this.leaveResponse(updated);
     });
   }

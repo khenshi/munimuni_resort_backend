@@ -169,9 +169,7 @@ export const attendanceSchema = z
         message: 'Break minutes require complete times',
       });
   });
-export class AttendanceDto extends createZodDto(
-  attendanceSchema.extend({ reason }),
-) {}
+export class AttendanceDto extends createZodDto(attendanceSchema) {}
 export class CorrectionDto extends createZodDto(
   z.object({
     version: z.number().int().positive(),
@@ -180,17 +178,24 @@ export class CorrectionDto extends createZodDto(
   }),
 ) {}
 export class ReviewDto extends createZodDto(
-  z.object({
-    decision: z.enum(['APPROVED', 'REJECTED']),
-    reason,
-    releaseDuties: z.boolean().default(false),
-  }),
+  z
+    .object({
+      decision: z.enum(['APPROVED', 'REJECTED']),
+      reason: reason.optional(),
+    })
+    .superRefine((value, context) => {
+      if (value.decision === 'REJECTED' && !value.reason)
+        context.addIssue({
+          code: 'custom',
+          path: ['reason'],
+          message: 'Rejection reason is required',
+        });
+    }),
 ) {}
 export class LeaveDto extends createZodDto(
   z
     .object({
       staffId: z.uuid().optional(),
-      leaveTypeId: z.uuid(),
       from: dateSchema,
       to: dateSchema,
       reason,
@@ -203,6 +208,9 @@ export class LeaveDto extends createZodDto(
     ),
 ) {}
 export class ReasonDto extends createZodDto(z.object({ reason })) {}
+export class WithdrawalDto extends createZodDto(
+  z.object({ reason: reason.optional() }),
+) {}
 
 // Responses deliberately enumerate fields; no persistence objects bypass serialization.
 export const staffResponseSchema = staffSchema.extend({
@@ -290,11 +298,9 @@ export class DutyListDto extends createZodDto(z.array(dutyResponse)) {}
 export const leaveResponse = z.object({
   id: z.uuid(),
   staffId: z.uuid(),
-  leaveTypeId: z.uuid(),
-  leaveTypeName: z.string(),
   from: dateSchema,
   to: dateSchema,
-  reason: z.string(),
+  reason,
   requestedBy: z.uuid(),
   status: z.string(),
   reviewedBy: z.uuid().nullable(),

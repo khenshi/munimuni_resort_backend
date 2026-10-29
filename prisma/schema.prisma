@@ -1543,23 +1543,12 @@ model AttendanceCorrection {
   @@map("attendance_corrections")
 }
 
-model LeaveType {
-  id     String       @id @default(uuid()) @db.Uuid
-  name   String       @unique @db.VarChar(100)
-  active Boolean      @default(true)
-  leaves StaffLeave[]
-
-  @@map("leave_types")
-}
-
 model StaffLeave {
   requester     User               @relation("LeaveRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
   reviewer      User?              @relation("LeaveReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict)
   events        HrisRequestEvent[]
   id            String             @id @default(uuid()) @db.Uuid
   staffId       String             @db.Uuid
-  leaveTypeId   String             @db.Uuid
-  leaveTypeName String             @db.VarChar(100)
   from          DateTime           @db.Date
   to            DateTime           @db.Date
   reason        String             @db.VarChar(1000)
@@ -1569,7 +1558,6 @@ model StaffLeave {
   reviewReason  String?            @db.VarChar(1000)
   createdAt     DateTime           @default(now()) @db.Timestamptz(3)
   staff         StaffProfile       @relation(fields: [staffId], references: [id], onDelete: Restrict)
-  leaveType     LeaveType          @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
 
   @@index([staffId, status, from, to])
   @@map("staff_leaves")

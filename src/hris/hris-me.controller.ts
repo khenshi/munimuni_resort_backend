@@ -107,7 +107,7 @@ export class HrisMeController {
   withdraw(
     @CurrentUser() actor: AccessTokenPayload,
     @Param() params: D.IdDto,
-    @Body() dto: D.ReasonDto,
+    @Body() dto: D.WithdrawalDto,
   ) {
     return this.hris.cancelLeave(actor, params.id, dto, true);
   }
