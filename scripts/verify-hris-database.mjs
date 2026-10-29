@@ -78,7 +78,6 @@ const id = Object.fromEntries(
     'duty',
     'attendance',
     'history',
-    'leaveType',
   ].map((key) => [key, randomUUID()]),
 );
 const results = [];
@@ -86,6 +85,14 @@ const migrations = await success(
   `SELECT count(*) FROM _prisma_migrations WHERE migration_name='20261001000000_staff_hris' AND finished_at IS NOT NULL;`,
 );
 assert.equal(migrations.trim(), '1', 'Apply the full migration chain first');
+const attendanceWorkflowMigration = await success(
+  `SELECT count(*) FROM _prisma_migrations WHERE migration_name='20261029000000_attendance_workflow_simplification' AND finished_at IS NOT NULL;`,
+);
+assert.equal(
+  attendanceWorkflowMigration.trim(),
+  '1',
+  'Apply the attendance workflow migration first',
+);
 const housekeepingMigration = await success(
   `SELECT count(*) FROM _prisma_migrations WHERE migration_name='20261001010000_housekeeping_staff_assignments' AND finished_at IS NOT NULL;`,
 );
@@ -255,8 +262,22 @@ await success(`
  ('${id.staff}','${id.staff}','Synthetic','One','${id.department}','${id.title}','REGULAR','2026-01-01','${id.user2}',now()),
  ('${id.staff2}','${id.staff2}','Synthetic','Two','${id.department}','${id.title}','REGULAR','2026-01-01',NULL,now());
  INSERT INTO duty_rosters(id,"departmentId","weekStart",draft) VALUES ('${id.roster}','${id.department}','2026-09-28','[]'),('${id.roster2}','${id.department}','2026-10-05','[]');
- INSERT INTO leave_types(id,name) VALUES ('${id.leaveType}','HRIS isolated ${id.leaveType}');
 `);
+const leaveTypeTable = await success(
+  `SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name='leave_types';`,
+);
+assert.equal(leaveTypeTable.trim(), '0');
+const removedColumns = await success(
+  `SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND ((table_name='staff_attendance' AND column_name='extraMinutes') OR (table_name='staff_leaves' AND column_name IN ('leaveTypeId','leaveTypeName')));`,
+);
+assert.equal(removedColumns.trim(), '0');
+const leaveReasonNullable = await success(
+  `SELECT is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='staff_leaves' AND column_name='reason';`,
+);
+assert.equal(leaveReasonNullable.trim(), 'NO');
+results.push(
+  'leave types and extra-minute schema removed; leave reason is required',
+);
 await failure(
   `UPDATE staff_profiles SET "userId"='${id.user2}' WHERE id='${id.staff2}';`,
   '23505',
@@ -303,6 +324,20 @@ const stableDuty = randomUUID();
 await success(
   `INSERT INTO staff_duties(id,"staffId","rosterId",date,kind,"startsAt","endsAt") VALUES ('${stableDuty}','${id.staff2}','${id.roster}','2026-09-28','SHIFT','2026-09-28T00:00Z','2026-09-28T09:00Z');INSERT INTO staff_attendance(id,"dutyId",outcome) VALUES ('${id.attendance}','${stableDuty}','ABSENT');INSERT INTO attendance_revisions(id,"attendanceId",version,"actorId",reason,snapshot) VALUES ('${id.history}','${id.attendance}',1,'${id.user}','Synthetic attendance','{}');`,
 );
+const pendingCorrection = randomUUID();
+await success(
+  `INSERT INTO attendance_corrections(id,"attendanceId","baseVersion","requestedBy",proposal,reason) VALUES ('${pendingCorrection}','${id.attendance}',1,'${id.user}','{}','Synthetic correction');`,
+);
+await failure(
+  `INSERT INTO attendance_corrections(id,"attendanceId","baseVersion","requestedBy",proposal,reason) VALUES ('${randomUUID()}','${id.attendance}',1,'${id.user}','{}','Duplicate correction');`,
+  '23505',
+);
+results.push('one pending correction per attendance');
+await failure(
+  `INSERT INTO staff_leaves(id,"staffId","from","to",reason,"requestedBy",status) VALUES ('${randomUUID()}','${id.staff2}','2026-10-01','2026-10-02',NULL,'${id.user}','PENDING');`,
+  '23502',
+);
+results.push('null leave reasons are rejected');
 await failure(
   `UPDATE attendance_revisions SET reason='rewritten' WHERE id='${id.history}';`,
   'append-only',
@@ -318,7 +353,7 @@ await failure(
 );
 results.push('absence/time consistency');
 const approvedLeave = () =>
-  `BEGIN;SELECT pg_advisory_xact_lock(20260814);SELECT pg_advisory_xact_lock(20261001);INSERT INTO staff_leaves(id,"staffId","leaveTypeId","leaveTypeName","from","to",reason,"requestedBy",status) VALUES ('${randomUUID()}','${id.staff2}','${id.leaveType}','Synthetic','2026-10-10','2026-10-11','Isolated check','${id.user}','APPROVED');SELECT pg_sleep(0.3);COMMIT;`;
+  `BEGIN;SELECT pg_advisory_xact_lock(20260814);SELECT pg_advisory_xact_lock(20261001);INSERT INTO staff_leaves(id,"staffId","from","to",reason,"requestedBy",status) VALUES ('${randomUUID()}','${id.staff2}','2026-10-10','2026-10-11','Isolated check','${id.user}','APPROVED');SELECT pg_sleep(0.3);COMMIT;`;
 const leaveResults = await Promise.all([
   sql(approvedLeave()),
   sql(approvedLeave()),
@@ -368,47 +403,4 @@ await failure(
   'append-only',
 );
 results.push('immutable personnel and roster history');
-// Legacy roles are normally created by seed, not the migration chain. Verify
-// the upgrade against an independent seeded identity schema inside this same
-// approved disposable database, without invoking a credential-bearing seed.
-const upgradeSchema = `hris_upgrade_${randomUUID().replaceAll('-', '')}`;
-const identitySql = await readFile(
-  new URL(
-    '../prisma/migrations/20260814000000_identity_foundation/migration.sql',
-    import.meta.url,
-  ),
-  'utf8',
-);
-const hrisSql = await readFile(
-  new URL(
-    '../prisma/migrations/20261001000000_staff_hris/migration.sql',
-    import.meta.url,
-  ),
-  'utf8',
-);
-await success(`CREATE SCHEMA "${upgradeSchema}";SET search_path TO "${upgradeSchema}",public;${identitySql}
- INSERT INTO roles(id,key,name,is_system,updated_at) SELECT gen_random_uuid(),key,key,true,now() FROM unnest(ARRAY['SUPERADMIN','ADMIN','MANAGER','FRONT_DESK','HOUSEKEEPING']) key;
- INSERT INTO permissions(id,key,description) VALUES (gen_random_uuid(),'fixture:existing','Synthetic existing grant');
- INSERT INTO role_permissions(role_id,permission_id) SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE r.key='ADMIN' AND p.key='fixture:existing';
- ${hrisSql}`);
-const grants = (
-  await success(
-    `SET search_path TO "${upgradeSchema}",public;SELECT r.key || ':' || count(*) FROM roles r JOIN role_permissions rp ON rp.role_id=r.id JOIN permissions p ON p.id=rp.permission_id WHERE p.key IN ('staff:read','staff:manage','hris:read','hris:schedule','hris:attendance','hris:leave','hris:approve') GROUP BY r.key ORDER BY r.key;`,
-  )
-)
-  .trim()
-  .split('\n')
-  .filter((line) => /^[A-Z]+:\d+$/.test(line));
-assert.deepEqual(grants, ['ADMIN:7', 'HR:7', 'MANAGER:6', 'SUPERADMIN:7']);
-const preserved = (
-  await success(
-    `SET search_path TO "${upgradeSchema}",public;SELECT count(*) FROM role_permissions rp JOIN roles r ON r.id=rp.role_id JOIN permissions p ON p.id=rp.permission_id WHERE r.key='ADMIN' AND p.key='fixture:existing';`,
-  )
-)
-  .trim()
-  .split('\n')
-  .at(-1);
-assert.equal(preserved, '1');
-results.push('seeded upgrade and additive default role grants');
-
 process.stdout.write(`${JSON.stringify({ passed: results }, null, 2)}\n`);

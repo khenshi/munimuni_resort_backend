@@ -76,9 +76,10 @@ const manager = {
   role: 'MANAGER',
   permissions: hr.permissions.filter((p) => p !== 'staff:manage'),
 };
+const admin = { ...hr, sub: id.otherUser, role: 'ADMIN' };
 const employee = { ...hr, sub: id.otherUser, role: 'STAFF', permissions: [] };
 const reason = 'Reviewed evidence';
-const review = { decision: 'APPROVED' as const, reason, releaseDuties: false };
+const review = { decision: 'APPROVED' as const, reason };
 
 function mocks() {
   const delegate = () => ({
@@ -109,7 +110,6 @@ function mocks() {
     staffAttendance: delegate(),
     attendanceRevision: delegate(),
     attendanceCorrection: delegate(),
-    leaveType: delegate(),
     staffLeave: delegate(),
     hrisRequestEvent: delegate(),
     $queryRaw: jest.fn().mockResolvedValue([]),
@@ -358,6 +358,39 @@ describe('HRIS workflows', () => {
     expect(result.workedMinutes).toBe(475);
     expect(db.attendanceRevision.create).toHaveBeenCalled();
   });
+  it('audits a stable default when attendance reason is omitted', async () => {
+    db.staffDuty.findUnique.mockResolvedValue({ ...duty, attendance: null });
+    db.staffAttendance.create.mockResolvedValue(attendance);
+    await service.recordAttendance(manager, id.duty, {
+      outcome: 'ABSENT',
+      actualStart: null,
+      actualEnd: null,
+      breakMinutes: 0,
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        details: expect.objectContaining({
+          reason: 'Attendance recorded',
+        }) as unknown,
+      }),
+      db,
+    );
+  });
+  it('rejects manager self-attendance', async () => {
+    db.staffDuty.findUnique.mockResolvedValue({ ...duty, attendance: null });
+    db.staffProfile.findUnique.mockResolvedValue({
+      ...staff,
+      userId: manager.sub,
+    });
+    await expect(
+      service.recordAttendance(manager, id.duty, {
+        outcome: 'PRESENT',
+        actualStart: ATTENDANCE_EXAMPLE.actualStart,
+        actualEnd: ATTENDANCE_EXAMPLE.actualEnd,
+        breakMinutes: 60,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
   it('requires correction requests for existing attendance', async () => {
     db.staffDuty.findUnique.mockResolvedValue({ ...duty, attendance });
     await expect(
@@ -411,6 +444,25 @@ describe('HRIS workflows', () => {
     ).rejects.toBeInstanceOf(ConflictException);
     expect(db.staffAttendance.update).not.toHaveBeenCalled();
   });
+  it('rejects a second pending correction for the same attendance', async () => {
+    db.staffAttendance.findUnique.mockResolvedValue({ ...attendance, duty });
+    db.attendanceCorrection.findFirst.mockResolvedValue(correction);
+    await expect(
+      service.requestCorrection(
+        employee,
+        id.attendance,
+        {
+          version: 1,
+          proposal: {
+            ...CORRECTION_EXAMPLE.proposal,
+            outcome: 'PRESENT' as const,
+          },
+          reason,
+        },
+        true,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
   it('forbids approval of the employee’s own correction', async () => {
     db.attendanceCorrection.findUnique.mockResolvedValue(correction);
     await expect(
@@ -438,13 +490,51 @@ describe('HRIS workflows', () => {
     );
     expect(db.hrisRequestEvent.create).toHaveBeenCalled();
   });
-  it('requires explicit confirmation to release published duties for leave', async () => {
+  it('auto-approves an admin owner correction with normal validation', async () => {
+    db.staffAttendance.findUnique.mockResolvedValue({ ...attendance, duty });
+    db.attendanceCorrection.findFirst.mockResolvedValue(null);
+    db.attendanceCorrection.create.mockResolvedValue(correction);
+    db.staffAttendance.update.mockResolvedValue({ ...attendance, version: 2 });
+    db.attendanceCorrection.update.mockResolvedValue({
+      ...correction,
+      status: 'APPROVED',
+      reviewedBy: admin.sub,
+      reviewReason: null,
+    });
+    await service.requestCorrection(
+      admin,
+      id.attendance,
+      {
+        version: 1,
+        proposal: {
+          ...CORRECTION_EXAMPLE.proposal,
+          outcome: 'PRESENT' as const,
+        },
+        reason,
+      },
+      true,
+    );
+    expect(db.staffAttendance.update).toHaveBeenCalled();
+    expect(db.attendanceCorrection.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'APPROVED' }) as unknown,
+      }),
+    );
+  });
+  it('releases published duties without client confirmation', async () => {
     db.staffLeave.findUnique.mockResolvedValue(leave);
     db.staffDuty.findMany.mockResolvedValue([{ ...duty, attendance: null }]);
-    await expect(
-      service.reviewLeave(manager, id.request, review),
-    ).rejects.toBeInstanceOf(ConflictException);
-    expect(db.staffLeave.update).not.toHaveBeenCalled();
+    db.staffLeave.update.mockResolvedValue({
+      ...leave,
+      status: 'APPROVED',
+      reviewedBy: manager.sub,
+      reviewReason: reason,
+    });
+    await service.reviewLeave(manager, id.request, review);
+    expect(db.staffDuty.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: [id.duty] } },
+      data: { released: true },
+    });
   });
   it('requires recorded attendance to be corrected before leave release', async () => {
     db.staffLeave.findUnique.mockResolvedValue(leave);
@@ -452,7 +542,6 @@ describe('HRIS workflows', () => {
     await expect(
       service.reviewLeave(manager, id.request, {
         ...review,
-        releaseDuties: true,
       }),
     ).rejects.toBeInstanceOf(ConflictException);
   });
@@ -465,10 +554,7 @@ describe('HRIS workflows', () => {
       reviewedBy: manager.sub,
       reviewReason: reason,
     });
-    await service.reviewLeave(manager, id.request, {
-      ...review,
-      releaseDuties: true,
-    });
+    await service.reviewLeave(manager, id.request, review);
     expect(db.staffDuty.updateMany).toHaveBeenCalledWith({
       where: { id: { in: [id.duty] } },
       data: { released: true },
@@ -482,43 +568,110 @@ describe('HRIS workflows', () => {
     );
     expect(db.hrisRequestEvent.create).toHaveBeenCalled();
   });
-  it('rejects overlapping pending leave and inactive leave types', async () => {
-    db.leaveType.findUnique.mockResolvedValue({
-      id: id.title,
-      name: 'Vacation',
-      active: true,
-    });
+  it('rejects overlapping pending leave without a leave type lookup', async () => {
     db.staffLeave.findFirst.mockResolvedValue(leave);
     await expect(
       service.requestLeave(
         employee,
-        { leaveTypeId: id.title, from: '2026-10-05', to: '2026-10-06', reason },
+        { from: '2026-10-05', to: '2026-10-06', reason },
         true,
       ),
     ).rejects.toBeInstanceOf(ConflictException);
-    db.leaveType.findUnique.mockResolvedValue({ active: false });
+  });
+  it('requires a reason for every leave request', async () => {
     await expect(
       service.requestLeave(
         employee,
-        { leaveTypeId: id.title, from: '2026-10-05', to: '2026-10-06', reason },
+        { from: '2026-10-05', to: '2026-10-06' } as never,
         true,
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
-  it('does not restore duties when approved leave is cancelled', async () => {
-    db.staffLeave.findUnique.mockResolvedValue({
+  it('auto-approves an admin owner leave and releases duties in one flow', async () => {
+    db.staffLeave.create.mockResolvedValue(leave);
+    db.staffDuty.findMany.mockResolvedValue([]);
+    db.staffLeave.update.mockResolvedValue({
       ...leave,
       status: 'APPROVED',
+      reviewedBy: admin.sub,
+      reviewReason: null,
     });
+    const result = await service.requestLeave(
+      admin,
+      {
+        from: '2026-10-05',
+        to: '2026-10-06',
+        reason,
+      },
+      true,
+    );
+    expect(result.status).toBe('APPROVED');
+    expect(db.hrisRequestEvent.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'APPROVED' }) as unknown,
+      }),
+    );
+  });
+  it('auto-approves a superadmin owner leave', async () => {
+    const owner = { ...admin, role: 'SUPERADMIN' };
+    db.staffLeave.create.mockResolvedValue(leave);
+    db.staffDuty.findMany.mockResolvedValue([]);
     db.staffLeave.update.mockResolvedValue({
+      ...leave,
+      status: 'APPROVED',
+      reviewedBy: owner.sub,
+      reviewReason: null,
+    });
+    const result = await service.requestLeave(
+      owner,
+      {
+        from: '2026-10-05',
+        to: '2026-10-06',
+        reason,
+      },
+      true,
+    );
+    expect(result.status).toBe('APPROVED');
+  });
+  it('does not restore duties when approved leave is cancelled', async () => {
+    const approved = {
+      ...leave,
+      status: 'APPROVED',
+    };
+    const cancelled = {
       ...leave,
       status: 'CANCELLED',
       reviewedBy: manager.sub,
       reviewReason: reason,
-    });
+    };
+    db.staffLeave.findUnique
+      .mockResolvedValueOnce(approved)
+      .mockResolvedValueOnce(cancelled);
+    db.staffLeave.update.mockResolvedValue(cancelled);
+    await service.cancelLeave(manager, id.request, { reason });
     await service.cancelLeave(manager, id.request, { reason });
     expect(db.staffDuty.updateMany).not.toHaveBeenCalled();
-    expect(db.hrisRequestEvent.create).toHaveBeenCalled();
+    expect(db.hrisRequestEvent.create).toHaveBeenCalledTimes(1);
+  });
+  it('allows an admin owner to cancel their own approved leave', async () => {
+    db.staffLeave.findUnique.mockResolvedValue({
+      ...leave,
+      status: 'APPROVED',
+      requestedBy: admin.sub,
+    });
+    db.staffLeave.update.mockResolvedValue({
+      ...leave,
+      status: 'CANCELLED',
+      requestedBy: admin.sub,
+      reviewedBy: admin.sub,
+      reviewReason: reason,
+    });
+    await service.cancelLeave(admin, id.request, { reason });
+    expect(db.staffLeave.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'CANCELLED' }) as unknown,
+      }),
+    );
   });
   it('employees may withdraw pending leave but not approved leave', async () => {
     db.staffLeave.findUnique.mockResolvedValue({

@@ -260,7 +260,6 @@ describe('Staff and HRIS API (e2e)', () => {
       actualStart: ATTENDANCE_EXAMPLE.actualStart,
       actualEnd: ATTENDANCE_EXAMPLE.actualEnd,
       breakMinutes: 60,
-      reason: 'Daily attendance',
     };
     await request(app.getHttpServer())
       .post(`/api/v1/hris/duties/${id.duty}/attendance`)
@@ -280,7 +279,6 @@ describe('Staff and HRIS API (e2e)', () => {
       .post('/api/v1/hris/me/leaves')
       .set('Authorization', auth)
       .send({
-        leaveTypeId: id.title,
         from: '2026-10-05',
         to: '2026-10-06',
         reason: 'Personal time',
@@ -300,6 +298,20 @@ describe('Staff and HRIS API (e2e)', () => {
         reason: CORRECTION_EXAMPLE.reason,
       })
       .expect(201);
+  });
+  it('allows approval notes to be omitted but validates rejection reasons', async () => {
+    hris.reviewLeave.mockResolvedValue(LEAVE_EXAMPLE);
+    await request(app.getHttpServer())
+      .post(`/api/v1/hris/leaves/${id.request}/review`)
+      .set('Authorization', `Bearer ${await token()}`)
+      .send({ decision: 'APPROVED' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/hris/leaves/${id.request}/review`)
+      .set('Authorization', `Bearer ${await token()}`)
+      .send({ decision: 'REJECTED' })
+      .expect(400);
+    expect(hris.reviewLeave).toHaveBeenCalledTimes(1);
   });
   it('rejects unbounded summary/date-list reads', async () => {
     await request(app.getHttpServer())

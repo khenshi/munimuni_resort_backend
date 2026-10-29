@@ -1,8 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 import {
   attendanceSchema,
+  AttendanceDto,
   LeaveDto,
   RangeQueryDto,
+  ReviewDto,
   templateSchema,
 } from './dto/hris.dto';
 import { metrics, manilaDate, nextDate } from './hris.rules';
@@ -115,11 +117,26 @@ describe('HRIS time and validation rules', () => {
     ).toBe(false);
     expect(
       LeaveDto.schema.safeParse({
-        leaveTypeId: '8b6b2216-629e-4898-895e-c594b386af00',
         from: '2026-10-02',
         to: '2026-10-01',
         reason: 'Personal',
       }).success,
     ).toBe(false);
+  });
+  it('accepts reasonless attendance and approvals but requires rejection reasons', () => {
+    expect(
+      AttendanceDto.schema.safeParse({
+        outcome: 'ABSENT',
+        actualStart: null,
+        actualEnd: null,
+        breakMinutes: 0,
+      }).success,
+    ).toBe(true);
+    expect(ReviewDto.schema.safeParse({ decision: 'APPROVED' }).success).toBe(
+      true,
+    );
+    expect(ReviewDto.schema.safeParse({ decision: 'REJECTED' }).success).toBe(
+      false,
+    );
   });
 });
