@@ -4,6 +4,8 @@ export const bookingIdentityExample = {
 };
 export const bookingPreviewExample = {
   kind: 'AMENDMENT',
+  paymentOption: 'DOWNPAYMENT',
+  refundTiming: 'CHECK_IN_DAY',
   details: {
     packageId: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
     startDate: '2030-01-15',
@@ -31,6 +33,11 @@ export const bookingDecisionExample = {
   agreedRefundAmount: '500.00',
   idempotencyKey: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
 };
+export const bookingDirectAmendmentExample = {
+  ...bookingDecisionExample,
+  refundTiming: 'CHECK_IN_DAY',
+  previewToken: 'a'.repeat(64),
+};
 export const guestBookingChangeExample = {
   id: 'abcbdf84-93bf-4bf5-ae55-3aa21e4650b8',
   reservationId: 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
@@ -38,6 +45,14 @@ export const guestBookingChangeExample = {
   status: 'APPROVED',
   source: 'GUEST',
   bookingVersion: 0,
+  paymentOption: null,
+  refundTiming: null,
+  paymentRequiredAmount: null,
+  paymentFullAmount: null,
+  paymentDueAt: null,
+  cutoffDays: 0,
+  cutoffAt: null,
+  approvedAt: null,
   proposal: null,
   guestReason: 'Plans changed.',
   guestMessage:
@@ -48,6 +63,8 @@ export const guestBookingChangeExample = {
     id: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
     agreedAmount: '500.00',
     retainedFee: '200.00',
+    refundTiming: null,
+    refundDueAt: null,
     refundedAmount: '0.00',
     remainingAmount: '500.00',
   },

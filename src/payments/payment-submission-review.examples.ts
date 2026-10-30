@@ -1,5 +1,6 @@
 export const PAYMENT_SUBMISSION_REVIEW_EXAMPLE = {
   id: '5de96d08-acde-49c1-9656-c585871da645',
+  bookingChangeId: null,
   amount: '2500.00',
   method: null,
   externalReference: 'GCASH-123456',
