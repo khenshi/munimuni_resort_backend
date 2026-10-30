@@ -1,0 +1,8 @@
+{
+    "chat.tools.terminal.autoApprove": {
+        "/^docker compose --env-file docker/local\\.env -f docker-compose\\.local\\.yaml ps --all; docker volume ls --filter label=com\\.docker\\.compose\\.project=munimuni-local; docker volume inspect munimuni-local_media-data 2>/dev/null \\|\\| true$/": {
+            "approve": true,
+            "matchCommandLine": true
+        }
+    }
+}
