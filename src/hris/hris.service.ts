@@ -111,15 +111,10 @@ export class HrisService {
     if (actual !== expected)
       throw new ConflictException('Stale revision; reload the record');
   }
-  private ownerAutoApproval(
-    actor: AccessTokenPayload,
-    staff: StaffProfile,
-    requestedBy: string,
-  ) {
+  private adminAutoApproval(actor: AccessTokenPayload, requestedBy: string) {
     return (
       (actor.role === 'ADMIN' || actor.role === 'SUPERADMIN') &&
-      actor.sub === requestedBy &&
-      staff.userId === actor.sub
+      actor.sub === requestedBy
     );
   }
   private async departmentAccess(
@@ -1154,7 +1149,7 @@ export class HrisService {
         undefined,
         dto.reason,
       );
-      if (this.ownerAutoApproval(actor, s, actor.sub)) {
+      if (this.adminAutoApproval(actor, actor.sub)) {
         await this.writeAttendance(
           tx,
           actor,
@@ -1420,7 +1415,7 @@ export class HrisService {
         },
       });
       await this.log(tx, actor, l.id, 'LEAVE_REQUESTED', undefined, dto.reason);
-      if (this.ownerAutoApproval(actor, s, actor.sub))
+      if (this.adminAutoApproval(actor, actor.sub))
         return this.decideLeave(
           tx,
           actor,

@@ -521,6 +521,41 @@ describe('HRIS workflows', () => {
       }),
     );
   });
+  it.each(['ADMIN', 'SUPERADMIN'] as const)(
+    'auto-approves a %s delegated correction',
+    async (role) => {
+      const actor = { ...admin, role };
+      db.staffProfile.findUnique.mockResolvedValueOnce({
+        ...staff,
+        userId: id.user,
+      });
+      db.staffAttendance.findUnique.mockResolvedValue({ ...attendance, duty });
+      db.attendanceCorrection.findFirst.mockResolvedValue(null);
+      db.attendanceCorrection.create.mockResolvedValue({
+        ...correction,
+        requestedBy: actor.sub,
+      });
+      db.staffAttendance.update.mockResolvedValue({ ...attendance, version: 2 });
+      db.attendanceCorrection.update.mockResolvedValue({
+        ...correction,
+        requestedBy: actor.sub,
+        status: 'APPROVED',
+        reviewedBy: actor.sub,
+        reviewReason: null,
+      });
+
+      const result = await service.requestCorrection(actor, id.attendance, {
+        version: 1,
+        proposal: {
+          ...CORRECTION_EXAMPLE.proposal,
+          outcome: 'PRESENT' as const,
+        },
+        reason,
+      });
+
+      expect(result.status).toBe('APPROVED');
+    },
+  );
   it('releases published duties without client confirmation', async () => {
     db.staffLeave.findUnique.mockResolvedValue(leave);
     db.staffDuty.findMany.mockResolvedValue([{ ...duty, attendance: null }]);
@@ -633,6 +668,41 @@ describe('HRIS workflows', () => {
     );
     expect(result.status).toBe('APPROVED');
   });
+  it.each(['ADMIN', 'SUPERADMIN'] as const)(
+    'auto-approves a %s delegated leave and releases duties',
+    async (role) => {
+      const actor = { ...admin, role };
+      db.staffProfile.findUnique.mockResolvedValueOnce({
+        ...staff,
+        userId: id.user,
+      });
+      db.staffDuty.findMany.mockResolvedValue([{ ...duty, attendance: null }]);
+      db.staffLeave.create.mockResolvedValue({
+        ...leave,
+        requestedBy: actor.sub,
+      });
+      db.staffLeave.update.mockResolvedValue({
+        ...leave,
+        requestedBy: actor.sub,
+        status: 'APPROVED',
+        reviewedBy: actor.sub,
+        reviewReason: null,
+      });
+
+      const result = await service.requestLeave(actor, {
+        staffId: id.staff,
+        from: '2026-10-05',
+        to: '2026-10-06',
+        reason,
+      });
+
+      expect(result.status).toBe('APPROVED');
+      expect(db.staffDuty.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: [id.duty] } },
+        data: { released: true },
+      });
+    },
+  );
   it('does not restore duties when approved leave is cancelled', async () => {
     const approved = {
       ...leave,
