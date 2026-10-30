@@ -22,6 +22,7 @@ const proofAccess = z.object({
 });
 const submission = z.object({
   id: z.uuid(),
+  bookingChangeId: z.uuid().nullable(),
   amount: money,
   purpose: z
     .enum([
@@ -70,6 +71,20 @@ export class SubmitPaymentProofDto extends createZodDto(
       idempotencyKey: z.uuid().optional(),
     })
     .strict(),
+) {}
+
+export class SubmitBookingChangePaymentProofDto extends createZodDto(
+  z
+    .object({
+      amount: positiveMoney,
+      externalReference: z.string().trim().min(1).max(150),
+      idempotencyKey: z.uuid().optional(),
+    })
+    .strict(),
+) {}
+
+export class BookingChangePaymentParamsDto extends createZodDto(
+  z.object({ changeId: z.uuid() }),
 ) {}
 
 export class LookupPaymentSubmissionsDto extends createZodDto(

@@ -134,6 +134,8 @@ export const bookingFinancialSelect = {
       changeId: true,
       retainedFee: true,
       agreedAmount: true,
+      refundTiming: true,
+      refundDueAt: true,
       refunds: { select: { id: true, amount: true, voidedAt: true } },
     },
   },

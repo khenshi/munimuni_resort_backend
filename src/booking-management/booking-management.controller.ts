@@ -5,6 +5,7 @@ import {
   bookingPreviewExample,
   bookingRequestExample,
   bookingDecisionExample,
+  bookingDirectAmendmentExample,
   guestBookingChangeExample,
 } from './booking-management.examples';
 import {
@@ -153,8 +154,22 @@ export class PublicBookingManagementController {
     proposal: null,
     maximumRefund: '4500.00',
     balanceDue: '0.00',
+    paymentOption: null,
+    depositPercentage: null,
+    requiredPayment: '0.00',
+    paymentShortfall: '0.00',
+    fullPaymentAmount: '0.00',
+    acceptedPaymentAmounts: [],
+    refundTimingOptions: [],
+    refundTiming: null,
+    submissionEligibility: {
+      canSubmit: true,
+      reason: 'OPEN',
+      cutoffAt: null,
+      serverNow: '2030-01-01T00:00:00.000Z',
+    },
     feeQuote: {
-      version: 1,
+      version: 2,
       configuredFee: '500.00',
       appliedFee: '500.00',
       refundableBeforeFee: '5000.00',
@@ -163,6 +178,13 @@ export class PublicBookingManagementController {
       netRefund: '4500.00',
       balanceDue: '0.00',
       availablePayments: '5000.00',
+      paymentOption: null,
+      depositPercentage: null,
+      proposedDownpayment: '0.00',
+      requiredPayment: '0.00',
+      paymentShortfall: '0.00',
+      fullPaymentAmount: '0.00',
+      acceptedPaymentAmounts: [],
     },
   })
   @ZodResponse({ status: 200, type: BookingPreviewResponseDto })
@@ -351,7 +373,7 @@ export class StaffBookingChangesController {
     type: DirectBookingChangeDto,
     examples: {
       apply: {
-        value: { ...bookingDecisionExample, previewToken: 'a'.repeat(64) },
+        value: bookingDirectAmendmentExample,
       },
     },
   })

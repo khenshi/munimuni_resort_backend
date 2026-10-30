@@ -14,6 +14,7 @@ const paymentMethod = z.enum([
   'CARD',
   'OTHER',
 ]);
+const refundTiming = z.enum(['NOW', 'CHECK_IN_DAY']);
 const optionalText = (max: number) =>
   z
     .string()
@@ -161,6 +162,8 @@ export class PaymentHistoryResponseDto extends createZodDto(
           changeId: z.uuid(),
           agreedAmount: money,
           retainedFee: money,
+          refundTiming: refundTiming.nullable(),
+          refundDueAt: z.iso.datetime().nullable(),
           refundedAmount: money,
           remainingAmount: money,
         }),

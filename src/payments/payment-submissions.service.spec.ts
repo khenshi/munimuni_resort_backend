@@ -10,6 +10,7 @@ const reservationId = 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80';
 const submissionRecord = {
   id: '24fd28c6-cb3f-42f3-a5cc-40a565d139b2',
   reservationId,
+  bookingChangeId: null,
   amount: new Prisma.Decimal('1200.00'),
   method: null,
   externalReference: 'GCASH-123',
@@ -24,6 +25,7 @@ const submissionRecord = {
 describe('PaymentSubmissionsService', () => {
   const database = {
     reservation: { findFirst: jest.fn(), findUnique: jest.fn() },
+    bookingChange: { findUnique: jest.fn() },
     paymentSubmission: {
       findUnique: jest.fn(),
       findMany: jest.fn(),
@@ -40,11 +42,14 @@ describe('PaymentSubmissionsService', () => {
   };
   const audit = { record: jest.fn() };
   const logger = { error: jest.fn() };
+  const bookingChanges = { authorize: jest.fn() };
   const service = new PaymentSubmissionsService(
     database as unknown as PrismaService,
     media as unknown as MediaService,
     audit as unknown as AuditService,
     logger as never,
+    undefined,
+    bookingChanges as never,
   );
   const file = { buffer: Buffer.from('proof') } as Express.Multer.File;
 
@@ -65,6 +70,15 @@ describe('PaymentSubmissionsService', () => {
       totalAmount: new Prisma.Decimal('1200.00'),
       payments: [],
       paymentSubmissions: [],
+    });
+    bookingChanges.authorize.mockResolvedValue({ id: reservationId });
+    database.bookingChange.findUnique.mockResolvedValue({
+      id: 'a1fca7a8-c7ed-46cf-bd4c-0e0b45f0c1e5',
+      reservationId,
+      status: 'AWAITING_PAYMENT',
+      paymentRequiredAmount: new Prisma.Decimal('300.00'),
+      paymentFullAmount: new Prisma.Decimal('300.00'),
+      paymentDueAt: new Date('2026-08-28T13:00:00.000Z'),
     });
     database.paymentSubmission.create.mockResolvedValue(submissionRecord);
     media.uploadAuthenticatedImage.mockResolvedValue({
@@ -118,6 +132,25 @@ describe('PaymentSubmissionsService', () => {
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'payment_submission.created' }),
       database,
+    );
+  });
+
+  it('stores a change-owned proof only for an accepted payment amount', async () => {
+    await service.submitForBookingChange(
+      file,
+      'a1fca7a8-c7ed-46cf-bd4c-0e0b45f0c1e5',
+      'b'.repeat(64),
+      { amount: '300.00', externalReference: 'GCASH-CHANGE' },
+      { ipAddress: '127.0.0.1' },
+    );
+
+    expect(database.paymentSubmission.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          bookingChangeId: 'a1fca7a8-c7ed-46cf-bd4c-0e0b45f0c1e5',
+          amount: new Prisma.Decimal('300.00'),
+        }) as unknown,
+      }),
     );
   });
 

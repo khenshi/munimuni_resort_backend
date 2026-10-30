@@ -36,6 +36,10 @@ import { renderBookingOtp } from '../notifications/email/guest-email';
 import { findOverdueOccupiedUnits } from '../reservations/unit-occupancy';
 import { SettingsService } from '../settings/settings.service';
 import {
+  bookingSubmissionEligibility,
+  scheduledCheckInAt,
+} from './booking-cutoffs';
+import {
   BookingOtpDto,
   VerifyBookingOtpDto,
   BookingPreviewDto,
@@ -60,7 +64,7 @@ const include = {
   payments: { include: { refunds: true } },
 } satisfies Prisma.ReservationInclude;
 type Booking = Prisma.ReservationGetPayload<{ include: typeof include }>;
-const openStatuses = ['PENDING', 'AWAITING_CONTACT'];
+const openStatuses = ['PENDING', 'AWAITING_CONTACT', 'AWAITING_PAYMENT'];
 const invalid = 'Booking management credential is invalid or expired';
 
 @Injectable()
@@ -101,6 +105,54 @@ export class BookingManagementService {
     const b = await tx.reservation.findUnique({ where: { id }, include });
     if (!b) throw new NotFoundException('Reservation not found');
     return b;
+  }
+  async expirePaymentGatedChanges(
+    tx: Prisma.TransactionClient,
+    reservationId?: string,
+    now = new Date(),
+  ) {
+    const stale = await tx.bookingChange.findMany({
+      where: {
+        ...(reservationId ? { reservationId } : {}),
+        status: 'AWAITING_PAYMENT',
+        paymentDueAt: { lte: now },
+      },
+      select: { id: true, reservationId: true },
+      orderBy: [{ paymentDueAt: 'asc' }, { id: 'asc' }],
+      take: 100,
+    });
+    let expired = 0;
+    for (const candidate of stale) {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation:${candidate.reservationId}`},0))::text AS lock`;
+      const c = await tx.bookingChange.findUnique({
+        where: { id: candidate.id },
+      });
+      if (
+        !c ||
+        c.status !== 'AWAITING_PAYMENT' ||
+        !c.paymentDueAt ||
+        c.paymentDueAt.getTime() > now.getTime()
+      )
+        continue;
+      const b = await this.booking(tx, c.reservationId);
+      await tx.reservationUnitAssignment.deleteMany({
+        where: { bookingChangeId: c.id },
+      });
+      const after = await tx.bookingChange.update({
+        where: { id: c.id },
+        data: {
+          status: 'EXPIRED',
+          decidedAt: now,
+          internalReason: 'Payment window expired',
+          guestMessage:
+            'The payment window for your booking change has expired. The original booking remains unchanged.',
+        },
+      });
+      await this.record(tx, b, after, null, 'Payment window expired');
+      await this.notice(tx, b, after, 'BOOKING_CHANGE_EXPIRED');
+      expired++;
+    }
+    return expired;
   }
   eligible(b: Booking) {
     if (b.status !== 'CONFIRMED')
@@ -283,6 +335,7 @@ export class BookingManagementService {
       b.status === 'CANCELLED'
     )
       throw new UnauthorizedException(invalid);
+    await this.expirePaymentGatedChanges(tx, b.id);
     return b;
   }
   snapshot(b: Booking): BookingPaymentSnapshot {
@@ -408,6 +461,7 @@ export class BookingManagementService {
     b: Booking,
     s: BookingPaymentSnapshot,
     apply: boolean,
+    preserveCurrent = false,
   ) {
     await this.reservations.expireStaleCheckoutHolds(tx);
     const keys = new Set<string>();
@@ -472,7 +526,12 @@ export class BookingManagementService {
             0,
           ) +
           (checkoutHolds._sum.guestCount ?? 0) +
-          s.stay.guestCount >
+          s.stay.guestCount +
+          (preserveCurrent &&
+          b.packageType === 'DAY_TOUR' &&
+          b.startDate.toISOString().slice(0, 10) === s.stay.startDate
+            ? b.guestCount
+            : 0) >
         settings.dayTourDailyCapacity
       )
         throw new ConflictException('Day tour capacity exceeded');
@@ -505,6 +564,7 @@ export class BookingManagementService {
         OR: [
           { reservationRequirement: { reservationId: { not: b.id } } },
           { bookingPaymentRequestId: { not: null } },
+          { bookingChangeId: { not: null } },
         ],
         AND: [
           { startDate: { lt: new Date(s.stay.endDate) } },
@@ -552,6 +612,59 @@ export class BookingManagementService {
           },
         },
       });
+  }
+  async holdPaymentGatedAmendment(
+    tx: Prisma.TransactionClient,
+    b: Booking,
+    snapshot: BookingPaymentSnapshot,
+    c: BookingChange,
+    quote: ReturnType<typeof feeQuoteSchema.parse>,
+    dto: BookingDecisionDto,
+    actor: string,
+    fingerprint: string,
+  ) {
+    const settings = await this.settings.get(tx);
+    const paymentDueAt = new Date(
+      Date.now() + settings.bookingChangePaymentWindowMinutes * 60_000,
+    );
+    await this.allocation(tx, b, snapshot, false, true);
+    const unitIds = await this.reservations.selectUnitsForSnapshot(
+      tx,
+      snapshot,
+      b.id,
+    );
+    if (unitIds === null)
+      throw new ConflictException('No matching units are available');
+    if (unitIds.length)
+      await tx.reservationUnitAssignment.createMany({
+        data: unitIds.map((accommodationUnitId) => ({
+          accommodationUnitId,
+          bookingChangeId: c.id,
+          startDate: new Date(snapshot.stay.startDate),
+          endDate: new Date(snapshot.stay.endDate),
+          blocksAvailability: true,
+        })),
+      });
+    const approved = await tx.bookingChange.update({
+      where: { id: c.id },
+      data: {
+        status: 'AWAITING_PAYMENT',
+        paymentOption: quote.paymentOption,
+        paymentRequiredAmount: new Prisma.Decimal(quote.paymentShortfall),
+        paymentFullAmount: new Prisma.Decimal(quote.fullPaymentAmount),
+        paymentDueAt,
+        approvedAt: new Date(),
+        approvedByUserId: actor,
+        decisionKey: dto.idempotencyKey,
+        decisionFingerprint: fingerprint,
+        internalReason: dto.internalReason,
+        guestMessage: dto.guestMessage,
+        actorUserId: actor,
+      },
+    });
+    await this.record(tx, b, approved, actor, dto.internalReason);
+    await this.notice(tx, b, approved, 'BOOKING_CHANGE_PAYMENT_REQUIRED');
+    return this.response(tx, approved, true);
   }
   validateOccupants(b: Booking, s: BookingPaymentSnapshot) {
     if (s.stay.guestCount < b.occupants.length)
@@ -602,7 +715,36 @@ export class BookingManagementService {
       configured,
       calculatePaymentSummary(b).netPaidAmount.sub(this.owed(b)),
       payable,
+      snapshot?.policy.fullPaymentRequired ? 'FULL' : 'DOWNPAYMENT',
+      b.depositPercentage ?? snapshot?.policy.downpaymentPercentage ?? 100,
     );
+  }
+  submissionEligibility(
+    b: Booking,
+    kind: 'AMENDMENT' | 'CANCELLATION',
+    proposal: BookingPaymentSnapshot | null,
+    settings: {
+      bookingChangeCutoffDays?: number;
+      bookingCancellationCutoffDays?: number;
+    },
+  ) {
+    const currentCheckInAt = scheduledCheckInAt(b.startDate, b.checkInTime);
+    const proposedCheckInAt =
+      kind === 'AMENDMENT' && proposal
+        ? scheduledCheckInAt(
+            proposal.stay.startDate,
+            proposal.schedule?.checkInTime ?? b.checkInTime,
+          )
+        : undefined;
+    return bookingSubmissionEligibility({
+      kind,
+      cutoffDays:
+        kind === 'AMENDMENT'
+          ? (settings.bookingChangeCutoffDays ?? 0)
+          : (settings.bookingCancellationCutoffDays ?? 0),
+      currentCheckInAt,
+      proposedCheckInAt,
+    });
   }
   validateQuote(
     b: Booking,
@@ -642,11 +784,25 @@ export class BookingManagementService {
             throw new BadRequestException('Contact email is required');
           const prepared = await this.reservations.preparePaymentRequest(
             tx,
-            { ...d, email: d.email ?? undefined, paymentOption: 'FULL' },
+            {
+              ...d,
+              email: d.email ?? undefined,
+              paymentOption: dto.paymentOption ?? 'FULL',
+            },
             this.snapshot(b),
             { voucherAudience: managementToken ? 'PUBLIC' : 'STAFF' },
           );
-          snapshot = prepared.snapshot;
+          snapshot = bookingPaymentSnapshotSchema.parse({
+            ...prepared.snapshot,
+            policy: {
+              ...prepared.snapshot.policy,
+              fullPaymentRequired: (dto.paymentOption ?? 'FULL') === 'FULL',
+              downpaymentPercentage:
+                b.depositPercentage ??
+                prepared.snapshot.policy.downpaymentPercentage ??
+                100,
+            },
+          });
           this.validateOccupants(b, snapshot);
           const today = new Date(Date.now() + 28800000)
             .toISOString()
@@ -664,13 +820,26 @@ export class BookingManagementService {
         const payable = snapshot
           ? this.payable(b).sub(b.totalAmount).add(snapshot.pricing.totalAmount)
           : new Prisma.Decimal(0);
-        const policy = managementToken ? await this.settings.get(tx) : null;
-        const configured = policy
+        const settings = await this.settings.get(tx);
+        const configured = managementToken
           ? dto.kind === 'AMENDMENT'
-            ? policy.bookingChangeFee
-            : policy.bookingCancellationFee
+            ? settings.bookingChangeFee
+            : settings.bookingCancellationFee
           : new Prisma.Decimal(0);
-        const feeQuote = quoteBookingFee(dto.kind, configured, net, payable);
+        const feeQuote = quoteBookingFee(
+          dto.kind,
+          configured,
+          net,
+          payable,
+          snapshot?.policy.fullPaymentRequired ? 'FULL' : 'DOWNPAYMENT',
+          b.depositPercentage ?? snapshot?.policy.downpaymentPercentage ?? 100,
+        );
+        const submissionEligibility = this.submissionEligibility(
+          b,
+          dto.kind,
+          snapshot,
+          settings,
+        );
         const previewToken = randomBytes(32).toString('hex');
         const expiresAt = new Date(Date.now() + 900000);
         await tx.bookingChangePreview.create({
@@ -681,6 +850,8 @@ export class BookingManagementService {
             kind: dto.kind,
             proposal: snapshot ?? {},
             feeQuote,
+            refundTiming:
+              dto.kind === 'AMENDMENT' ? (dto.refundTiming ?? null) : null,
             guest: !!managementToken,
             expiresAt,
           },
@@ -694,6 +865,20 @@ export class BookingManagementService {
           feeQuote,
           maximumRefund: feeQuote.netRefund,
           balanceDue: feeQuote.balanceDue,
+          paymentOption: feeQuote.paymentOption,
+          refundTiming:
+            dto.kind === 'AMENDMENT' ? (dto.refundTiming ?? null) : null,
+          depositPercentage: feeQuote.depositPercentage,
+          requiredPayment: feeQuote.requiredPayment,
+          paymentShortfall: feeQuote.paymentShortfall,
+          fullPaymentAmount: feeQuote.fullPaymentAmount,
+          acceptedPaymentAmounts: feeQuote.acceptedPaymentAmounts,
+          refundTimingOptions:
+            dto.kind === 'AMENDMENT' &&
+            !new Prisma.Decimal(feeQuote.netRefund).isZero()
+              ? (['NOW', 'CHECK_IN_DAY'] as ('NOW' | 'CHECK_IN_DAY')[])
+              : [],
+          submissionEligibility,
         };
       },
       { timeout: 10000 },
@@ -701,7 +886,9 @@ export class BookingManagementService {
   }
   async staffBooking(tx: Prisma.TransactionClient, id: string) {
     await this.lock(tx, id);
-    return this.booking(tx, id);
+    const b = await this.booking(tx, id);
+    await this.expirePaymentGatedChanges(tx, id);
+    return b;
   }
   async getPreview(
     tx: Prisma.TransactionClient,
@@ -757,6 +944,28 @@ export class BookingManagementService {
           'A fresh fee quote and explicit acknowledgement are required',
         );
       this.validateQuote(b, p.kind, p.proposal, p.feeQuote);
+      const submittedQuote = feeQuoteSchema.parse(p.feeQuote);
+      if (
+        p.kind === 'AMENDMENT' &&
+        new Prisma.Decimal(submittedQuote.netRefund).greaterThan(0) &&
+        !p.refundTiming
+      )
+        throw new BadRequestException(
+          'Refund timing must be selected for an amendment refund',
+        );
+      const settings = await this.settings.get(tx);
+      const submissionEligibility = this.submissionEligibility(
+        b,
+        p.kind as 'AMENDMENT' | 'CANCELLATION',
+        p.kind === 'AMENDMENT'
+          ? bookingPaymentSnapshotSchema.parse(p.proposal)
+          : null,
+        settings,
+      );
+      if (!submissionEligibility.canSubmit)
+        throw new ConflictException(
+          'Booking change submission window has closed',
+        );
       const c = await tx.bookingChange.create({
         data: {
           reservationId: b.id,
@@ -766,6 +975,15 @@ export class BookingManagementService {
           source: 'GUEST',
           bookingVersion: b.bookingVersion,
           proposal: p.proposal as Prisma.InputJsonValue,
+          paymentOption: submittedQuote.paymentOption,
+          refundTiming: p.refundTiming ?? null,
+          cutoffDays:
+            p.kind === 'AMENDMENT'
+              ? settings.bookingChangeCutoffDays
+              : settings.bookingCancellationCutoffDays,
+          cutoffAt: submissionEligibility.cutoffAt
+            ? new Date(submissionEligibility.cutoffAt)
+            : null,
           guestReason: dto.reason,
           idempotencyKey: dto.idempotencyKey,
           fingerprint,
@@ -849,6 +1067,14 @@ export class BookingManagementService {
       status: c.status,
       source: c.source,
       bookingVersion: c.bookingVersion,
+      paymentOption: c.paymentOption,
+      refundTiming: c.refundTiming,
+      paymentRequiredAmount: c.paymentRequiredAmount?.toFixed(2) ?? null,
+      paymentFullAmount: c.paymentFullAmount?.toFixed(2) ?? null,
+      paymentDueAt: c.paymentDueAt?.toISOString() ?? null,
+      cutoffDays: c.cutoffDays ?? null,
+      cutoffAt: c.cutoffAt?.toISOString() ?? null,
+      approvedAt: c.approvedAt?.toISOString() ?? null,
       proposal:
         c.kind === 'AMENDMENT'
           ? bookingPaymentSnapshotSchema.parse(c.proposal)
@@ -866,6 +1092,8 @@ export class BookingManagementService {
             configuredFee: settlement.configuredFee?.toFixed(2) ?? null,
             appliedFee: settlement.appliedFee?.toFixed(2) ?? null,
             waivedFee: settlement.waivedFee?.toFixed(2) ?? null,
+            refundTiming: settlement.refundTiming,
+            refundDueAt: settlement.refundDueAt?.toISOString() ?? null,
             refundedAmount: refunded.toFixed(2),
             remainingAmount: settlement.agreedAmount.sub(refunded).toFixed(2),
           }
@@ -873,6 +1101,7 @@ export class BookingManagementService {
       waiverReason: staff ? (settlement?.waiverReason ?? null) : null,
       internalReason: staff ? c.internalReason : null,
       actorUserId: staff ? c.actorUserId : null,
+      approvedByUserId: staff ? c.approvedByUserId : null,
     });
   }
   async close(
@@ -903,6 +1132,10 @@ export class BookingManagementService {
       }
       if (!openStatuses.includes(c.status) || (token && c.source !== 'GUEST'))
         throw new ConflictException('Request is already resolved');
+      if (c.status === 'AWAITING_PAYMENT')
+        await tx.reservationUnitAssignment.deleteMany({
+          where: { bookingChangeId: id },
+        });
       const after = await tx.bookingChange.update({
         where: { id },
         data: {
@@ -980,6 +1213,342 @@ export class BookingManagementService {
       return this.response(tx, c, true);
     });
   }
+  async completeApprovedChange(
+    tx: Prisma.TransactionClient,
+    b: Booking,
+    c: BookingChange,
+    actor: string,
+    dto: DirectBookingChangeDto | BookingDecisionDto,
+    fingerprint: string,
+    before: Prisma.InputJsonValue,
+    snapshot: BookingPaymentSnapshot | null,
+    fee: Prisma.Decimal,
+    configuredFee: Prisma.Decimal | undefined,
+    waivedFee: Prisma.Decimal | undefined,
+    agreed: Prisma.Decimal,
+    refundTiming: 'NOW' | 'CHECK_IN_DAY' | null,
+  ) {
+    const unresolved = await tx.bookingChange.findMany({
+      where: {
+        reservationId: b.id,
+        id: { not: c.id },
+        status: { in: openStatuses },
+      },
+    });
+    for (const other of unresolved) {
+      const superseded = await tx.bookingChange.update({
+        where: { id: other.id },
+        data: {
+          status: 'SUPERSEDED',
+          decidedAt: new Date(),
+          actorUserId: actor,
+          internalReason: dto.internalReason,
+          guestMessage:
+            'Staff resolved your booking through a separate action.',
+        },
+      });
+      await this.record(tx, b, superseded, actor, dto.internalReason);
+      await this.notice(tx, b, superseded, 'BOOKING_CHANGE_SUPERSEDED');
+    }
+    if (snapshot) {
+      this.validateOccupants(b, snapshot);
+      const newIds = snapshot.extras
+        .filter(
+          (x) =>
+            snapshot.package.id !== b.packageId ||
+            !b.extras.some((old) => old.bookingExtraId === x.id),
+        )
+        .map((x) => x.id);
+      const liveExtras = await tx.bookingExtra.findMany({
+        where: { id: { in: newIds }, status: 'ACTIVE' },
+      });
+      if (
+        liveExtras.length !== newIds.length ||
+        liveExtras.some(
+          (x) => !x.applicablePackageTypes.includes(snapshot.package.type),
+        )
+      )
+        throw new ConflictException('A proposed extra is no longer available');
+      if (c.status === 'AWAITING_PAYMENT') {
+        await tx.reservationUnitAssignment.updateMany({
+          where: { bookingChangeId: c.id },
+          data: { blocksAvailability: false },
+        });
+      }
+      await this.allocation(tx, b, snapshot, true);
+      await tx.reservationUnitAssignment.deleteMany({
+        where: { bookingChangeId: c.id },
+      });
+      await tx.reservationExtra.deleteMany({
+        where: { reservationId: b.id },
+      });
+      await tx.reservationPackageInclusion.deleteMany({
+        where: { reservationId: b.id },
+      });
+      const d = snapshot;
+      const previousVoucher = b.voucherSnapshot
+        ? voucherEvidenceSchema.parse(b.voucherSnapshot)
+        : null;
+      if (d.pricing.voucher && d.pricing.voucher.id !== previousVoucher?.id)
+        await this.reservations.consumeVoucherForReservation(tx, d, b.id, {
+          bookingChangeId: c.id,
+        });
+      const contactProfile = await this.profiles.findOrCreateForBooking(
+        tx,
+        d.contact,
+        {},
+      );
+      await tx.reservation.update({
+        where: { id: b.id },
+        data: {
+          guestProfileId: contactProfile.id,
+          packageId: d.package.id,
+          packageName: d.package.name,
+          packageType: d.package.type,
+          pricingMode: d.package.pricingMode,
+          startDate: new Date(d.stay.startDate),
+          endDate: new Date(d.stay.endDate),
+          guestCount: d.stay.guestCount,
+          contactFirstName: d.contact.firstName,
+          contactLastName: d.contact.lastName,
+          contactEmail: d.contact.email,
+          contactPhone: d.contact.phone,
+          specialRequests: d.specialRequests,
+          packageBasePrice: d.package.basePrice,
+          entrancePricePerGuest: d.package.entrancePricePerGuest,
+          includedGuests: d.package.includedGuests,
+          chargedEntranceGuestCount: d.pricing.chargedEntranceGuestCount,
+          pricingBreakdown: d.pricing.breakdown ?? Prisma.DbNull,
+          packageSubtotal: d.pricing.packageSubtotal,
+          entranceSubtotal: d.pricing.entranceSubtotal,
+          extrasSubtotal: d.pricing.extrasSubtotal,
+          discountAmount: d.pricing.discountAmount ?? '0.00',
+          voucherSnapshot: d.pricing.voucher
+            ? {
+                ...d.pricing.voucher,
+                discountAmount: d.pricing.discountAmount ?? '0.00',
+                discountAllocations: d.pricing.discountAllocations ?? [],
+              }
+            : Prisma.DbNull,
+          totalAmount: d.pricing.totalAmount,
+          checkInTime: d.schedule!.checkInTime,
+          checkOutTime: d.schedule!.checkOutTime,
+          paymentOption: d.policy.fullPaymentRequired ? 'FULL' : 'DOWNPAYMENT',
+          requiredDepositAmount: d.policy.fullPaymentRequired
+            ? d.pricing.totalAmount
+            : new Prisma.Decimal(d.pricing.totalAmount)
+                .mul(d.policy.downpaymentPercentage ?? 100)
+                .div(100)
+                .toDecimalPlaces(2),
+          depositPercentage: d.policy.fullPaymentRequired
+            ? 100
+            : (d.policy.downpaymentPercentage ?? 100),
+          bookingVersion: { increment: 1 },
+          extras: {
+            create: d.extras.map((x, position) => ({
+              bookingExtraId: x.id,
+              name: x.name,
+              pricingMode: x.pricingMode,
+              unitPrice: x.unitPrice,
+              quantity: x.quantity,
+              subtotal: x.subtotal,
+              effect: x.effect,
+              earlyCheckInTime: x.earlyCheckInTime,
+              position,
+            })),
+          },
+          inclusions: { create: d.package.inclusions },
+        },
+      });
+    } else {
+      await tx.reservation.update({
+        where: { id: b.id },
+        data: { status: 'CANCELLED', bookingVersion: { increment: 1 } },
+      });
+      await tx.reservationUnitAssignment.updateMany({
+        where: { reservationRequirement: { reservationId: b.id } },
+        data: { blocksAvailability: false },
+      });
+    }
+    const adjustment = snapshot ? fee : this.payable(b).negated().add(fee);
+    if (!adjustment.isZero())
+      await tx.bookingFinancialAdjustment.create({
+        data: {
+          reservationId: b.id,
+          changeId: c.id,
+          amount: adjustment,
+          kind: snapshot ? 'CHANGE_FEE' : 'CANCELLATION_SETTLEMENT',
+          reason: dto.internalReason,
+        },
+      });
+    await tx.bookingSettlement.create({
+      data: {
+        reservationId: b.id,
+        changeId: c.id,
+        agreedAmount: agreed,
+        retainedFee: c.feeQuote && snapshot ? new Prisma.Decimal(0) : fee,
+        configuredFee,
+        appliedFee: configuredFee ? fee : undefined,
+        waivedFee,
+        waiverReason: dto.waiveFee ? dto.waiverReason : null,
+        refundTiming: agreed.greaterThan(0) ? refundTiming : null,
+        refundDueAt:
+          agreed.greaterThan(0) && refundTiming === 'CHECK_IN_DAY' && snapshot
+            ? new Date(`${snapshot.stay.startDate}T00:00:00+08:00`)
+            : null,
+        reason: dto.internalReason,
+      },
+    });
+    const after = await this.booking(tx, b.id);
+    if (
+      !(await tx.bookingRevision.findUnique({
+        where: {
+          reservationId_version: {
+            reservationId: b.id,
+            version: b.bookingVersion,
+          },
+        },
+      }))
+    )
+      await tx.bookingRevision.create({
+        data: {
+          reservationId: b.id,
+          version: b.bookingVersion,
+          source: 'INITIAL',
+          reason: 'Initial booking snapshot',
+          before,
+          after: before,
+        },
+      });
+    await tx.bookingRevision.create({
+      data: {
+        reservationId: b.id,
+        version: after.bookingVersion,
+        source: c.source,
+        actorUserId: actor,
+        reason: dto.internalReason,
+        changeId: c.id,
+        before,
+        after: this.historySnapshot(after),
+      },
+    });
+    c = await tx.bookingChange.update({
+      where: { id: c.id },
+      data: {
+        status: 'APPROVED',
+        decisionKey: dto.idempotencyKey,
+        decisionFingerprint: fingerprint,
+        decidedAt: new Date(),
+        internalReason: dto.internalReason,
+        guestMessage: dto.guestMessage,
+        actorUserId: actor,
+      },
+    });
+    if (b.contactEmail !== after.contactEmail || !snapshot)
+      await tx.bookingManagement.updateMany({
+        where: { reservationId: b.id },
+        data: { otpHash: null, tokenHash: null, tokenExpiresAt: null },
+      });
+    await this.record(tx, after, c, actor, dto.internalReason);
+    await this.notice(
+      tx,
+      after,
+      c,
+      snapshot ? 'BOOKING_AMENDED' : 'BOOKING_CANCELLED',
+      b.contactEmail !== after.contactEmail ? b.contactEmail : null,
+    );
+    return this.response(tx, c, true);
+  }
+  async finalizePaymentGatedAmendment(
+    tx: Prisma.TransactionClient,
+    changeId: string,
+    actor: string,
+    paymentId: string,
+    paymentAmount: Prisma.Decimal,
+  ) {
+    const c = await tx.bookingChange.findUnique({ where: { id: changeId } });
+    if (!c) throw new NotFoundException('Booking change not found');
+    if (c.status !== 'AWAITING_PAYMENT')
+      throw new ConflictException('Booking change is not awaiting payment');
+    if (!c.paymentDueAt || c.paymentDueAt.getTime() <= Date.now())
+      throw new ConflictException('Booking change payment window has expired');
+    if (
+      !c.paymentRequiredAmount ||
+      !c.paymentFullAmount ||
+      (!paymentAmount.equals(c.paymentRequiredAmount) &&
+        !paymentAmount.equals(c.paymentFullAmount))
+    )
+      throw new ConflictException(
+        'Payment amount is not accepted for this change',
+      );
+    const b = await this.staffBooking(tx, c.reservationId);
+    this.eligible(b);
+    if (c.bookingVersion !== b.bookingVersion)
+      throw new ConflictException('Booking changed after request submission');
+    const snapshot = bookingPaymentSnapshotSchema.parse(c.proposal);
+    const originalQuote = feeQuoteSchema.parse(c.feeQuote);
+    const quote = this.quoteFor(
+      b,
+      c.kind,
+      c.proposal,
+      new Prisma.Decimal(originalQuote.configuredFee),
+    );
+    if (new Prisma.Decimal(quote.paymentShortfall).greaterThan(0))
+      throw new ConflictException(
+        'Payment is still insufficient for this change',
+      );
+    const before = this.historySnapshot(b);
+    const dto: BookingDecisionDto = {
+      internalReason: c.internalReason ?? 'Payment approved for booking change',
+      guestMessage: c.guestMessage ?? 'Your booking change has been approved.',
+      agreedRefundAmount: quote.netRefund,
+      idempotencyKey: c.decisionKey ?? paymentId,
+    };
+    const decisionFingerprint =
+      c.decisionFingerprint ?? this.fingerprint({ changeId, paymentId });
+    return this.completeApprovedChange(
+      tx,
+      b,
+      c,
+      actor,
+      dto,
+      decisionFingerprint,
+      before,
+      snapshot,
+      new Prisma.Decimal(quote.appliedFee),
+      new Prisma.Decimal(quote.configuredFee),
+      new Prisma.Decimal(0),
+      new Prisma.Decimal(quote.netRefund),
+      c.refundTiming,
+    );
+  }
+  async rejectPaymentGatedAmendment(
+    tx: Prisma.TransactionClient,
+    changeId: string,
+    actor: string,
+    reason: string,
+  ) {
+    const c = await tx.bookingChange.findUnique({ where: { id: changeId } });
+    if (!c) throw new NotFoundException('Booking change not found');
+    if (c.status !== 'AWAITING_PAYMENT') return this.response(tx, c, true);
+    const b = await this.booking(tx, c.reservationId);
+    await tx.reservationUnitAssignment.deleteMany({
+      where: { bookingChangeId: changeId },
+    });
+    const rejected = await tx.bookingChange.update({
+      where: { id: changeId },
+      data: {
+        status: 'REJECTED',
+        decidedAt: new Date(),
+        actorUserId: actor,
+        internalReason: reason,
+        guestMessage: 'The payment for your booking change was rejected.',
+      },
+    });
+    await this.record(tx, b, rejected, actor, reason);
+    await this.notice(tx, b, rejected, 'BOOKING_CHANGE_REJECTED');
+    return this.response(tx, rejected, true);
+  }
   async apply(
     id: string | null,
     requestId: string | null,
@@ -1045,17 +1614,55 @@ export class BookingManagementService {
               throw new BadRequestException(
                 'Preview kind does not match action',
               );
+            const directSettings = await this.settings.get(tx);
+            const directEligibility = this.submissionEligibility(
+              b,
+              p.kind as 'AMENDMENT' | 'CANCELLATION',
+              p.kind === 'AMENDMENT'
+                ? bookingPaymentSnapshotSchema.parse(p.proposal)
+                : null,
+              directSettings,
+            );
+            if (!directEligibility.canSubmit)
+              throw new ConflictException(
+                'Booking change submission window has closed',
+              );
+            const directQuote = p.feeQuote
+              ? feeQuoteSchema.parse(p.feeQuote)
+              : null;
+            const directRefundTiming =
+              p.kind === 'AMENDMENT'
+                ? ((dto as DirectBookingChangeDto).refundTiming ?? null)
+                : null;
+            if (
+              p.kind === 'AMENDMENT' &&
+              directQuote &&
+              new Prisma.Decimal(directQuote.netRefund).greaterThan(0) &&
+              !directRefundTiming
+            )
+              throw new BadRequestException(
+                'Refund timing must be selected for an amendment refund',
+              );
             c = await tx.bookingChange.create({
               data: {
                 reservationId: b.id,
                 kind: p.kind,
-                status: 'APPROVED',
+                status: 'PENDING',
                 internalReason: dto.internalReason,
                 guestMessage: dto.guestMessage,
                 actorUserId: actor,
                 source: 'STAFF',
                 bookingVersion: b.bookingVersion,
                 proposal: p.proposal as Prisma.InputJsonValue,
+                paymentOption: directQuote?.paymentOption ?? null,
+                refundTiming: directRefundTiming,
+                cutoffDays:
+                  p.kind === 'AMENDMENT'
+                    ? directSettings.bookingChangeCutoffDays
+                    : directSettings.bookingCancellationCutoffDays,
+                cutoffAt: directEligibility.cutoffAt
+                  ? new Date(directEligibility.cutoffAt)
+                  : null,
                 feeQuote:
                   p.feeQuote ??
                   this.quoteFor(b, p.kind, p.proposal, new Prisma.Decimal(0)),
@@ -1095,6 +1702,8 @@ export class BookingManagementService {
           let fee = maximum.sub(agreed);
           let configuredFee: Prisma.Decimal | undefined;
           let waivedFee: Prisma.Decimal | undefined;
+          let paymentGateQuote: ReturnType<typeof feeQuoteSchema.parse> | null =
+            null;
           if (c.feeQuote) {
             const quote = this.validateQuote(b, c.kind, c.proposal, c.feeQuote);
             configuredFee = new Prisma.Decimal(quote.configuredFee);
@@ -1113,12 +1722,13 @@ export class BookingManagementService {
             const applied = new Prisma.Decimal(quote.appliedFee);
             fee = dto.waiveFee ? new Prisma.Decimal(0) : applied;
             waivedFee = dto.waiveFee ? applied : new Prisma.Decimal(0);
-            const expected = quoteBookingFee(
+            const expected = this.quoteFor(
+              b,
               c.kind,
+              c.proposal,
               dto.waiveFee ? new Prisma.Decimal(0) : configuredFee,
-              net,
-              payable,
             );
+            paymentGateQuote = expected;
             if (!agreed.equals(expected.netRefund))
               throw new ConflictException(
                 'Agreed refund must match the server-calculated net refund',
@@ -1128,226 +1738,50 @@ export class BookingManagementService {
               'Legacy requests have no configurable fee to waive',
             );
           }
-          const unresolved = await tx.bookingChange.findMany({
-            where: {
-              reservationId: b.id,
-              id: { not: c.id },
-              status: { in: openStatuses },
-            },
-          });
-          for (const other of unresolved) {
-            const superseded = await tx.bookingChange.update({
-              where: { id: other.id },
-              data: {
-                status: 'SUPERSEDED',
-                decidedAt: new Date(),
-                actorUserId: actor,
-                internalReason: dto.internalReason,
-                guestMessage:
-                  'Staff resolved your booking through a separate action.',
-              },
-            });
-            await this.record(tx, b, superseded, actor, dto.internalReason);
-            await this.notice(tx, b, superseded, 'BOOKING_CHANGE_SUPERSEDED');
-          }
-          if (snapshot) {
-            this.validateOccupants(b, snapshot);
-            const newIds = snapshot.extras
-              .filter(
-                (x) =>
-                  snapshot.package.id !== b.packageId ||
-                  !b.extras.some((old) => old.bookingExtraId === x.id),
-              )
-              .map((x) => x.id);
-            const liveExtras = await tx.bookingExtra.findMany({
-              where: { id: { in: newIds }, status: 'ACTIVE' },
-            });
-            if (
-              liveExtras.length !== newIds.length ||
-              liveExtras.some(
-                (x) =>
-                  !x.applicablePackageTypes.includes(snapshot.package.type),
-              )
-            )
-              throw new ConflictException(
-                'A proposed extra is no longer available',
-              );
-            await this.allocation(tx, b, snapshot, true);
-            await tx.reservationExtra.deleteMany({
-              where: { reservationId: b.id },
-            });
-            await tx.reservationPackageInclusion.deleteMany({
-              where: { reservationId: b.id },
-            });
-            const d = snapshot;
-            const previousVoucher = b.voucherSnapshot
-              ? voucherEvidenceSchema.parse(b.voucherSnapshot)
-              : null;
-            if (
-              d.pricing.voucher &&
-              d.pricing.voucher.id !== previousVoucher?.id
-            )
-              await this.reservations.consumeVoucherForReservation(
-                tx,
-                d,
-                b.id,
-                { bookingChangeId: c.id },
-              );
-            const contactProfile = await this.profiles.findOrCreateForBooking(
-              tx,
-              d.contact,
-              {},
-            );
-            await tx.reservation.update({
-              where: { id: b.id },
-              data: {
-                guestProfileId: contactProfile.id,
-                packageId: d.package.id,
-                packageName: d.package.name,
-                packageType: d.package.type,
-                pricingMode: d.package.pricingMode,
-                startDate: new Date(d.stay.startDate),
-                endDate: new Date(d.stay.endDate),
-                guestCount: d.stay.guestCount,
-                contactFirstName: d.contact.firstName,
-                contactLastName: d.contact.lastName,
-                contactEmail: d.contact.email,
-                contactPhone: d.contact.phone,
-                specialRequests: d.specialRequests,
-                packageBasePrice: d.package.basePrice,
-                entrancePricePerGuest: d.package.entrancePricePerGuest,
-                includedGuests: d.package.includedGuests,
-                chargedEntranceGuestCount: d.pricing.chargedEntranceGuestCount,
-                pricingBreakdown: d.pricing.breakdown ?? Prisma.DbNull,
-                packageSubtotal: d.pricing.packageSubtotal,
-                entranceSubtotal: d.pricing.entranceSubtotal,
-                extrasSubtotal: d.pricing.extrasSubtotal,
-                discountAmount: d.pricing.discountAmount ?? '0.00',
-                voucherSnapshot: d.pricing.voucher
-                  ? {
-                      ...d.pricing.voucher,
-                      discountAmount: d.pricing.discountAmount ?? '0.00',
-                      discountAllocations: d.pricing.discountAllocations ?? [],
-                    }
-                  : Prisma.DbNull,
-                totalAmount: d.pricing.totalAmount,
-                checkInTime: d.schedule!.checkInTime,
-                checkOutTime: d.schedule!.checkOutTime,
-                paymentOption: 'FULL',
-                requiredDepositAmount: d.pricing.totalAmount,
-                depositPercentage: 100,
-                bookingVersion: { increment: 1 },
-                extras: {
-                  create: d.extras.map((x, position) => ({
-                    bookingExtraId: x.id,
-                    name: x.name,
-                    pricingMode: x.pricingMode,
-                    unitPrice: x.unitPrice,
-                    quantity: x.quantity,
-                    subtotal: x.subtotal,
-                    effect: x.effect,
-                    earlyCheckInTime: x.earlyCheckInTime,
-                    position,
-                  })),
-                },
-                inclusions: { create: d.package.inclusions },
-              },
-            });
-          } else {
-            await tx.reservation.update({
-              where: { id: b.id },
-              data: { status: 'CANCELLED', bookingVersion: { increment: 1 } },
-            });
-            await tx.reservationUnitAssignment.updateMany({
-              where: { reservationRequirement: { reservationId: b.id } },
-              data: { blocksAvailability: false },
-            });
-          }
-          const adjustment = snapshot
-            ? fee
-            : this.payable(b).negated().add(fee);
-          if (!adjustment.isZero())
-            await tx.bookingFinancialAdjustment.create({
-              data: {
-                reservationId: b.id,
-                changeId: c.id,
-                amount: adjustment,
-                kind: snapshot ? 'CHANGE_FEE' : 'CANCELLATION_SETTLEMENT',
-                reason: dto.internalReason,
-              },
-            });
-          await tx.bookingSettlement.create({
-            data: {
-              reservationId: b.id,
-              changeId: c.id,
-              agreedAmount: agreed,
-              retainedFee: c.feeQuote && snapshot ? new Prisma.Decimal(0) : fee,
-              configuredFee,
-              appliedFee: configuredFee ? fee : undefined,
-              waivedFee,
-              waiverReason: dto.waiveFee ? dto.waiverReason : null,
-              reason: dto.internalReason,
-            },
-          });
-          const after = await this.booking(tx, b.id);
           if (
-            !(await tx.bookingRevision.findUnique({
-              where: {
-                reservationId_version: {
-                  reservationId: b.id,
-                  version: b.bookingVersion,
-                },
-              },
-            }))
+            snapshot &&
+            paymentGateQuote &&
+            new Prisma.Decimal(paymentGateQuote.paymentShortfall).greaterThan(0)
           )
-            await tx.bookingRevision.create({
-              data: {
-                reservationId: b.id,
-                version: b.bookingVersion,
-                source: 'INITIAL',
-                reason: 'Initial booking snapshot',
-                before,
-                after: before,
-              },
-            });
-          await tx.bookingRevision.create({
-            data: {
-              reservationId: b.id,
-              version: after.bookingVersion,
-              source: c.source,
-              actorUserId: actor,
-              reason: dto.internalReason,
-              changeId: c.id,
-              before,
-              after: this.historySnapshot(after),
-            },
-          });
-          c = await tx.bookingChange.update({
-            where: { id: c.id },
-            data: {
-              status: 'APPROVED',
-              decisionKey: dto.idempotencyKey,
-              decisionFingerprint: fingerprint,
-              decidedAt: new Date(),
-              internalReason: dto.internalReason,
-              guestMessage: dto.guestMessage,
-              actorUserId: actor,
-            },
-          });
-          if (b.contactEmail !== after.contactEmail || !snapshot)
-            await tx.bookingManagement.updateMany({
-              where: { reservationId: b.id },
-              data: { otpHash: null, tokenHash: null, tokenExpiresAt: null },
-            });
-          await this.record(tx, after, c, actor, dto.internalReason);
-          await this.notice(
+            return this.holdPaymentGatedAmendment(
+              tx,
+              b,
+              snapshot,
+              c,
+              paymentGateQuote,
+              dto,
+              actor,
+              fingerprint,
+            );
+          const refundTiming =
+            snapshot && c.kind === 'AMENDMENT'
+              ? (c.refundTiming ??
+                ('refundTiming' in dto ? (dto.refundTiming ?? null) : null))
+              : null;
+          if (
+            snapshot &&
+            paymentGateQuote &&
+            new Prisma.Decimal(paymentGateQuote.netRefund).greaterThan(0) &&
+            !refundTiming
+          )
+            throw new BadRequestException(
+              'Refund timing must be selected for an amendment refund',
+            );
+          return this.completeApprovedChange(
             tx,
-            after,
+            b,
             c,
-            snapshot ? 'BOOKING_AMENDED' : 'BOOKING_CANCELLED',
-            b.contactEmail !== after.contactEmail ? b.contactEmail : null,
+            actor,
+            dto,
+            fingerprint,
+            before,
+            snapshot,
+            fee,
+            configuredFee,
+            waivedFee,
+            agreed,
+            refundTiming,
           );
-          return this.response(tx, c, true);
         },
         { timeout: 10000 },
       )

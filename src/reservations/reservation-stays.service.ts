@@ -26,7 +26,9 @@ import type {
 
 const staySelect = {
   changes: {
-    where: { status: { in: ['PENDING', 'AWAITING_CONTACT'] } },
+    where: {
+      status: { in: ['PENDING', 'AWAITING_CONTACT', 'AWAITING_PAYMENT'] },
+    },
     select: { id: true, status: true },
   },
   id: true,
@@ -288,6 +290,8 @@ export class ReservationStaysService {
       checkIn.push('BOOKING_REQUEST_PENDING');
     if (record.changes?.some((x) => x.status === 'AWAITING_CONTACT'))
       checkIn.push('AWAITING_CONTACT');
+    if (record.changes?.some((x) => x.status === 'AWAITING_PAYMENT'))
+      checkIn.push('BOOKING_PAYMENT_PENDING');
     if (record.status !== 'CONFIRMED') checkIn.push('WRONG_STATUS');
     if (record.status !== 'CHECKED_IN') checkOut.push('WRONG_STATUS');
     if (
@@ -316,6 +320,8 @@ export class ReservationStaysService {
       ),
     );
     if (promisedRefund) checkOut.push('REFUND_PAYOUT_DUE');
+    if (promisedRefund && record.status === 'CONFIRMED')
+      checkIn.push('REFUND_PAYOUT_DUE');
     const rentals = await outstandingRentalBlockers(tx, record.id);
     if (rentals.unreturned) checkOut.push('RENTAL_ITEMS_OUTSTANDING');
     if (rentals.unpaid) checkOut.push('RENTAL_PAYMENT_DUE');
@@ -355,6 +361,7 @@ export class ReservationStaysService {
           OR: [
             { reservationRequirement: { reservationId: { not: record.id } } },
             { bookingPaymentRequestId: { not: null } },
+            { bookingChangeId: { not: null } },
           ],
         },
         select: { id: true },

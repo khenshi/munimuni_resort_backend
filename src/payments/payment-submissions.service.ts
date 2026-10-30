@@ -1,4 +1,5 @@
 import { PaymentMethod } from '../generated/prisma/enums';
+import { BookingManagementService } from '../booking-management/booking-management.service';
 import { bookingFinancialSelect } from './payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
@@ -22,11 +23,13 @@ import {
   PaymentSubmissionListResponseDto,
   PaymentSubmissionResponseDto,
   SubmitPaymentProofDto,
+  SubmitBookingChangePaymentProofDto,
 } from './dto/payment-submissions.dto';
 
 const submissionSelect = {
   id: true,
   reservationId: true,
+  bookingChangeId: true,
   amount: true,
   purpose: true,
   method: true,
@@ -71,7 +74,200 @@ export class PaymentSubmissionsService {
     @InjectPinoLogger(PaymentSubmissionsService.name)
     private readonly logger: PinoLogger,
     @Optional() private readonly notifications?: NotificationPublisherService,
+    @Optional() private readonly bookingChanges?: BookingManagementService,
   ) {}
+
+  async submitForBookingChange(
+    file: Express.Multer.File | undefined,
+    changeId: string,
+    token: string,
+    dto: SubmitBookingChangePaymentProofDto,
+    context: SessionContext,
+  ): Promise<PaymentSubmissionResponseDto> {
+    if (!this.bookingChanges)
+      throw new ConflictException('Booking change payments are unavailable');
+    const fingerprint = this.fingerprint(dto, file);
+    const fingerprints = [
+      fingerprint,
+      ...Object.values(PaymentMethod).map((method) =>
+        this.fingerprint(dto, file, method),
+      ),
+    ];
+    const target = await this.prisma.$transaction(async (transaction) => {
+      const booking = await this.bookingChanges!.authorize(transaction, token);
+      const change = await transaction.bookingChange.findUnique({
+        where: { id: changeId },
+        select: {
+          id: true,
+          reservationId: true,
+          status: true,
+          paymentRequiredAmount: true,
+          paymentFullAmount: true,
+          paymentDueAt: true,
+        },
+      });
+      if (!change || change.reservationId !== booking.id)
+        throw new NotFoundException('Booking change not found');
+      if (change.status !== 'AWAITING_PAYMENT')
+        throw new ConflictException('Booking change is not awaiting payment');
+      if (!change.paymentDueAt || change.paymentDueAt.getTime() <= Date.now())
+        throw new ConflictException(
+          'Booking change payment window has expired',
+        );
+      const amount = new Prisma.Decimal(dto.amount);
+      if (
+        !change.paymentRequiredAmount ||
+        !change.paymentFullAmount ||
+        (!amount.equals(change.paymentRequiredAmount) &&
+          !amount.equals(change.paymentFullAmount))
+      )
+        throw new ConflictException(
+          'Payment amount is not accepted for this change',
+        );
+      if (dto.idempotencyKey) {
+        const existing = await transaction.paymentSubmission.findUnique({
+          where: { idempotencyKey: dto.idempotencyKey },
+          select: submissionSelect,
+        });
+        if (existing) {
+          this.assertExisting(existing, booking.id, fingerprints);
+          if (existing.bookingChangeId !== changeId)
+            throw new ConflictException('Idempotency key was reused');
+          return { bookingId: booking.id, existing };
+        }
+      }
+      return { bookingId: booking.id, existing: null };
+    });
+    if (target.existing) return this.toResponse(target.existing);
+    const uploaded = await this.media.uploadAuthenticatedImage({
+      file,
+      target: { resourceType: 'payment-proofs', resourceId: target.bookingId },
+    });
+    let reused = false;
+    let created: SubmissionRecord;
+    try {
+      created = await this.prisma.$transaction(async (transaction) => {
+        await transaction.$queryRaw(
+          Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`reservation:${target.bookingId}`}, 0))::text AS lock`,
+        );
+        const booking = await this.bookingChanges!.authorize(
+          transaction,
+          token,
+        );
+        const change = await transaction.bookingChange.findUnique({
+          where: { id: changeId },
+          select: {
+            id: true,
+            reservationId: true,
+            status: true,
+            paymentRequiredAmount: true,
+            paymentFullAmount: true,
+            paymentDueAt: true,
+          },
+        });
+        if (
+          !change ||
+          change.reservationId !== booking.id ||
+          change.status !== 'AWAITING_PAYMENT'
+        )
+          throw new ConflictException(
+            'Booking change is no longer awaiting payment',
+          );
+        if (!change.paymentDueAt || change.paymentDueAt.getTime() <= Date.now())
+          throw new ConflictException(
+            'Booking change payment window has expired',
+          );
+        const amount = new Prisma.Decimal(dto.amount);
+        if (
+          !change.paymentRequiredAmount ||
+          !change.paymentFullAmount ||
+          (!amount.equals(change.paymentRequiredAmount) &&
+            !amount.equals(change.paymentFullAmount))
+        )
+          throw new ConflictException(
+            'Payment amount is not accepted for this change',
+          );
+        if (dto.idempotencyKey) {
+          const existing = await transaction.paymentSubmission.findUnique({
+            where: { idempotencyKey: dto.idempotencyKey },
+            select: submissionSelect,
+          });
+          if (existing) {
+            this.assertExisting(existing, booking.id, fingerprints);
+            if (existing.bookingChangeId !== changeId)
+              throw new ConflictException('Idempotency key was reused');
+            reused = true;
+            return existing;
+          }
+        }
+        const submission = await transaction.paymentSubmission.create({
+          data: {
+            reservationId: booking.id,
+            bookingChangeId: changeId,
+            amount,
+            purpose: 'RESERVATION_BALANCE',
+            method: null,
+            externalReference: dto.externalReference,
+            evidence: {
+              create: {
+                providerAssetId: uploaded.providerAssetId,
+                publicId: uploaded.publicId,
+                format: uploaded.format,
+                mimeType: uploaded.mimeType,
+                width: uploaded.width,
+                height: uploaded.height,
+                sizeBytes: uploaded.sizeBytes,
+              },
+            },
+            idempotencyKey: dto.idempotencyKey,
+            idempotencyFingerprint: dto.idempotencyKey
+              ? fingerprint
+              : undefined,
+          },
+          select: submissionSelect,
+        });
+        await this.audit.record(
+          {
+            action: 'payment_submission.created',
+            targetType: 'PAYMENT_SUBMISSION',
+            targetId: submission.id,
+            details: {
+              reservationId: booking.id,
+              bookingChangeId: changeId,
+              amount: submission.amount.toFixed(2),
+              method: submission.method,
+            },
+            context,
+          },
+          transaction,
+        );
+        await this.notifications?.publish(transaction, {
+          action: 'payment_submission.created',
+          targetType: 'PAYMENT_SUBMISSION',
+          targetId: submission.id,
+          details: {
+            reservationId: booking.id,
+            bookingChangeId: changeId,
+            amount: submission.amount.toFixed(2),
+          },
+        });
+        return submission;
+      });
+    } catch (error: unknown) {
+      await this.cleanup(uploaded.publicId, target.bookingId);
+      if (this.isUniqueConflict(error) && dto.idempotencyKey) {
+        const existing = await this.prisma.paymentSubmission.findUnique({
+          where: { idempotencyKey: dto.idempotencyKey },
+          select: submissionSelect,
+        });
+        if (existing)
+          return this.resolveExisting(existing, target.bookingId, fingerprints);
+      }
+      throw error;
+    }
+    if (reused) await this.cleanup(uploaded.publicId, target.bookingId);
+    return this.toResponse(created);
+  }
 
   async submit(
     file: Express.Multer.File | undefined,
@@ -277,7 +473,7 @@ export class PaymentSubmissionsService {
   }
 
   private fingerprint(
-    dto: SubmitPaymentProofDto,
+    dto: { amount: string; externalReference?: string | null },
     file: Express.Multer.File | undefined,
     method: PaymentMethod | null = null,
   ): string {
@@ -302,6 +498,7 @@ export class PaymentSubmissionsService {
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
     return {
       id: record.id,
+      bookingChangeId: record.bookingChangeId ?? null,
       amount: record.amount.toFixed(2),
       purpose: record.purpose,
       method: record.method,

@@ -64,6 +64,7 @@ export function blockingUnitAssignmentsWhere(
             },
             { bookingPaymentRequestId: { not: null } },
             { checkoutHoldId: { not: null } },
+            { bookingChangeId: { not: null } },
           ],
         }
       : {}),

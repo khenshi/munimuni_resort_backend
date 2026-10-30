@@ -71,6 +71,15 @@ function change(overrides: Partial<BookingChange> = {}): BookingChange {
     source: 'GUEST',
     bookingVersion: 0,
     proposal: {},
+    paymentOption: null,
+    refundTiming: null,
+    paymentRequiredAmount: null,
+    paymentFullAmount: null,
+    paymentDueAt: null,
+    cutoffDays: null,
+    cutoffAt: null,
+    approvedAt: null,
+    approvedByUserId: null,
     feeQuote: null,
     guestReason: 'Plans changed',
     internalReason: null,
@@ -116,7 +125,12 @@ describe('Booking management workflow', () => {
     bookingSettlement: { findUnique: jest.fn(), create: jest.fn() },
     bookingFinancialAdjustment: { create: jest.fn() },
     bookingRevision: { findUnique: jest.fn(), create: jest.fn() },
-    reservationUnitAssignment: { findMany: jest.fn(), updateMany: jest.fn() },
+    reservationUnitAssignment: {
+      findMany: jest.fn(),
+      updateMany: jest.fn(),
+      createMany: jest.fn(),
+      deleteMany: jest.fn(),
+    },
     reservationAccommodationRequirement: {
       deleteMany: jest.fn(),
       create: jest.fn(),
@@ -134,6 +148,7 @@ describe('Booking management workflow', () => {
   const reservations = {
     preparePaymentRequest: jest.fn(),
     expireStaleCheckoutHolds: jest.fn(),
+    selectUnitsForSnapshot: jest.fn(),
     consumeVoucherForReservation: jest.fn(),
   };
   const audit = { record: jest.fn() };
@@ -286,12 +301,17 @@ describe('Booking management workflow', () => {
     });
     tx.accommodationUnit.findMany.mockResolvedValue([]);
     tx.reservationUnitAssignment.findMany.mockResolvedValue([]);
+    tx.reservationUnitAssignment.createMany.mockResolvedValue({ count: 0 });
     tx.reservation.aggregate.mockResolvedValue({ _sum: { guestCount: 0 } });
     tx.bookingPaymentRequest.aggregate.mockResolvedValue({
       _sum: { guestCount: 0 },
     });
     tx.bookingExtra.findMany.mockResolvedValue([]);
-    settings.get.mockResolvedValue({ dayTourDailyCapacity: 100 });
+    settings.get.mockResolvedValue({
+      dayTourDailyCapacity: 100,
+      bookingChangePaymentWindowMinutes: 30,
+    });
+    reservations.selectUnitsForSnapshot.mockResolvedValue([]);
     profiles.findOrCreateForBooking.mockResolvedValue({ id: randomUUID() });
   });
   it('keeps pending proposals separate from the booking and notifies reviewers', async () => {
@@ -577,13 +597,25 @@ describe('Booking management workflow', () => {
     const result = await service.apply(
       id,
       null,
-      { ...decision(), agreedRefundAmount: '300.00' },
+      {
+        ...decision(),
+        agreedRefundAmount: '300.00',
+        refundTiming: 'CHECK_IN_DAY',
+      },
       staffId,
       'AMENDMENT',
     );
     expect(b.totalAmount.toFixed(2)).toBe('700.00');
     expect(result.status).toBe('APPROVED');
     expect(b.settlements[0].retainedFee.toFixed(2)).toBe('0.00');
+    expect(tx.bookingSettlement.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          refundTiming: 'CHECK_IN_DAY',
+          refundDueAt: new Date('2030-01-01T00:00:00+08:00'),
+        }) as unknown,
+      }),
+    );
     expect(
       tx.reservationAccommodationRequirement.deleteMany,
     ).toHaveBeenCalled();
@@ -591,22 +623,26 @@ describe('Booking management workflow', () => {
   it.each([
     ['700.00', '200.00'],
     ['1000.00', '0.00'],
-    ['1200.00', '0.00'],
   ])(
     'assesses the saved guest change fee for revised price %s',
     async (price, refund) => {
       const proposal = service.snapshot(b);
       proposal.pricing.totalAmount = price;
       proposal.pricing.packageSubtotal = price;
+      proposal.policy.fullPaymentRequired = false;
+      proposal.policy.downpaymentPercentage = 50;
       cases = [
         change({
           kind: 'AMENDMENT',
           proposal,
+          refundTiming: 'CHECK_IN_DAY',
           feeQuote: quoteBookingFee(
             'AMENDMENT',
             decimal('100'),
             decimal('1000'),
             decimal(price),
+            'DOWNPAYMENT',
+            50,
           ),
         }),
       ];
@@ -632,6 +668,114 @@ describe('Booking management workflow', () => {
       );
     },
   );
+  it('approves an amendment into a payment-gated state without changing the booking', async () => {
+    const proposal = service.snapshot(b);
+    proposal.pricing.totalAmount = '1200.00';
+    proposal.pricing.packageSubtotal = '1200.00';
+    cases = [
+      change({
+        kind: 'AMENDMENT',
+        proposal,
+        feeQuote: quoteBookingFee(
+          'AMENDMENT',
+          decimal('100'),
+          decimal('1000'),
+          decimal('1200'),
+        ),
+      }),
+    ];
+
+    const result = await service.apply(
+      null,
+      changeId,
+      { ...decision(), agreedRefundAmount: '0.00' },
+      staffId,
+    );
+    expect(result.status).toBe('AWAITING_PAYMENT');
+    expect(result.paymentRequiredAmount).toBe('300.00');
+    expect(result.paymentFullAmount).toBe('300.00');
+    expect(tx.reservation.update).not.toHaveBeenCalled();
+    expect(tx.reservationUnitAssignment.createMany).not.toHaveBeenCalled();
+    expect(reservations.selectUnitsForSnapshot).toHaveBeenCalledWith(
+      tx,
+      proposal,
+      id,
+    );
+    await service.close(
+      changeId,
+      {
+        internalReason: 'Payment was rejected',
+        guestMessage: 'The requested payment was rejected.',
+      },
+      staffId,
+    );
+    expect(tx.reservationUnitAssignment.deleteMany).toHaveBeenCalledWith({
+      where: { bookingChangeId: changeId },
+    });
+  });
+  it('finalizes a paid amendment and removes its temporary ownership', async () => {
+    const proposal = service.snapshot(b);
+    proposal.pricing.totalAmount = '1200.00';
+    proposal.pricing.packageSubtotal = '1200.00';
+    const gated = change({
+      kind: 'AMENDMENT',
+      status: 'AWAITING_PAYMENT',
+      proposal,
+      feeQuote: quoteBookingFee(
+        'AMENDMENT',
+        decimal('100'),
+        decimal('1000'),
+        decimal('1200'),
+      ),
+      paymentRequiredAmount: decimal('300'),
+      paymentFullAmount: decimal('300'),
+      paymentDueAt: new Date(Date.now() + 3_600_000),
+      approvedAt: new Date(),
+      approvedByUserId: staffId,
+    });
+    cases = [gated];
+    b.payments.push({
+      amount: decimal('300'),
+      voidedAt: null,
+      refunds: [],
+    } as (typeof b.payments)[number]);
+
+    const result = await service.finalizePaymentGatedAmendment(
+      tx as unknown as Prisma.TransactionClient,
+      gated.id,
+      staffId,
+      randomUUID(),
+      decimal('300'),
+    );
+
+    expect(result.status).toBe('APPROVED');
+    expect(b.totalAmount.toFixed(2)).toBe('1200.00');
+    expect(tx.reservationUnitAssignment.deleteMany).toHaveBeenCalledWith({
+      where: { bookingChangeId: gated.id },
+    });
+  });
+  it('expires overdue payment-gated changes and releases their ownership', async () => {
+    const expired = change({
+      kind: 'AMENDMENT',
+      status: 'AWAITING_PAYMENT',
+      paymentDueAt: new Date(Date.now() - 1),
+    });
+    cases = [expired];
+    tx.bookingChange.findMany.mockResolvedValue([
+      { id: expired.id, reservationId: expired.reservationId },
+    ]);
+
+    await expect(
+      service.expirePaymentGatedChanges(
+        tx as unknown as Prisma.TransactionClient,
+      ),
+    ).resolves.toBe(1);
+
+    expect(expired.status).toBe('EXPIRED');
+    expect(tx.reservationUnitAssignment.deleteMany).toHaveBeenCalledWith({
+      where: { bookingChangeId: expired.id },
+    });
+  });
   it('does not silently delete occupants for a smaller guest count', async () => {
     const proposal = service.snapshot(b);
     proposal.stay.guestCount = 1;

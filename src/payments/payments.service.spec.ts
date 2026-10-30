@@ -544,6 +544,37 @@ describe('PaymentsService', () => {
     ).rejects.toThrow('refundable');
     expect(database.paymentRefund.create).not.toHaveBeenCalled();
   });
+  it('does not record a check-in-day refund before its scheduled day', async () => {
+    const settlementId = '4337e393-0511-430b-b4cf-e9a290e00471';
+    const payment = paymentRecord();
+    database.payment.findUnique.mockResolvedValue({ reservationId });
+    database.reservation.findUnique.mockResolvedValue(
+      reservationRecord({ payments: [payment] }),
+    );
+    database.bookingSettlement.findUnique.mockResolvedValue({
+      id: settlementId,
+      reservationId,
+      agreedAmount: new Prisma.Decimal(200),
+      refundTiming: 'CHECK_IN_DAY',
+      refundDueAt: new Date('2026-01-04T00:00:00.000Z'),
+      refunds: [],
+    });
+    await expect(
+      service.recordRefund(
+        actor,
+        payment.id,
+        {
+          amount: '200.00',
+          method: 'CASH',
+          reason: 'Scheduled payout',
+          refundedAt: '2026-01-03T01:30:00.000Z',
+          settlementId,
+        },
+        {},
+      ),
+    ).rejects.toThrow('scheduled for the check-in day');
+    expect(database.paymentRefund.create).not.toHaveBeenCalled();
+  });
   it('requires settlement linkage even after a zero refund agreement', async () => {
     const payment = paymentRecord();
     database.payment.findUnique.mockResolvedValue({ reservationId });

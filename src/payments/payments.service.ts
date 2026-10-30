@@ -485,6 +485,15 @@ export class PaymentsService {
               throw new BadRequestException(
                 'Settlement does not belong to this booking',
               );
+            if (
+              settlement.refundTiming === 'CHECK_IN_DAY' &&
+              settlement.refundDueAt &&
+              new Date(dto.refundedAt).getTime() <
+                settlement.refundDueAt.getTime()
+            )
+              throw new ConflictException(
+                'This refund is scheduled for the check-in day',
+              );
             settlementRemaining = settlement.agreedAmount.sub(
               settlement.refunds
                 .filter((r) => !r.voidedAt)
@@ -839,6 +848,8 @@ export class PaymentsService {
           changeId: x.changeId,
           agreedAmount: x.agreedAmount.toFixed(2),
           retainedFee: x.retainedFee.toFixed(2),
+          refundTiming: x.refundTiming ?? null,
+          refundDueAt: x.refundDueAt?.toISOString() ?? null,
           refundedAmount: refunded.toFixed(2),
           remainingAmount: x.agreedAmount.sub(refunded).toFixed(2),
         };

@@ -449,6 +449,9 @@ export async function seedDemoData(
   await prisma.resortSetting.update({
     where: { id: 1 },
     data: {
+      bookingChangeCutoffDays: 0,
+      bookingCancellationCutoffDays: 0,
+      bookingChangePaymentWindowMinutes: 30,
       checkoutHoldMinutes: 10,
       dayTourDailyCapacity: 100,
       overnightCheckInTime: '14:00',
@@ -657,6 +660,59 @@ export async function seedDemoData(
       images: {
         create: image('inactive-couples-day-tour', IMAGE.coupleDayTour),
       },
+    },
+  });
+
+  await prisma.voucher.create({
+    data: {
+      code: 'STAY10',
+      name: 'Overnight discount',
+      status: 'ACTIVE',
+      discountType: 'PERCENTAGE',
+      value: decimal('10.00'),
+      applicationBasis: 'SUBTOTAL',
+      chargeScope: 'PACKAGE_ONLY',
+      packageType: PackageType.OVERNIGHT,
+      targets: { create: [{ packageId: overnight.id }] },
+    },
+  });
+  const retiredVoucher = await prisma.voucher.create({
+    data: {
+      code: 'LEGACY5',
+      name: 'Legacy overnight discount',
+      status: 'INACTIVE',
+      discountType: 'AMOUNT',
+      value: decimal('500.00'),
+      applicationBasis: 'PER_NIGHT',
+      chargeScope: 'PACKAGE_AND_EXTRAS',
+      packageType: PackageType.OVERNIGHT,
+      targets: { create: [{ packageId: overnight.id }] },
+    },
+  });
+  const consumedVoucher = await prisma.voucher.create({
+    data: {
+      code: 'USED5',
+      name: 'Consumed overnight discount',
+      status: 'INACTIVE',
+      discountType: 'AMOUNT',
+      value: decimal('500.00'),
+      applicationBasis: 'SUBTOTAL',
+      chargeScope: 'PACKAGE_ONLY',
+      packageType: PackageType.OVERNIGHT,
+      targets: { create: [{ packageId: overnight.id }] },
+    },
+  });
+  const releasedVoucher = await prisma.voucher.create({
+    data: {
+      code: 'RELEASED5',
+      name: 'Released overnight discount',
+      status: 'INACTIVE',
+      discountType: 'AMOUNT',
+      value: decimal('500.00'),
+      applicationBasis: 'SUBTOTAL',
+      chargeScope: 'PACKAGE_ONLY',
+      packageType: PackageType.OVERNIGHT,
+      targets: { create: [{ packageId: overnight.id }] },
     },
   });
 
@@ -1219,6 +1275,31 @@ export async function seedDemoData(
     },
   });
   void expiredCheckoutHold;
+
+  await prisma.voucherRedemption.createMany({
+    data: [
+      {
+        voucherId: retiredVoucher.id,
+        status: 'HELD',
+        checkoutHoldId: activeCheckoutHold.id,
+        heldAt: activeHoldCreatedAt,
+      },
+      {
+        voucherId: consumedVoucher.id,
+        status: 'CONSUMED',
+        reservationId: confirmed.id,
+        consumedAt: new Date(),
+      },
+      {
+        voucherId: releasedVoucher.id,
+        status: 'RELEASED',
+        checkoutHoldId: expiredCheckoutHold.id,
+        heldAt: expiredHoldAt,
+        releasedAt: new Date(),
+        releaseReason: 'Fixture release',
+      },
+    ],
+  });
 
   const dayTourSnapshot = bookingSnapshot({
     packageRecord: basicDayTour,
@@ -3159,10 +3240,27 @@ async function seedBookingChangeFixtures(tx: Prisma.TransactionClient) {
       reservationId: reservation.id,
       tokenHash: createHash('sha256').update(randomUUID()).digest('hex'),
       bookingVersion: 0,
-      kind: 'CANCELLATION',
+      kind: 'AMENDMENT',
       proposal: {},
       guest: false,
+      refundTiming: 'CHECK_IN_DAY',
       expiresAt: expired,
+    },
+  });
+  await tx.bookingChange.create({
+    data: {
+      reservationId: reservation.id,
+      kind: 'AMENDMENT',
+      status: 'EXPIRED',
+      source: 'STAFF',
+      bookingVersion: 0,
+      proposal: {},
+      refundTiming: 'NOW',
+      internalReason: 'Development expired amendment fixture',
+      idempotencyKey: randomUUID(),
+      fingerprint: createHash('sha256').update(randomUUID()).digest('hex'),
+      createdAt: expired,
+      decidedAt: expired,
     },
   });
   await tx.bookingManagement.create({

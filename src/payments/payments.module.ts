@@ -10,6 +10,7 @@ import {
 } from './payment-actions.controller';
 import { PaymentsService } from './payments.service';
 import { PublicPaymentSubmissionsController } from './public-payment-submissions.controller';
+import { PublicBookingChangePaymentController } from './public-booking-change-payment.controller';
 import { PaymentSubmissionsService } from './payment-submissions.service';
 import { PaymentSubmissionReviewController } from './payment-submission-review.controller';
 import { PaymentSubmissionReviewService } from './payment-submission-review.service';
@@ -31,6 +32,7 @@ import { StaffCheckoutHoldsService } from './staff-checkout-holds.service';
     PaymentActionsController,
     PaymentRefundActionsController,
     PublicPaymentSubmissionsController,
+    PublicBookingChangePaymentController,
     PaymentSubmissionReviewController,
     PublicBookingPaymentRequestsController,
     BookingPaymentRequestReviewController,

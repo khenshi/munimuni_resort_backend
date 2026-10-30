@@ -378,6 +378,7 @@ export class ReservationsService {
   async selectUnitsForSnapshot(
     transaction: Prisma.TransactionClient,
     snapshot: BookingPaymentSnapshot,
+    excludeReservationId?: string,
   ): Promise<string[] | null> {
     const requirements = snapshot.package.accommodationRequirements;
     if (!requirements.length) return [];
@@ -409,6 +410,7 @@ export class ReservationsService {
         candidates.map((item) => item.id),
         new Date(snapshot.stay.startDate + 'T00:00:00.000Z'),
         new Date(snapshot.stay.endDate + 'T00:00:00.000Z'),
+        excludeReservationId,
       ),
       select: { accommodationUnitId: true },
     });

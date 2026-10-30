@@ -218,6 +218,22 @@ export const GUEST_EMAIL_COPY = {
     'The original booking remains in effect until staff approves a change.',
     'Check change request',
   ),
+  BOOKING_CHANGE_PAYMENT_REQUIRED: copy(
+    'Payment is required for your booking change',
+    'Your requested booking change was approved pending an additional payment.',
+    'Payment required',
+    'action',
+    'Submit the required payment before the deadline shown in your change request. The original booking remains in effect until payment is approved.',
+    'Check change request',
+  ),
+  BOOKING_CHANGE_EXPIRED: copy(
+    'Your booking change payment window expired',
+    'The payment deadline for your requested booking change has passed.',
+    'Change expired',
+    'negative',
+    'The original booking remains unchanged. Submit a new request if the change is still needed and the booking is eligible.',
+    'View booking details',
+  ),
   BOOKING_CHANGE_WITHDRAWN: copy(
     'Your change request has been withdrawn',
     'Your pending booking change request has been withdrawn.',

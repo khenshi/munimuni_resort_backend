@@ -46,6 +46,42 @@ describe('Guest fee calculations and acknowledgement', () => {
       }).success,
     ).toBe(true);
   });
+  it('uses the selected payment option and saved deposit percentage', () => {
+    const downpayment = quoteBookingFee(
+      'AMENDMENT',
+      d('100.00'),
+      d('400.00'),
+      d('1000.00'),
+      'DOWNPAYMENT',
+      50,
+    );
+    expect(downpayment).toMatchObject({
+      paymentOption: 'DOWNPAYMENT',
+      depositPercentage: 50,
+      proposedDownpayment: '500.00',
+      requiredPayment: '600.00',
+      paymentShortfall: '200.00',
+      fullPaymentAmount: '700.00',
+      acceptedPaymentAmounts: ['200.00', '700.00'],
+    });
+
+    const full = quoteBookingFee(
+      'AMENDMENT',
+      d('100.00'),
+      d('400.00'),
+      d('1000.00'),
+      'FULL',
+      50,
+    );
+    expect(full).toMatchObject({
+      paymentOption: 'FULL',
+      proposedDownpayment: '1000.00',
+      requiredPayment: '1100.00',
+      paymentShortfall: '700.00',
+      fullPaymentAmount: '700.00',
+      acceptedPaymentAmounts: ['700.00'],
+    });
+  });
   it('rejects a blank waiver reason', () => {
     expect(
       BookingDecisionDto.schema.safeParse({

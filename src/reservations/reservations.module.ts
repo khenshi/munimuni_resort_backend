@@ -26,6 +26,7 @@ import { HousekeepingModule } from '../housekeeping/housekeeping.module';
 import { UnifiedBookingsController } from './unified-bookings.controller';
 import { UnifiedBookingsService } from './unified-bookings.service';
 import { VouchersModule } from '../vouchers/vouchers.module';
+import { BookingChangeExpiryWorker } from '../booking-management/booking-change-expiry-worker';
 
 @Module({
   imports: [
@@ -56,6 +57,7 @@ import { VouchersModule } from '../vouchers/vouchers.module';
     ReservationStaysService,
     ReservationConfirmationService,
     UnifiedBookingsService,
+    BookingChangeExpiryWorker,
   ],
   exports: [
     BookingManagementService,

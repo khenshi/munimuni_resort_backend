@@ -21,6 +21,9 @@ import { SettingsService } from './settings.service';
 const SETTINGS_EXAMPLE = {
   bookingChangeFee: '0.00',
   bookingCancellationFee: '0.00',
+  bookingChangeCutoffDays: 0,
+  bookingCancellationCutoffDays: 0,
+  bookingChangePaymentWindowMinutes: 30,
   checkoutHoldMinutes: 10,
   dayTourDailyCapacity: 100,
   overnightCheckInTime: '14:00',

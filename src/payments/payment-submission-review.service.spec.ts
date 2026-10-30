@@ -11,6 +11,7 @@ const reviewerId = '602b9dcb-eb45-44ac-97c7-f124abc22799';
 const reviewRecord = {
   id: submissionId,
   reservationId,
+  bookingChangeId: null,
   amount: new Prisma.Decimal('600.00'),
   method: 'E_WALLET',
   externalReference: 'GCASH-123',
@@ -66,11 +67,17 @@ describe('PaymentSubmissionReviewService', () => {
   const media = { createAuthenticatedImageUrl: jest.fn() };
   const audit = { record: jest.fn() };
   const accounts = { resolveForApproval: jest.fn() };
+  const bookingChanges = {
+    finalizePaymentGatedAmendment: jest.fn(),
+    rejectPaymentGatedAmendment: jest.fn(),
+  };
   const service = new PaymentSubmissionReviewService(
     database as unknown as PrismaService,
     media as unknown as MediaService,
     audit as unknown as AuditService,
     accounts as unknown as PaymentAccountsService,
+    undefined,
+    bookingChanges as never,
   );
   const actor = {
     sub: reviewerId,
@@ -165,6 +172,51 @@ describe('PaymentSubmissionReviewService', () => {
     expect(result.paymentId).toBe(reviewRecord.paymentId);
   });
 
+  it('approves a change-owned payment and finalizes the held amendment', async () => {
+    const paymentAmount = new Prisma.Decimal('300.00');
+    database.paymentSubmission.findUnique
+      .mockResolvedValueOnce({ reservationId })
+      .mockResolvedValueOnce({
+        id: submissionId,
+        reservationId,
+        bookingChangeId: 'a1fca7a8-c7ed-46cf-bd4c-0e0b45f0c1e5',
+        amount: paymentAmount,
+        method: null,
+        externalReference: 'GCASH-CHANGE',
+        status: 'PENDING',
+        evidence: { id: 'evidence-id' },
+        submittedAt: new Date('2026-08-28T10:00:00.000Z'),
+        paymentId: null,
+        bookingChange: {
+          id: 'a1fca7a8-c7ed-46cf-bd4c-0e0b45f0c1e5',
+          status: 'AWAITING_PAYMENT',
+          paymentRequiredAmount: paymentAmount,
+          paymentFullAmount: paymentAmount,
+          paymentDueAt: new Date(Date.now() + 3_600_000),
+        },
+        reservation: {
+          status: 'CONFIRMED',
+          totalAmount: new Prisma.Decimal('1000.00'),
+          payments: [],
+        },
+      })
+      .mockResolvedValueOnce(reviewRecord);
+    database.payment.create.mockResolvedValue({
+      id: reviewRecord.paymentId,
+      reference: 'PAY-CHANGE-123',
+    });
+
+    await service.approve(actor, submissionId, approval, {});
+
+    expect(bookingChanges.finalizePaymentGatedAmendment).toHaveBeenCalledWith(
+      database,
+      'a1fca7a8-c7ed-46cf-bd4c-0e0b45f0c1e5',
+      reviewerId,
+      reviewRecord.paymentId,
+      paymentAmount,
+    );
+  });
+
   it('rejects an already reviewed submission without creating money', async () => {
     database.paymentSubmission.findUnique
       .mockResolvedValueOnce({ reservationId })
@@ -205,6 +257,37 @@ describe('PaymentSubmissionReviewService', () => {
     expect(rejectionUpdate.data.status).toBe('REJECTED');
     expect(result.status).toBe('REJECTED');
     expect(database.paymentEvidence.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a change-owned payment and releases the held amendment', async () => {
+    const changeId = 'a1fca7a8-c7ed-46cf-bd4c-0e0b45f0c1e5';
+    database.paymentSubmission.findUnique
+      .mockResolvedValueOnce({ reservationId })
+      .mockResolvedValueOnce({
+        status: 'PENDING',
+        reservationId,
+        bookingChangeId: changeId,
+      })
+      .mockResolvedValueOnce({
+        ...reviewRecord,
+        status: 'REJECTED',
+        paymentId: null,
+        rejectionReason: 'Reference does not match',
+      });
+
+    await service.reject(
+      actor,
+      submissionId,
+      { reason: 'Reference does not match' },
+      {},
+    );
+
+    expect(bookingChanges.rejectPaymentGatedAmendment).toHaveBeenCalledWith(
+      database,
+      changeId,
+      reviewerId,
+      'Reference does not match',
+    );
   });
   it('rejects approval with missing evidence before creating a payment', async () => {
     database.paymentSubmission.findUnique

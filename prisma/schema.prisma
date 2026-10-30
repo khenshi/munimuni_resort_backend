@@ -163,6 +163,11 @@ enum BookingPaymentOption {
   DOWNPAYMENT
 }
 
+enum BookingRefundTiming {
+  NOW
+  CHECK_IN_DAY
+}
+
 enum ReservationOccupantCategory {
   ADULT
   MINOR
@@ -283,6 +288,7 @@ model User {
   refundsRecorded                PaymentRefund[]          @relation("RefundRecorder")
   refundsVoided                  PaymentRefund[]          @relation("RefundVoider")
   paymentSubmissionsReviewed     PaymentSubmission[]      @relation("PaymentSubmissionReviewer")
+  bookingChangeApprovals         BookingChange[]          @relation("BookingChangeApprover")
   additionalChargesRecorded     ReservationAdditionalCharge[] @relation("AdditionalChargeRecorder")
   bookingPaymentRequestsReviewed BookingPaymentRequest[]  @relation("BookingPaymentRequestReviewer")
   equipmentRentalsIssued         EquipmentRental[]        @relation("RentalIssuer")
@@ -333,6 +339,9 @@ model Permission {
 model ResortSetting {
   bookingChangeFee Decimal @default(0) @map("booking_change_fee") @db.Decimal(12,2)
   bookingCancellationFee Decimal @default(0) @map("booking_cancellation_fee") @db.Decimal(12,2)
+  bookingChangeCutoffDays Int @default(0) @map("booking_change_cutoff_days")
+  bookingCancellationCutoffDays Int @default(0) @map("booking_cancellation_cutoff_days")
+  bookingChangePaymentWindowMinutes Int @default(30) @map("booking_change_payment_window_minutes")
   id                            Int      @id @default(1)
   checkoutHoldMinutes           Int      @default(10) @map("checkout_hold_minutes")
   dayTourDailyCapacity          Int      @default(100) @map("day_tour_daily_capacity")
@@ -1030,6 +1039,8 @@ model PaymentSubmission {
   id                     String                  @id @default(uuid()) @db.Uuid
   reservationId          String                  @map("reservation_id") @db.Uuid
   reservation            Reservation             @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  bookingChangeId        String?                 @map("booking_change_id") @db.Uuid
+  bookingChange          BookingChange?          @relation("BookingChangePaymentSubmission", fields: [bookingChangeId], references: [id], onDelete: Restrict)
   amount                 Decimal                 @db.Decimal(12, 2)
   purpose                PaymentPurpose          @default(RESERVATION_BALANCE)
   method                 PaymentMethod?
@@ -1049,6 +1060,7 @@ model PaymentSubmission {
   @@index([reservationId, submittedAt])
   @@index([status, submittedAt])
   @@index([reviewedByUserId, reviewedAt])
+  @@index([bookingChangeId, submittedAt])
   @@map("payment_submissions")
 }
 
@@ -1135,6 +1147,8 @@ model ReservationUnitAssignment {
   bookingPaymentRequest    BookingPaymentRequest?               @relation(fields: [bookingPaymentRequestId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   checkoutHoldId           String?                              @map("checkout_hold_id") @db.Uuid
   checkoutHold             CheckoutHold?                        @relation(fields: [checkoutHoldId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  bookingChangeId          String?                              @map("booking_change_id") @db.Uuid
+  bookingChange            BookingChange?                       @relation(fields: [bookingChangeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   accommodationUnitId      String                               @map("accommodation_unit_id") @db.Uuid
   accommodationUnit        AccommodationUnit                    @relation(fields: [accommodationUnitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   startDate                DateTime                             @map("start_date") @db.Date
@@ -1145,6 +1159,7 @@ model ReservationUnitAssignment {
   @@unique([reservationRequirementId, accommodationUnitId], map: "reservation_unit_assignments_reservation_requirement_id_accommo")
   @@unique([bookingPaymentRequestId, accommodationUnitId])
   @@unique([checkoutHoldId, accommodationUnitId], map: "reservation_unit_assignments_checkout_hold_unit_key")
+  @@unique([bookingChangeId, accommodationUnitId], map: "reservation_unit_assignments_booking_change_unit_key")
   @@index([accommodationUnitId, blocksAvailability], map: "reservation_unit_assignments_accommodation_unit_id_blocks_avail")
   @@map("reservation_unit_assignments")
 }
@@ -1675,6 +1690,7 @@ model BookingManagement {
 }
 model BookingChangePreview {
   feeQuote Json? @map("fee_quote")
+  refundTiming BookingRefundTiming? @map("refund_timing")
   id String @id @default(uuid()) @db.Uuid
   reservationId String @map("reservation_id") @db.Uuid
   reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
@@ -1697,6 +1713,16 @@ model BookingChange {
   source String @db.VarChar(10)
   bookingVersion Int @map("booking_version")
   proposal Json
+  paymentOption BookingPaymentOption? @map("payment_option")
+  refundTiming BookingRefundTiming? @map("refund_timing")
+  paymentRequiredAmount Decimal? @map("payment_required_amount") @db.Decimal(12,2)
+  paymentFullAmount Decimal? @map("payment_full_amount") @db.Decimal(12,2)
+  paymentDueAt DateTime? @map("payment_due_at") @db.Timestamptz(3)
+  cutoffDays Int? @map("cutoff_days")
+  cutoffAt DateTime? @map("cutoff_at") @db.Timestamptz(3)
+  approvedAt DateTime? @map("approved_at") @db.Timestamptz(3)
+  approvedByUserId String? @map("approved_by_user_id") @db.Uuid
+  approvedByUser User? @relation("BookingChangeApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   guestReason String? @map("guest_reason") @db.VarChar(1000)
   internalReason String? @map("internal_reason") @db.VarChar(1000)
   guestMessage String? @map("guest_message") @db.VarChar(1000)
@@ -1709,6 +1735,8 @@ model BookingChange {
   decidedAt DateTime? @map("decided_at") @db.Timestamptz(3)
   revisions BookingRevision[]
   settlement BookingSettlement?
+  paymentSubmissions PaymentSubmission[] @relation("BookingChangePaymentSubmission")
+  unitAssignments ReservationUnitAssignment[]
   @@index([reservationId, createdAt])
   @@index([status, createdAt])
   @@map("booking_changes")
@@ -1734,6 +1762,8 @@ model BookingSettlement {
   appliedFee Decimal? @map("applied_fee") @db.Decimal(12,2)
   waivedFee Decimal? @map("waived_fee") @db.Decimal(12,2)
   waiverReason String? @map("waiver_reason") @db.VarChar(1000)
+  refundTiming BookingRefundTiming? @map("refund_timing")
+  refundDueAt DateTime? @map("refund_due_at") @db.Timestamptz(3)
   id String @id @default(uuid()) @db.Uuid
   reservationId String @map("reservation_id") @db.Uuid
   reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)

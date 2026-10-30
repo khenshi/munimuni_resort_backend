@@ -1,4 +1,5 @@
 import { PaymentAccountsService } from '../settings/payment-accounts.service';
+import { BookingManagementService } from '../booking-management/booking-management.service';
 import {
   ApproveOnlinePaymentDto,
   receivingAccountSnapshotSchema,
@@ -37,6 +38,7 @@ const staffSelect = {
 const reviewSelect = {
   id: true,
   reservationId: true,
+  bookingChangeId: true,
   amount: true,
   purpose: true,
   method: true,
@@ -47,6 +49,15 @@ const reviewSelect = {
   reviewedAt: true,
   rejectionReason: true,
   paymentId: true,
+  bookingChange: {
+    select: {
+      id: true,
+      status: true,
+      paymentRequiredAmount: true,
+      paymentFullAmount: true,
+      paymentDueAt: true,
+    },
+  },
   payment: {
     select: { receivingAccountId: true, receivingAccountSnapshot: true },
   },
@@ -68,6 +79,7 @@ const reviewSelect = {
 const lockedSubmissionSelect = {
   id: true,
   reservationId: true,
+  bookingChangeId: true,
   amount: true,
   purpose: true,
   method: true,
@@ -76,6 +88,15 @@ const lockedSubmissionSelect = {
   status: true,
   submittedAt: true,
   paymentId: true,
+  bookingChange: {
+    select: {
+      id: true,
+      status: true,
+      paymentRequiredAmount: true,
+      paymentFullAmount: true,
+      paymentDueAt: true,
+    },
+  },
   payment: {
     select: { receivingAccountId: true, receivingAccountSnapshot: true },
   },
@@ -107,6 +128,7 @@ export class PaymentSubmissionReviewService {
     private readonly audit: AuditService,
     private readonly accounts: PaymentAccountsService,
     @Optional() private readonly notifications?: NotificationPublisherService,
+    @Optional() private readonly bookingChanges?: BookingManagementService,
   ) {}
 
   async findAll(
@@ -183,22 +205,46 @@ export class PaymentSubmissionReviewService {
           );
         }
 
-        const balanceDue = calculatePaymentSummary(
-          submission.reservation,
-        ).balanceDue;
-        if (
-          submission.purpose === 'RESERVATION_BALANCE' &&
-          submission.method !== 'CASH' &&
-          !submission.amount.equals(balanceDue)
-        ) {
-          throw new ConflictException(
-            'Online balance payment proof must settle the entire outstanding balance',
-          );
-        }
-        if (submission.amount.greaterThan(balanceDue)) {
-          throw new ConflictException(
-            'Submitted amount exceeds the current reservation balance',
-          );
+        const change = submission.bookingChange;
+        if (change) {
+          if (change.status !== 'AWAITING_PAYMENT')
+            throw new ConflictException(
+              'Booking change is no longer awaiting payment',
+            );
+          if (
+            !change.paymentDueAt ||
+            change.paymentDueAt.getTime() <= Date.now()
+          )
+            throw new ConflictException(
+              'Booking change payment window has expired',
+            );
+          if (
+            !change.paymentRequiredAmount ||
+            !change.paymentFullAmount ||
+            (!submission.amount.equals(change.paymentRequiredAmount) &&
+              !submission.amount.equals(change.paymentFullAmount))
+          )
+            throw new ConflictException(
+              'Payment amount is not accepted for this change',
+            );
+        } else {
+          const balanceDue = calculatePaymentSummary(
+            submission.reservation,
+          ).balanceDue;
+          if (
+            submission.purpose === 'RESERVATION_BALANCE' &&
+            submission.method !== 'CASH' &&
+            !submission.amount.equals(balanceDue)
+          ) {
+            throw new ConflictException(
+              'Online balance payment proof must settle the entire outstanding balance',
+            );
+          }
+          if (submission.amount.greaterThan(balanceDue)) {
+            throw new ConflictException(
+              'Submitted amount exceeds the current reservation balance',
+            );
+          }
         }
 
         const classification = await this.accounts.resolveForApproval(
@@ -264,6 +310,19 @@ export class PaymentSubmissionReviewService {
             amount: submission.amount.toFixed(2),
           },
         });
+        if (change) {
+          if (!this.bookingChanges)
+            throw new ConflictException(
+              'Booking change payments are unavailable',
+            );
+          await this.bookingChanges.finalizePaymentGatedAmendment(
+            transaction,
+            change.id,
+            actor.sub,
+            payment.id,
+            submission.amount,
+          );
+        }
       },
       { timeout: 10_000 },
     );
@@ -286,7 +345,11 @@ export class PaymentSubmissionReviewService {
         await this.lockReservation(transaction, owner.reservationId);
         const submission = await transaction.paymentSubmission.findUnique({
           where: { id },
-          select: { status: true, reservationId: true },
+          select: {
+            status: true,
+            reservationId: true,
+            bookingChangeId: true,
+          },
         });
         if (!submission)
           throw new NotFoundException('Payment submission not found');
@@ -301,6 +364,18 @@ export class PaymentSubmissionReviewService {
             rejectionReason: dto.reason,
           },
         });
+        if (submission.bookingChangeId) {
+          if (!this.bookingChanges)
+            throw new ConflictException(
+              'Booking change payments are unavailable',
+            );
+          await this.bookingChanges.rejectPaymentGatedAmendment(
+            transaction,
+            submission.bookingChangeId,
+            actor.sub,
+            dto.reason,
+          );
+        }
         await this.audit.record(
           {
             actorUserId: actor.sub,
@@ -343,6 +418,7 @@ export class PaymentSubmissionReviewService {
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
     return {
       id: record.id,
+      bookingChangeId: record.bookingChangeId ?? null,
       amount: record.amount.toFixed(2),
       purpose: record.purpose,
       method: record.method,

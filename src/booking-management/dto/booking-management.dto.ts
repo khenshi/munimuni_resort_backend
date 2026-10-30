@@ -8,8 +8,10 @@ import { voucherCodeSchema } from '../../vouchers/dto/vouchers.dto';
 const uuid = z.uuid();
 const reason = z.string().trim().min(1).max(1000);
 const money = z.string().regex(/^(?:0|[1-9]\d{0,9})\.\d{2}$/);
+const paymentOption = z.enum(['FULL', 'DOWNPAYMENT']);
+const refundTiming = z.enum(['NOW', 'CHECK_IN_DAY']);
 export const feeQuoteSchema = z.object({
-  version: z.literal(1),
+  version: z.literal(2),
   configuredFee: money,
   appliedFee: money,
   refundableBeforeFee: money,
@@ -18,6 +20,13 @@ export const feeQuoteSchema = z.object({
   netRefund: money,
   balanceDue: money,
   availablePayments: money,
+  paymentOption: paymentOption.nullable(),
+  depositPercentage: z.number().int().min(1).max(100).nullable(),
+  proposedDownpayment: money,
+  requiredPayment: money,
+  paymentShortfall: money,
+  fullPaymentAmount: money,
+  acceptedPaymentAmounts: z.array(money).max(2),
 });
 export class BookingFeePolicyResponseDto extends createZodDto(
   z.object({
@@ -28,6 +37,12 @@ export class BookingFeePolicyResponseDto extends createZodDto(
   }),
 ) {}
 const token = z.string().regex(/^[a-f0-9]{64}$/);
+export const submissionEligibilitySchema = z.object({
+  canSubmit: z.boolean(),
+  reason: z.enum(['OPEN', 'CUTOFF_PASSED']),
+  cutoffAt: z.iso.datetime().nullable(),
+  serverNow: z.iso.datetime(),
+});
 const identity = z
   .object({
     bookingReference: z
@@ -78,6 +93,8 @@ export class BookingPreviewDto extends createZodDto(
   z
     .object({
       kind: z.enum(['AMENDMENT', 'CANCELLATION']),
+      paymentOption: paymentOption.optional(),
+      refundTiming: refundTiming.optional(),
       details: detailsSchema.optional(),
     })
     .strict()
@@ -92,6 +109,18 @@ export class BookingPreviewDto extends createZodDto(
         c.addIssue({
           code: 'custom',
           path: ['details'],
+          message: 'Not allowed for cancellation',
+        });
+      if (v.kind === 'CANCELLATION' && v.paymentOption)
+        c.addIssue({
+          code: 'custom',
+          path: ['paymentOption'],
+          message: 'Not allowed for cancellation',
+        });
+      if (v.kind === 'CANCELLATION' && v.refundTiming)
+        c.addIssue({
+          code: 'custom',
+          path: ['refundTiming'],
           message: 'Not allowed for cancellation',
         });
     }),
@@ -119,7 +148,10 @@ export class BookingDecisionDto extends createZodDto(
     .strict(),
 ) {}
 export class DirectBookingChangeDto extends createZodDto(
-  BookingDecisionDto.schema.extend({ previewToken: token }),
+  BookingDecisionDto.schema.extend({
+    previewToken: token,
+    refundTiming: refundTiming.optional(),
+  }),
 ) {}
 export class RejectBookingChangeDto extends createZodDto(
   z.object({ internalReason: reason, guestMessage: reason }).strict(),
@@ -145,10 +177,12 @@ export class BookingChangeListQueryDto extends createZodDto(
         .enum([
           'PENDING',
           'AWAITING_CONTACT',
+          'AWAITING_PAYMENT',
           'APPROVED',
           'REJECTED',
           'WITHDRAWN',
           'SUPERSEDED',
+          'EXPIRED',
         ])
         .optional(),
     })
@@ -161,13 +195,23 @@ export const guestChangeSchema = z.object({
   status: z.enum([
     'PENDING',
     'AWAITING_CONTACT',
+    'AWAITING_PAYMENT',
     'APPROVED',
     'REJECTED',
     'WITHDRAWN',
     'SUPERSEDED',
+    'EXPIRED',
   ]),
   source: z.enum(['GUEST', 'STAFF']),
   bookingVersion: z.number().int(),
+  paymentOption: paymentOption.nullable(),
+  refundTiming: refundTiming.nullable(),
+  paymentRequiredAmount: money.nullable(),
+  paymentFullAmount: money.nullable(),
+  paymentDueAt: z.iso.datetime().nullable(),
+  cutoffDays: z.number().int().min(0).max(365).nullable(),
+  cutoffAt: z.iso.datetime().nullable(),
+  approvedAt: z.iso.datetime().nullable(),
   proposal: bookingPaymentPublicSnapshotSchema
     .extend({ schedule: stayTimePolicySchema.optional() })
     .nullable(),
@@ -184,6 +228,8 @@ export const guestChangeSchema = z.object({
       configuredFee: money.nullable().optional(),
       appliedFee: money.nullable().optional(),
       waivedFee: money.nullable().optional(),
+      refundTiming: refundTiming.nullable(),
+      refundDueAt: z.iso.datetime().nullable(),
       refundedAmount: money,
       remainingAmount: money,
     })
@@ -196,6 +242,7 @@ export class StaffBookingChangeResponseDto extends createZodDto(
   guestChangeSchema.extend({
     internalReason: z.string().nullable(),
     actorUserId: uuid.nullable(),
+    approvedByUserId: uuid.nullable(),
     waiverReason: z.string().nullable().optional(),
   }),
 ) {}
@@ -227,6 +274,15 @@ export class BookingPreviewResponseDto extends createZodDto(
     feeQuote: feeQuoteSchema,
     maximumRefund: money,
     balanceDue: money,
+    paymentOption: paymentOption.nullable(),
+    depositPercentage: z.number().int().min(1).max(100).nullable(),
+    requiredPayment: money,
+    paymentShortfall: money,
+    fullPaymentAmount: money,
+    acceptedPaymentAmounts: z.array(money).max(2),
+    refundTimingOptions: z.array(refundTiming).max(2),
+    refundTiming: refundTiming.nullable(),
+    submissionEligibility: submissionEligibilitySchema,
   }),
 ) {}
 

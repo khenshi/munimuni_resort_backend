@@ -149,6 +149,15 @@ describe('Reservation stay actions (mocked persistence)', () => {
     );
     expect(tx.reservation.update).not.toHaveBeenCalled();
   });
+  it('blocks check-in while an amendment refund is awaiting payout', async () => {
+    record.payments[0].amount = new Prisma.Decimal('1300');
+    record.settlements = [
+      { agreedAmount: new Prisma.Decimal('100'), refunds: [] },
+    ];
+    expect((await service.readiness(id)).checkIn.blockers).toContain(
+      'REFUND_PAYOUT_DUE',
+    );
+  });
   it('snapshots booking adjustments and rental charges exactly once at checkout', async () => {
     record.status = 'CHECKED_IN';
     record.financialAdjustments = [{ amount: new Prisma.Decimal('200') }];
@@ -233,6 +242,7 @@ describe('Reservation stay actions (mocked persistence)', () => {
   it.each([
     ['PENDING', 'BOOKING_REQUEST_PENDING'],
     ['AWAITING_CONTACT', 'AWAITING_CONTACT'],
+    ['AWAITING_PAYMENT', 'BOOKING_PAYMENT_PENDING'],
   ])('blocks arrival while a booking case is %s', async (status, blocker) => {
     record.changes = [{ status }];
     expect((await service.readiness(id)).checkIn.blockers).toContain(blocker);

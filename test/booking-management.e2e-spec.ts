@@ -15,6 +15,8 @@ import { configureApp } from '../src/app.setup';
 import { AuthSessionService } from '../src/auth/services/auth-session.service';
 import { TokenService } from '../src/auth/services/token.service';
 import { BookingManagementService } from '../src/booking-management/booking-management.service';
+import { PAYMENT_SUBMISSION_EXAMPLE } from '../src/payments/payment-submissions.examples';
+import { PaymentSubmissionsService } from '../src/payments/payment-submissions.service';
 
 const id = 'a397bdf8-32ec-4d98-a6a8-48d93564934c',
   changeId = 'abcbdf84-93bf-4bf5-ae55-3aa21e4650b8',
@@ -46,6 +48,14 @@ const response = {
   source: 'GUEST',
   bookingVersion: 0,
   proposal: null,
+  paymentOption: null,
+  refundTiming: null,
+  paymentRequiredAmount: null,
+  paymentFullAmount: null,
+  paymentDueAt: null,
+  cutoffDays: 0,
+  cutoffAt: null,
+  approvedAt: null,
   guestReason: 'Plans changed',
   guestMessage: null,
   createdAt: '2026-10-04T00:00:00.000Z',
@@ -72,11 +82,16 @@ describe('Booking management HTTP contracts', () => {
     dismissHold: jest.fn(),
     revisions: jest.fn(),
   };
+  const paymentSubmissions = {
+    submitForBookingChange: jest.fn(),
+  };
   const sessions = { validate: jest.fn() };
   beforeAll(async () => {
     const fixture = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(BookingManagementService)
       .useValue(service)
+      .overrideProvider(PaymentSubmissionsService)
+      .useValue(paymentSubmissions)
       .overrideProvider(AuthSessionService)
       .useValue(sessions)
       .compile();
@@ -95,6 +110,7 @@ describe('Booking management HTTP contracts', () => {
       source: 'STAFF',
       status: 'APPROVED',
       internalReason: decision.internalReason,
+      approvedByUserId: id,
     });
     service.close.mockResolvedValue({ ...response, status: 'WITHDRAWN' });
     service.feePolicy.mockResolvedValue({
@@ -118,7 +134,24 @@ describe('Booking management HTTP contracts', () => {
       ),
       maximumRefund: '1000.00',
       balanceDue: '0.00',
+      paymentOption: null,
+      depositPercentage: null,
+      requiredPayment: '0.00',
+      paymentShortfall: '0.00',
+      fullPaymentAmount: '0.00',
+      acceptedPaymentAmounts: [],
+      refundTimingOptions: [],
+      refundTiming: null,
+      submissionEligibility: {
+        canSubmit: true,
+        reason: 'OPEN',
+        cutoffAt: null,
+        serverNow: '2030-01-01T00:00:00.000Z',
+      },
     });
+    paymentSubmissions.submitForBookingChange.mockResolvedValue(
+      PAYMENT_SUBMISSION_EXAMPLE,
+    );
     service.list.mockResolvedValue({
       data: [response],
       page: 1,
@@ -218,6 +251,47 @@ describe('Booking management HTTP contracts', () => {
       })
       .expect(401);
     expect(service.submit).not.toHaveBeenCalled();
+  });
+  it('requires a management token for change payment proofs', async () => {
+    await request(app.getHttpServer())
+      .post(
+        `/api/v1/public/booking-management/requests/${changeId}/payment-submissions`,
+      )
+      .field('amount', '300.00')
+      .field('externalReference', 'GCASH-123')
+      .attach('file', Buffer.from('proof'), 'proof.png')
+      .expect(401);
+    expect(paymentSubmissions.submitForBookingChange).not.toHaveBeenCalled();
+  });
+  it('validates change payment proof fields before calling the service', async () => {
+    await request(app.getHttpServer())
+      .post(
+        `/api/v1/public/booking-management/requests/${changeId}/payment-submissions`,
+      )
+      .set('Authorization', `Bearer ${managementToken}`)
+      .field('amount', '0.00')
+      .field('externalReference', 'GCASH-123')
+      .attach('file', Buffer.from('proof'), 'proof.png')
+      .expect(400);
+    expect(paymentSubmissions.submitForBookingChange).not.toHaveBeenCalled();
+  });
+  it('accepts a scoped change payment proof with multipart fields', async () => {
+    await request(app.getHttpServer())
+      .post(
+        `/api/v1/public/booking-management/requests/${changeId}/payment-submissions`,
+      )
+      .set('Authorization', `Bearer ${managementToken}`)
+      .field('amount', '600.00')
+      .field('externalReference', 'GCASH-123')
+      .attach('file', Buffer.from('proof'), 'proof.png')
+      .expect(201);
+    expect(paymentSubmissions.submitForBookingChange).toHaveBeenCalledWith(
+      expect.objectContaining({ originalname: 'proof.png' }),
+      changeId,
+      managementToken,
+      { amount: '600.00', externalReference: 'GCASH-123' },
+      expect.objectContaining({ ipAddress: expect.any(String) as unknown }),
+    );
   });
   it('submits a request and strips internal reasons and actor identifiers', async () => {
     const result = await request(app.getHttpServer())

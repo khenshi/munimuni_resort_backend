@@ -79,6 +79,10 @@ export class SettingsService {
         data: {
           bookingChangeFee: dto.bookingChangeFee,
           bookingCancellationFee: dto.bookingCancellationFee,
+          bookingChangeCutoffDays: dto.bookingChangeCutoffDays,
+          bookingCancellationCutoffDays: dto.bookingCancellationCutoffDays,
+          bookingChangePaymentWindowMinutes:
+            dto.bookingChangePaymentWindowMinutes,
           rentalOpeningTime: dto.rentalOpeningTime,
           rentalCutoffTime: dto.rentalCutoffTime,
           checkoutHoldMinutes: dto.checkoutHoldMinutes,
@@ -114,6 +118,10 @@ export class SettingsService {
       bookingChangeFee: settings.bookingChangeFee?.toFixed(2) ?? '0.00',
       bookingCancellationFee:
         settings.bookingCancellationFee?.toFixed(2) ?? '0.00',
+      bookingChangeCutoffDays: settings.bookingChangeCutoffDays,
+      bookingCancellationCutoffDays: settings.bookingCancellationCutoffDays,
+      bookingChangePaymentWindowMinutes:
+        settings.bookingChangePaymentWindowMinutes,
       rentalOpeningTime: settings.rentalOpeningTime,
       rentalCutoffTime: settings.rentalCutoffTime,
       checkoutHoldMinutes: settings.checkoutHoldMinutes,
