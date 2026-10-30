@@ -22,6 +22,8 @@ path so agents can work from `../current.md` without loading old plans.
 
 - [HRIS contract cleanup](./2026-10-29-hris-contract-cleanup.md) — required leave reasons, leave-type removal, `extraMinutes` removal, contract updates, and verification record; archived 2026-10-29
 
+- [Booking changes: payment-gated amendments, refund timing, and cancellations](./2026-10-30-booking-changes-payment-gated-amendments.md) — cutoff eligibility, payment-gated amendments, temporary inventory holds, refund timing, cancellation settlements, and deployed contract verification; archived 2026-10-30
+
 ## Completed milestone records
 
 - [Guest transactional emails](./2026-10-23-guest-transactional-emails.md) — shared guest HTML/text templates and local preview verification; archived 2026-10-23
