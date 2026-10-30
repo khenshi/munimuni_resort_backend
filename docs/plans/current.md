@@ -5,7 +5,7 @@ preview eligibility, financial quote/payment choices, payment-gate schema,
 temporary holds, change-owned payment review/finalization, expiry handling,
 and refund timing) are implemented locally as of 2026-10-30. The backend
 feature remains behind the existing `BOOKING_CHANGES_ENABLED` flag until the
-deployment checks and rollout prerequisites pass.
+rollout prerequisites pass.
 
 ## Outcome
 
@@ -663,8 +663,9 @@ frontends.
 
 The local contract handoff is implemented: booking-management examples are
 parsed by focused DTO tests, Swagger exposes refund timing choices, and the
-frontend guide documents cutoff/payment-window behavior. Live database and
-end-to-end gates pass; deployment alignment remains separate.
+frontend guide documents cutoff/payment-window behavior. Live database,
+end-to-end, health, and deployed OpenAPI contract gates pass; rollout
+activation remains separate.
 
 Latest local proof: lint, build, diff checks, and the full Jest suite pass
 (92 suites, 1,023 tests). On the supported Node 24 runtime, the
@@ -682,15 +683,12 @@ change preview. The disposable concurrency verifier also passed the owner
 constraint, concurrent overlapping proposed-assignment exclusion, and
 concurrent open-booking-change uniqueness checks.
 
-Deployment health verification on 2026-10-30 passed both liveness and database
-readiness. The configured deployment's OpenAPI returned HTTP 200, but it does
-not yet expose the new booking-change payment-submission route, so deployment
-source/migration alignment and feature activation remain pending. The local
-`.env` currently sets `BOOKING_CHANGES_ENABLED=true`; treat that as a local
-development setting only until the deployed contract is updated and rollout
-prerequisites are confirmed. The new fail-closed deployment verifier reproduces
-this blocker with the missing `POST /api/v1/public/booking-management/requests/{changeId}/payment-submissions`
-route.
+Deployment health and contract verification on 2026-10-30 passed both
+liveness/readiness and the deployed booking-change payment-submission route
+`POST /api/v1/public/booking-management/requests/{changeId}/payment-submissions`
+with the required booking-change fields. The local `.env` currently
+sets `BOOKING_CHANGES_ENABLED=true`; treat that as a local development setting
+only until rollout prerequisites are confirmed.
 
 Run the proportionate verification matrix below. Keep frontend implementation,
 live email/media delivery, live payment providers, and production migration
