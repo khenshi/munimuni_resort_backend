@@ -13,7 +13,7 @@ POST /api/v1/hris/duties/:dutyId/attendance
 ```
 
 The request contains `outcome`, nullable `actualStart`/`actualEnd`, and
-`breakMinutes`. `reason` is optional. If omitted, the backend records
+`breakMinutes`. It does not accept a user-entered `reason`; the backend records
 `Attendance recorded` in revision and audit history.
 
 Attendance responses include:

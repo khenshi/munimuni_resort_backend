@@ -20,6 +20,8 @@ path so agents can work from `../current.md` without loading old plans.
 
 - [HRIS attendance workflow and authority hardening](./2026-10-29-hris-attendance-authority.md) — attendance/correction workflow, leave approval, authority boundaries, request history, duty release, and focused verification; archived 2026-10-29
 
+- [HRIS contract cleanup](./2026-10-29-hris-contract-cleanup.md) — required leave reasons, leave-type removal, `extraMinutes` removal, contract updates, and verification record; archived 2026-10-29
+
 ## Completed milestone records
 
 - [Guest transactional emails](./2026-10-23-guest-transactional-emails.md) — shared guest HTML/text templates and local preview verification; archived 2026-10-23
