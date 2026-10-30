@@ -39,6 +39,7 @@
     "verify:test-db": "npm run db:test:up && npm run prisma:migrate:test && npm run test:e2e",
     "swagger:generate": "node scripts/generate-swagger.mjs",
     "verify:deployment": "node scripts/verify-deployment.mjs",
+    "verify:booking-change-deployment": "node scripts/verify-booking-change-deployment.mjs",
     "prisma:generate": "prisma generate",
     "prisma:seed": "prisma db seed",
     "prisma:migrate:dev": "prisma migrate dev",
