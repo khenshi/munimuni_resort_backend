@@ -152,13 +152,18 @@ try {
     ...(sourceHoldingId ? { sourceHoldingId } : {}),
   });
   async function material(kind) {
+    const unit = await db.housekeepingMaterialUnit.upsert({
+      where: { code: 'PIECE' },
+      update: {},
+      create: { code: 'PIECE', symbol: 'pc' },
+    });
     return inventory.createMaterial(
       actor,
       {
         sku: randomUUID(),
         name: 'Synthetic material',
         kind,
-        unitOfMeasure: 'PIECE',
+        unitId: unit.id,
         lowStockThreshold: '0',
       },
       {},
@@ -183,10 +188,11 @@ try {
   };
   function singleWinner(race) {
     assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1);
+    const isConflict = (error) =>
+      error?.getStatus?.() === 409 || error?.code === 'P2034';
     assert.equal(
-      race.filter(
-        (r) => r.status === 'rejected' && r.reason.getStatus() === 409,
-      ).length,
+      race.filter((r) => r.status === 'rejected' && isConflict(r.reason))
+        .length,
       1,
     );
     return race.find((r) => r.status === 'fulfilled').value;
@@ -262,7 +268,15 @@ try {
     ]),
   );
   await reconcile();
-  await new HousekeepingService(db, audit).complete(actor, task.id, {});
+  await new HousekeepingService(db, audit).complete(actor, task.id, {
+    dispositions: [
+      {
+        sourceHoldingId: roomSource,
+        type: 'KEEP_IN_ROOM',
+        quantity: '2',
+      },
+    ],
+  });
   assert.equal((await inventory.getMaterial(towel.id)).inUseQuantity, '7');
   await issue(towel.id, '3', {
     destination: { location: 'ROOM', accommodationUnitId: room.id },

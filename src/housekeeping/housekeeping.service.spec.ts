@@ -3,13 +3,14 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '../generated/prisma/client';
 import type { AccessTokenPayload } from '../auth/auth.types';
+import { Prisma } from '../generated/prisma/client';
 import { HousekeepingService } from './housekeeping.service';
 
 const unitId = '1c0a8b6e-1e8e-4fc9-9f44-96b0af2b7de6';
 const taskId = 'a6b4b1c3-1ebf-4f5f-9d4c-018d6dcfef6a';
 const actorId = 'a2b8f1e0-0d11-4d07-9fd5-1bf2c8ce4c14';
+const accommodationTypeId = 'e36f6f15-ef1a-4ec1-8f9e-0a5ce9a9b0aa';
 const managerId = 'c204eff1-618b-4a8a-9909-4c33c0238ba4';
 const staffId = 'bf2af353-2a7a-44d2-8714-926f991c20d1';
 const departmentId = '71095af5-d69a-4791-8f8d-4f1d740a8f18';
@@ -74,6 +75,7 @@ function task(
   const now = new Date('2026-09-26T08:00:00.000Z');
   return {
     id: taskId,
+    version: 1,
     source: 'MANUAL',
     status,
     priority: 'NORMAL',
@@ -85,10 +87,18 @@ function task(
       name: 'Deluxe Room 1',
       status: 'ACTIVE',
       accommodationType: {
-        id: 'e36f6f15-ef1a-4ec1-8f9e-0a5ce9a9b0aa',
+        id: accommodationTypeId,
         name: 'Deluxe Room',
       },
     },
+    taskType: {
+      id: 'd0b9a9aa-b3ec-4d18-b8af-d7c21fc6db5d',
+      code: 'POST_CHECKOUT',
+      name: 'Post-Checkout Cleaning',
+    },
+    materialRequirements: [],
+    roomMaterialTargets: [],
+    roomInspections: [],
     reservation: null,
     assignedToStaffId: assigned?.id ?? null,
     assignedToStaff: assigned,
@@ -116,6 +126,32 @@ describe('HousekeepingService', () => {
       create: jest.fn(),
       update: jest.fn(),
     },
+    housekeepingTaskType: { findUnique: jest.fn() },
+    housekeepingTaskTypeMaterial: {
+      findMany: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+    accommodationTypeMaterialStandard: { findMany: jest.fn() },
+    accommodationUnitMaterialAddition: { findMany: jest.fn() },
+    housekeepingMaterial: { findMany: jest.fn() },
+    housekeepingMaterialHolding: { findMany: jest.fn() },
+    housekeepingTaskDisposition: { create: jest.fn() },
+    housekeepingTaskMaterialRequirement: {
+      createMany: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+    housekeepingTaskRoomMaterialTarget: {
+      createMany: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+    housekeepingTaskRoomInspection: {
+      createMany: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+    housekeepingTaskOperation: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+    },
     accommodationUnit: { findUnique: jest.fn() },
     staffProfile: {
       findUnique: jest.fn(),
@@ -139,7 +175,46 @@ describe('HousekeepingService', () => {
         : (operation as (tx: typeof db) => unknown)(db),
     );
     db.$queryRaw.mockResolvedValue([]);
-    db.accommodationUnit.findUnique.mockResolvedValue({ id: unitId });
+    db.accommodationUnit.findUnique.mockResolvedValue({
+      id: unitId,
+      accommodationTypeId,
+    });
+    db.housekeepingTask.findUnique.mockResolvedValue(task());
+    db.housekeepingTaskType.findUnique.mockImplementation(
+      ({ where }: { where: { code?: string; id?: string } }) =>
+        Promise.resolve({
+          id: where.id ?? 'general-task-type-id',
+          isActive: true,
+          includeRoomMaterials: where.code === 'POST_CHECKOUT',
+        }),
+    );
+    db.housekeepingTaskTypeMaterial.findMany.mockResolvedValue([]);
+    db.accommodationTypeMaterialStandard.findMany.mockResolvedValue([]);
+    db.accommodationUnitMaterialAddition.findMany.mockResolvedValue([]);
+    db.housekeepingMaterial.findMany.mockResolvedValue([]);
+    db.housekeepingMaterialHolding.findMany.mockResolvedValue([]);
+    db.housekeepingTaskMaterialRequirement.createMany.mockResolvedValue({
+      count: 0,
+    });
+    db.housekeepingTaskMaterialRequirement.deleteMany.mockResolvedValue({
+      count: 0,
+    });
+    db.housekeepingTaskRoomMaterialTarget.createMany.mockResolvedValue({
+      count: 0,
+    });
+    db.housekeepingTaskRoomMaterialTarget.deleteMany.mockResolvedValue({
+      count: 0,
+    });
+    db.housekeepingTaskRoomInspection.createMany.mockResolvedValue({
+      count: 0,
+    });
+    db.housekeepingTaskRoomInspection.deleteMany.mockResolvedValue({
+      count: 0,
+    });
+    db.housekeepingTaskOperation.findUnique.mockResolvedValue(null);
+    db.housekeepingTaskOperation.create.mockResolvedValue({
+      id: 'operation-id',
+    });
     db.housekeepingTask.findMany.mockResolvedValue([]);
     db.housekeepingTask.count.mockResolvedValue(0);
   });
@@ -150,7 +225,7 @@ describe('HousekeepingService', () => {
     const result = await service.createManual(
       actor('FRONT_DESK', ['housekeeping:create']),
       { accommodationUnitId: unitId, priority: 'HIGH', notes: 'Spill cleanup' },
-      {},
+      { dispositions: [] },
     );
 
     expect(result.status).toBe('PENDING');
@@ -172,6 +247,155 @@ describe('HousekeepingService', () => {
       }),
       db,
     );
+  });
+
+  it('previews the stored task snapshot and aggregates material shortages', async () => {
+    const materialId = 'd1e3d1f8-b3a5-46e8-86b6-6f0d7f58e8e4';
+    const assigned = employee();
+    db.housekeepingTask.findUnique.mockResolvedValue({
+      ...task('PENDING', assigned),
+      materialRequirements: [
+        {
+          quantity: new Prisma.Decimal('2'),
+          material: {
+            id: materialId,
+            sku: 'TEST-DETERGENT',
+            name: 'Test Detergent',
+            kind: 'CONSUMABLE',
+            status: 'ACTIVE',
+            unit: {
+              id: 'b0b9a9aa-b3ec-4d18-b8af-d7c21fc6db5d',
+              code: 'LITER',
+              symbol: 'L',
+            },
+          },
+        },
+      ],
+    });
+    db.housekeepingMaterial.findMany.mockResolvedValue([
+      {
+        id: materialId,
+        status: 'ACTIVE',
+        onHandQuantity: new Prisma.Decimal('1'),
+      },
+    ]);
+    db.housekeepingTask.findFirst.mockResolvedValue(null);
+
+    const result = await service.startPreview(
+      actor('HOUSEKEEPING', ['housekeeping:update']),
+      taskId,
+    );
+
+    expect(result.canStart).toBe(false);
+    expect(result.blockers).toEqual([
+      {
+        code: 'MATERIAL_SHORTAGE',
+        message: 'One or more required materials are insufficient.',
+      },
+    ]);
+    expect(result.materials[0]).toMatchObject({
+      required: '2',
+      available: '1',
+      shortage: '1',
+      issueQuantity: '2',
+    });
+    expect(db.housekeepingTaskTypeMaterial.findMany).not.toHaveBeenCalled();
+  });
+
+  it('previews outstanding task holdings for completion without writing movements', async () => {
+    const assigned = employee();
+    const materialId = 'd1e3d1f8-b3a5-46e8-86b6-6f0d7f58e8e4';
+    db.housekeepingTask.findUnique.mockResolvedValue(
+      task('IN_PROGRESS', assigned),
+    );
+    db.housekeepingMaterialHolding.findMany.mockResolvedValue([
+      {
+        id: 'c9b9a9aa-b3ec-4d18-b8af-d7c21fc6db5d',
+        materialId,
+        quantity: new Prisma.Decimal('2'),
+        location: 'ROOM',
+        accommodationUnitId: unitId,
+        housekeepingTaskId: taskId,
+        material: {
+          id: materialId,
+          sku: 'TEST-TOWEL',
+          name: 'Test Towels',
+          kind: 'REUSABLE',
+          status: 'ACTIVE',
+          unit: {
+            id: 'b0b9a9aa-b3ec-4d18-b8af-d7c21fc6db5d',
+            code: 'PIECE',
+            symbol: 'pc',
+          },
+        },
+      },
+    ]);
+
+    const result = await service.completionPreview(
+      actor('HOUSEKEEPING', ['housekeeping:update']),
+      taskId,
+    );
+
+    expect(result.canComplete).toBe(true);
+    expect(result.outstandingHoldings).toHaveLength(1);
+    expect(result.outstandingHoldings[0]).toMatchObject({
+      material: { sku: 'TEST-TOWEL' },
+      quantity: '2',
+      location: 'ROOM',
+    });
+    expect(db.housekeepingTask.update).not.toHaveBeenCalled();
+  });
+
+  it('combines room standards, additions, and recorded holdings without issuing stock', async () => {
+    const materialId = 'd1e3d1f8-b3a5-46e8-86b6-6f0d7f58e8e4';
+    const material = {
+      id: materialId,
+      sku: 'TEST-TOWEL',
+      name: 'Test Towels',
+      kind: 'REUSABLE',
+      status: 'ACTIVE',
+      unit: {
+        id: 'b0b9a9aa-b3ec-4d18-b8af-d7c21fc6db5d',
+        code: 'PIECE',
+        symbol: 'pc',
+      },
+    };
+    db.accommodationUnit.findUnique.mockResolvedValue({
+      id: unitId,
+      code: 'DLX-01',
+      name: 'Deluxe Room 1',
+      status: 'ACTIVE',
+      accommodationTypeId,
+      accommodationType: { id: accommodationTypeId, name: 'Deluxe Room' },
+    });
+    db.accommodationTypeMaterialStandard.findMany.mockResolvedValue([
+      { materialId, quantity: new Prisma.Decimal('4'), material },
+    ]);
+    db.accommodationUnitMaterialAddition.findMany.mockResolvedValue([
+      { materialId, quantity: new Prisma.Decimal('2'), material },
+    ]);
+    db.housekeepingMaterialHolding.findMany.mockResolvedValue([
+      {
+        id: 'c9b9a9aa-b3ec-4d18-b8af-d7c21fc6db5d',
+        materialId,
+        quantity: new Prisma.Decimal('4'),
+        location: 'ROOM',
+        accommodationUnitId: unitId,
+        housekeepingTaskId: null,
+        material,
+      },
+    ]);
+
+    const result = await service.roomInventory(unitId);
+
+    expect(result.materials[0]).toMatchObject({
+      standardQuantity: '4',
+      additionQuantity: '2',
+      targetQuantity: '6',
+      roomQuantity: '4',
+      shortage: '2',
+      excess: '0',
+    });
   });
 
   it('claims, starts, and completes work for the linked eligible staff profile', async () => {
@@ -202,14 +426,17 @@ describe('HousekeepingService', () => {
     const result = await service.complete(
       actor('HOUSEKEEPING', ['housekeeping:update']),
       taskId,
-      {},
+      { dispositions: [] },
     );
 
     expect(result.status).toBe('COMPLETED');
     expect(db.housekeepingTask.update).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
-        data: { assignedToStaffId: staffId },
+        data: {
+          assignedToStaffId: staffId,
+          version: { increment: 1 },
+        },
       }),
     );
     expect(db.housekeepingTask.update).toHaveBeenNthCalledWith(
@@ -252,7 +479,12 @@ describe('HousekeepingService', () => {
     });
     expect(result.assignedTo).not.toHaveProperty('userId');
     expect(db.housekeepingTask.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { assignedToStaffId: staffId } }),
+      expect.objectContaining({
+        data: {
+          assignedToStaffId: staffId,
+          version: { increment: 1 },
+        },
+      }),
     );
   });
 
@@ -272,7 +504,12 @@ describe('HousekeepingService', () => {
 
     expect(result.assignedTo?.id).toBe(staffId);
     expect(db.housekeepingTask.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { assignedToStaffId: staffId } }),
+      expect.objectContaining({
+        data: {
+          assignedToStaffId: staffId,
+          version: { increment: 1 },
+        },
+      }),
     );
   });
 
@@ -353,7 +590,7 @@ describe('HousekeepingService', () => {
       .mockResolvedValueOnce(completed);
 
     await service.start(manager, taskId, {});
-    await service.complete(manager, taskId, {});
+    await service.complete(manager, taskId, { dispositions: [] });
 
     expect(db.housekeepingTask.update).toHaveBeenNthCalledWith(
       1,
@@ -389,6 +626,67 @@ describe('HousekeepingService', () => {
       service.cancel(manager, taskId, { reason: 'Duplicate request' }, {}),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(db.housekeepingTask.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates replacement work when the last cleaning task is cancelled', async () => {
+    const manager = actor('MANAGER', ['housekeeping:cancel'], managerId);
+    db.housekeepingTask.findUnique.mockResolvedValueOnce(task());
+    db.housekeepingTask.findFirst.mockResolvedValue(null);
+    db.housekeepingTask.create.mockResolvedValue({ id: 'replacement-task-id' });
+    db.housekeepingTask.update.mockResolvedValue(task('CANCELLED'));
+
+    await service.cancel(
+      manager,
+      taskId,
+      { reason: 'Wrong assignee', dispositions: [] },
+      {},
+    );
+
+    expect(db.housekeepingTask.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          source: 'MANUAL',
+          reservationId: null,
+          accommodationUnitId: unitId,
+        }) as unknown,
+      }),
+    );
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'HOUSEKEEPING_TASK_CREATED',
+        targetId: 'replacement-task-id',
+      }),
+      db,
+    );
+  });
+
+  it('allows an administrator to verify readiness instead of creating replacement work', async () => {
+    const admin = actor('ADMIN', ['housekeeping:cancel']);
+    db.housekeepingTask.findUnique.mockResolvedValueOnce(task());
+    db.housekeepingTask.findFirst.mockResolvedValue(null);
+    db.housekeepingTask.update.mockResolvedValue(task('CANCELLED'));
+
+    await service.cancel(
+      admin,
+      taskId,
+      {
+        reason: 'Room inspected and ready',
+        dispositions: [],
+        verifyRoomReady: true,
+        readinessReason: 'Supervisor verified the room after cancellation',
+      },
+      {},
+    );
+
+    expect(db.housekeepingTask.create).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'HOUSEKEEPING_ROOM_READINESS_VERIFIED',
+        targetType: 'ACCOMMODATION_UNIT',
+        targetId: unitId,
+      }),
+      db,
+    );
   });
 
   it('blocks progress on ineligible retained assignments and marks open work for reassignment', async () => {
@@ -427,11 +725,9 @@ describe('HousekeepingService', () => {
       service.start(actor('HOUSEKEEPING', ['housekeeping:update']), taskId, {}),
     ).rejects.toBeInstanceOf(ConflictException);
     await expect(
-      service.complete(
-        actor('HOUSEKEEPING', ['housekeeping:update']),
-        taskId,
-        {},
-      ),
+      service.complete(actor('HOUSEKEEPING', ['housekeeping:update']), taskId, {
+        dispositions: [],
+      }),
     ).rejects.toBeInstanceOf(ConflictException);
     db.departmentManager.findMany.mockResolvedValue([
       { departmentId: otherDepartmentId },
@@ -569,12 +865,9 @@ describe('HousekeepingService', () => {
     );
   });
 
-  it('associates existing open manual work with checkout without creating a duplicate', async () => {
-    db.housekeepingTask.findFirst.mockResolvedValue({
-      id: taskId,
-      reservationId: null,
-      source: 'MANUAL',
-    });
+  it('stacks checkout work instead of reusing an open manual task', async () => {
+    db.housekeepingTask.findFirst.mockResolvedValue(null);
+    db.housekeepingTask.create.mockResolvedValue({ id: taskId });
 
     await service.createCheckoutTasks(
       db as never,
@@ -584,17 +877,91 @@ describe('HousekeepingService', () => {
       {},
     );
 
-    expect(db.housekeepingTask.update).toHaveBeenCalledWith({
-      where: { id: taskId },
-      data: { reservationId: 'f33b6e04-64f1-4cc8-a468-57f92ca4c66a' },
-    });
-    expect(db.housekeepingTask.create).not.toHaveBeenCalled();
+    expect(db.housekeepingTask.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          source: 'CHECKOUT',
+          reservationId: 'f33b6e04-64f1-4cc8-a468-57f92ca4c66a',
+        }) as unknown,
+      }),
+    );
+    expect(db.housekeepingTask.update).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
-        action: 'HOUSEKEEPING_TASK_CHECKOUT_ASSOCIATED',
+        action: 'HOUSEKEEPING_TASK_CREATED',
       }),
       db,
     );
+  });
+
+  it('snapshots checkout requirements from the post-checkout templates and room configuration', async () => {
+    const materialId = 'd1e3d1f8-b3a5-46e8-86b6-6f0d7f58e8e4';
+    db.housekeepingTask.findFirst.mockResolvedValue(null);
+    db.housekeepingTask.create.mockResolvedValue({ id: taskId });
+    db.housekeepingTaskType.findUnique.mockResolvedValue({
+      id: 'post-checkout-type-id',
+      isActive: true,
+      includeRoomMaterials: true,
+    });
+    db.housekeepingTaskTypeMaterial.findMany.mockResolvedValue([
+      { materialId, quantity: '2' },
+    ]);
+    db.accommodationTypeMaterialStandard.findMany.mockResolvedValue([
+      { materialId, quantity: '2' },
+    ]);
+    db.accommodationUnitMaterialAddition.findMany.mockResolvedValue([
+      { materialId, quantity: '1' },
+    ]);
+
+    await service.createCheckoutTasks(
+      db as never,
+      'f33b6e04-64f1-4cc8-a468-57f92ca4c66a',
+      [unitId],
+      actorId,
+      {},
+    );
+
+    const checkoutCalls = db.housekeepingTaskMaterialRequirement.createMany.mock
+      .calls as unknown[][];
+    const checkoutArgs = checkoutCalls[0]?.[0] as {
+      data: Array<{
+        materialId: string;
+        quantity: { toString(): string };
+      }>;
+    };
+    const data = checkoutArgs.data;
+    expect(
+      data.map((item) => [item.materialId, item.quantity.toString()]),
+    ).toEqual([[materialId, '5']]);
+    const targetCalls = db.housekeepingTaskRoomMaterialTarget.createMany.mock
+      .calls as unknown[][];
+    const targetArgs = targetCalls[0]?.[0] as {
+      data: Array<{
+        materialId: string;
+        quantity: { toString(): string };
+      }>;
+    };
+    expect(
+      targetArgs.data.map((item) => [
+        item.materialId,
+        item.quantity.toString(),
+      ]),
+    ).toEqual([[materialId, '3']]);
+  });
+
+  it('does not duplicate a checkout task when the same checkout is retried', async () => {
+    db.housekeepingTask.findFirst.mockResolvedValue({ id: taskId });
+
+    await service.createCheckoutTasks(
+      db as never,
+      'f33b6e04-64f1-4cc8-a468-57f92ca4c66a',
+      [unitId],
+      actorId,
+      {},
+    );
+
+    expect(db.housekeepingTask.create).not.toHaveBeenCalled();
+    expect(db.housekeepingTask.update).not.toHaveBeenCalled();
   });
 
   it('creates unassigned checkout tasks for released units', async () => {
@@ -624,20 +991,594 @@ describe('HousekeepingService', () => {
     );
   });
 
-  it('converts an open-task unique violation into a conflict', async () => {
-    db.housekeepingTask.create.mockRejectedValue(
-      new Prisma.PrismaClientKnownRequestError('duplicate', {
-        code: 'P2002',
-        clientVersion: '7.9.1',
-      }),
+  it('snapshots task templates, room standards, additions, and task-specific materials', async () => {
+    const towelId = 'd1e3d1f8-b3a5-46e8-86b6-6f0d7f58e8e4';
+    const soapId = '3d00fd8c-27fa-4435-bcc9-c5d635beb319';
+    const taskTypeId = 'd0b9a9aa-b3ec-4d18-b8af-d7c21fc6db5d';
+    db.housekeepingTaskType.findUnique.mockResolvedValue({
+      id: taskTypeId,
+      isActive: true,
+      includeRoomMaterials: true,
+    });
+    db.housekeepingTask.create.mockResolvedValue(task());
+    db.housekeepingTaskTypeMaterial.findMany.mockResolvedValue([
+      { materialId: towelId, quantity: '2' },
+    ]);
+    db.accommodationTypeMaterialStandard.findMany.mockResolvedValue([
+      { materialId: towelId, quantity: '2' },
+    ]);
+    db.accommodationUnitMaterialAddition.findMany.mockResolvedValue([
+      { materialId: towelId, quantity: '1' },
+    ]);
+    db.housekeepingMaterial.findMany.mockResolvedValue([
+      { id: soapId, status: 'ACTIVE' },
+    ]);
+
+    await service.createManual(
+      actor('FRONT_DESK', ['housekeeping:create']),
+      {
+        accommodationUnitId: unitId,
+        taskTypeId,
+        additionalMaterials: [{ materialId: soapId, quantity: '3' }],
+      },
+      {},
     );
 
+    const manualCalls = db.housekeepingTaskMaterialRequirement.createMany.mock
+      .calls as unknown[][];
+    const manualArgs = manualCalls[0]?.[0] as {
+      data: Array<{
+        materialId: string;
+        quantity: { toString(): string };
+      }>;
+    };
+    const data = manualArgs.data;
+    expect(
+      data.map((item) => ({
+        materialId: item.materialId,
+        quantity: item.quantity.toString(),
+      })),
+    ).toEqual([
+      { materialId: towelId, quantity: '5' },
+      { materialId: soapId, quantity: '3' },
+    ]);
+  });
+
+  it('replaces only pending task requirements and leaves templates unchanged', async () => {
+    const secondMaterialId = '3d00fd8c-27fa-4435-bcc9-c5d635beb319';
+    const pending = task('PENDING', employee());
+    db.housekeepingTask.findUnique.mockResolvedValueOnce(pending);
+    db.housekeepingTask.update.mockResolvedValue({
+      ...pending,
+      materialRequirements: [],
+    });
+    db.housekeepingMaterial.findMany.mockResolvedValue([
+      { id: secondMaterialId, status: 'ACTIVE' },
+    ]);
+
+    await service.replaceMaterials(
+      actor('HOUSEKEEPING', ['housekeeping:update']),
+      taskId,
+      { materials: [{ materialId: secondMaterialId, quantity: '2' }] },
+      {},
+    );
+
+    expect(
+      db.housekeepingTaskMaterialRequirement.deleteMany,
+    ).toHaveBeenCalledWith({ where: { taskId } });
+    expect(
+      db.housekeepingTaskMaterialRequirement.createMany,
+    ).toHaveBeenCalledWith({
+      data: [{ taskId, materialId: secondMaterialId, quantity: '2' }],
+    });
+    expect(db.housekeepingTaskTypeMaterial.deleteMany).not.toHaveBeenCalled();
+    expect(
+      audit.record.mock.calls.some(
+        ([input]: [{ action: string }]) =>
+          input.action === 'HOUSEKEEPING_TASK_MATERIALS_UPDATED',
+      ),
+    ).toBe(true);
+  });
+
+  it('rejects material replacement for non-pending tasks and inactive materials', async () => {
+    db.housekeepingTask.findUnique.mockResolvedValueOnce(
+      task('IN_PROGRESS', employee()),
+    );
     await expect(
-      service.createManual(
-        actor('FRONT_DESK', ['housekeeping:create']),
-        { accommodationUnitId: unitId, priority: 'NORMAL' },
+      service.replaceMaterials(
+        actor('HOUSEKEEPING', ['housekeeping:update']),
+        taskId,
+        { materials: [] },
         {},
       ),
     ).rejects.toBeInstanceOf(ConflictException);
+    expect(
+      db.housekeepingTaskMaterialRequirement.deleteMany,
+    ).not.toHaveBeenCalled();
+
+    db.housekeepingTask.findUnique.mockResolvedValueOnce(
+      task('PENDING', employee()),
+    );
+    db.housekeepingMaterial.findMany.mockResolvedValue([]);
+    await expect(
+      service.replaceMaterials(
+        actor('HOUSEKEEPING', ['housekeeping:update']),
+        taskId,
+        {
+          materials: [
+            {
+              materialId: '3d00fd8c-27fa-4435-bcc9-c5d635beb319',
+              quantity: '1',
+            },
+          ],
+        },
+        {},
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('starts from the saved snapshot and returns every shortage without issuing stock', async () => {
+    const firstMaterialId = 'd1e3d1f8-b3a5-46e8-86b6-6f0d7f58e8e4';
+    const secondMaterialId = '3d00fd8c-27fa-4435-bcc9-c5d635beb319';
+    const pending = {
+      ...task('PENDING', employee()),
+      materialRequirements: [
+        {
+          material: {
+            id: firstMaterialId,
+            sku: 'TOWEL',
+            name: 'Towel',
+            status: 'ACTIVE',
+            unit: { id: 'unit-1', code: 'PIECE', symbol: 'pc' },
+          },
+          quantity: new Prisma.Decimal('3'),
+        },
+        {
+          material: {
+            id: secondMaterialId,
+            sku: 'SOAP',
+            name: 'Soap',
+            status: 'ACTIVE',
+            unit: { id: 'unit-2', code: 'BOTTLE', symbol: 'btl' },
+          },
+          quantity: new Prisma.Decimal('4'),
+        },
+      ],
+    };
+    db.housekeepingTask.findUnique.mockResolvedValue(pending);
+    db.housekeepingMaterial.findMany.mockResolvedValue([
+      {
+        id: firstMaterialId,
+        sku: 'TOWEL',
+        name: 'Towel',
+        status: 'ACTIVE',
+        onHandQuantity: new Prisma.Decimal('1'),
+        unit: { code: 'PIECE', symbol: 'pc' },
+      },
+      {
+        id: secondMaterialId,
+        sku: 'SOAP',
+        name: 'Soap',
+        status: 'ACTIVE',
+        onHandQuantity: new Prisma.Decimal('2'),
+        unit: { code: 'BOTTLE', symbol: 'btl' },
+      },
+    ]);
+    const inventory = { createMovement: jest.fn() };
+    const serviceWithInventory = new HousekeepingService(
+      db as never,
+      audit as never,
+      undefined,
+      inventory as never,
+    );
+
+    let error: unknown;
+    try {
+      await serviceWithInventory.start(
+        actor('HOUSEKEEPING', ['housekeeping:update']),
+        taskId,
+        {},
+      );
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({
+      code: 'HOUSEKEEPING_TASK_MATERIAL_SHORTAGE',
+      shortages: [
+        {
+          materialId: firstMaterialId,
+          required: '3',
+          available: '1',
+          shortage: '2',
+        },
+        {
+          materialId: secondMaterialId,
+          required: '4',
+          available: '2',
+          shortage: '2',
+        },
+      ],
+    });
+    expect(inventory.createMovement).not.toHaveBeenCalled();
+    expect(db.housekeepingTask.update).not.toHaveBeenCalled();
+  });
+
+  it('issues the saved snapshot on successful start without rereading templates', async () => {
+    const materialId = 'd1e3d1f8-b3a5-46e8-86b6-6f0d7f58e8e4';
+    const pending = {
+      ...task('PENDING', employee()),
+      materialRequirements: [
+        {
+          material: {
+            id: materialId,
+            sku: 'TOWEL',
+            name: 'Towel',
+            status: 'ACTIVE',
+            unit: { id: 'unit-1', code: 'PIECE', symbol: 'pc' },
+          },
+          quantity: new Prisma.Decimal('3'),
+        },
+      ],
+    };
+    db.housekeepingTask.findUnique.mockResolvedValue(pending);
+    db.housekeepingMaterial.findMany.mockResolvedValue([
+      {
+        id: materialId,
+        sku: 'TOWEL',
+        name: 'Towel',
+        status: 'ACTIVE',
+        onHandQuantity: new Prisma.Decimal('5'),
+        unit: { code: 'PIECE', symbol: 'pc' },
+      },
+    ]);
+    db.housekeepingTask.update.mockResolvedValue({
+      ...pending,
+      status: 'IN_PROGRESS',
+    });
+    const inventory = {
+      createMovement: jest.fn().mockResolvedValue(undefined),
+    };
+    const serviceWithInventory = new HousekeepingService(
+      db as never,
+      audit as never,
+      undefined,
+      inventory as never,
+    );
+
+    await serviceWithInventory.start(
+      actor('HOUSEKEEPING', ['housekeeping:update']),
+      taskId,
+      {},
+    );
+
+    expect(inventory.createMovement).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        housekeepingTaskId: taskId,
+        lines: [{ materialId, quantity: '3' }],
+      }),
+      {},
+      db,
+    );
+    expect(db.housekeepingTaskTypeMaterial.findMany).not.toHaveBeenCalled();
+  });
+
+  it('issues only the missing room target while preserving task work supplies', async () => {
+    const materialId = 'd1e3d1f8-b3a5-46e8-86b6-6f0d7f58e8e4';
+    const material = {
+      id: materialId,
+      sku: 'TOWEL',
+      name: 'Towel',
+      kind: 'REUSABLE',
+      status: 'ACTIVE',
+      unit: { id: 'unit-1', code: 'PIECE', symbol: 'pc' },
+    };
+    const pending = {
+      ...task('PENDING', employee()),
+      materialRequirements: [{ material, quantity: new Prisma.Decimal('6') }],
+      roomMaterialTargets: [{ materialId, quantity: new Prisma.Decimal('4') }],
+    };
+    db.housekeepingTask.findUnique.mockResolvedValue(pending);
+    db.housekeepingMaterial.findMany.mockResolvedValue([
+      {
+        id: materialId,
+        sku: 'TOWEL',
+        name: 'Towel',
+        status: 'ACTIVE',
+        onHandQuantity: new Prisma.Decimal('5'),
+        unit: { code: 'PIECE', symbol: 'pc' },
+      },
+    ]);
+    db.housekeepingMaterialHolding.findMany.mockResolvedValue([
+      {
+        id: 'holding-1',
+        materialId,
+        quantity: new Prisma.Decimal('3'),
+        location: 'ROOM',
+        accommodationUnitId: unitId,
+        housekeepingTaskId: null,
+        material,
+      },
+    ]);
+    db.housekeepingTask.update.mockResolvedValue({
+      ...pending,
+      status: 'IN_PROGRESS',
+    });
+    const inventory = {
+      createMovement: jest.fn().mockResolvedValue(undefined),
+    };
+    const serviceWithInventory = new HousekeepingService(
+      db as never,
+      audit as never,
+      undefined,
+      inventory as never,
+    );
+
+    await serviceWithInventory.start(
+      actor('HOUSEKEEPING', ['housekeeping:update']),
+      taskId,
+      {
+        inspection: [
+          {
+            materialId,
+            usableQuantity: '1',
+            missingQuantity: '3',
+            damagedQuantity: '0',
+          },
+        ],
+      },
+      {},
+    );
+
+    expect(inventory.createMovement).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        lines: [{ materialId, quantity: '5' }],
+      }),
+      {},
+      db,
+    );
+  });
+
+  it('replenishes a room-target deficit before completing the task', async () => {
+    const materialId = 'd1e3d1f8-b3a5-46e8-86b6-6f0d7f58e8e4';
+    const material = {
+      id: materialId,
+      sku: 'PILLOW',
+      name: 'Pillow',
+      kind: 'REUSABLE',
+      status: 'ACTIVE',
+      unit: { id: 'unit-1', code: 'PIECE', symbol: 'pc' },
+    };
+    const inProgress = {
+      ...task('IN_PROGRESS', employee()),
+      materialRequirements: [{ material, quantity: new Prisma.Decimal('4') }],
+      roomMaterialTargets: [{ materialId, quantity: new Prisma.Decimal('4') }],
+    };
+    db.housekeepingTask.findUnique.mockResolvedValue(inProgress);
+    db.housekeepingMaterialHolding.findMany
+      .mockResolvedValueOnce([
+        {
+          id: 'task-holding',
+          materialId,
+          quantity: new Prisma.Decimal('4'),
+          location: 'ROOM',
+          accommodationUnitId: unitId,
+          housekeepingTaskId: taskId,
+        },
+      ])
+      .mockResolvedValueOnce([]);
+    db.housekeepingTask.update.mockResolvedValue({
+      ...inProgress,
+      status: 'COMPLETED',
+    });
+    const inventory = {
+      createMovement: jest.fn().mockResolvedValue(undefined),
+    };
+    const serviceWithInventory = new HousekeepingService(
+      db as never,
+      audit as never,
+      undefined,
+      inventory as never,
+    );
+
+    await serviceWithInventory.complete(
+      actor('HOUSEKEEPING', ['housekeeping:update']),
+      taskId,
+      {
+        dispositions: [
+          {
+            sourceHoldingId: 'task-holding',
+            type: 'RETURN_TO_STOCK',
+            quantity: '4',
+          },
+        ],
+      },
+      {},
+    );
+
+    expect(inventory.createMovement).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      expect.objectContaining({ type: 'RETURN_TO_STOCK' }),
+      {},
+      db,
+    );
+    expect(inventory.createMovement).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      expect.objectContaining({
+        type: 'ISSUE',
+        housekeepingTaskId: taskId,
+        destination: { location: 'ROOM', accommodationUnitId: unitId },
+        lines: [{ materialId, quantity: '4' }],
+      }),
+      {},
+      db,
+      { destinationHoldingTaskId: null },
+    );
+    expect(db.housekeepingTask.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'COMPLETED' }) as unknown,
+      }),
+    );
+  });
+
+  it('requires a complete room inspection before starting a room-target task', async () => {
+    const materialId = 'd1e3d1f8-b3a5-46e8-86b6-6f0d7f58e8e4';
+    db.housekeepingTask.findUnique.mockResolvedValue({
+      ...task('PENDING', employee()),
+      materialRequirements: [],
+      roomMaterialTargets: [{ materialId, quantity: new Prisma.Decimal('4') }],
+    });
+
+    let error: unknown;
+    try {
+      await service.start(
+        actor('HOUSEKEEPING', ['housekeeping:update']),
+        taskId,
+        {},
+      );
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({
+      code: 'HOUSEKEEPING_TASK_ROOM_INSPECTION_REQUIRED',
+      materialIds: [materialId],
+    });
+    expect(db.housekeepingTaskRoomInspection.createMany).not.toHaveBeenCalled();
+    expect(db.housekeepingTask.update).not.toHaveBeenCalled();
+  });
+
+  it('replays a task start with the same operation key without issuing twice', async () => {
+    const pending = task('PENDING', employee());
+    const started = task('IN_PROGRESS', employee());
+    const operationKey = 'd629857b-f83f-4a26-83c4-8da9ca947dc2';
+    db.housekeepingTask.findUnique
+      .mockResolvedValueOnce(pending)
+      .mockResolvedValueOnce(started);
+    db.housekeepingTask.update.mockResolvedValue(started);
+    db.housekeepingTaskOperation.findUnique.mockResolvedValueOnce(null);
+
+    await service.start(
+      actor('HOUSEKEEPING', ['housekeeping:update']),
+      taskId,
+      { operationKey, inspection: [] },
+      {},
+    );
+
+    const operationCall = (
+      db.housekeepingTaskOperation.create.mock.calls as unknown[][]
+    )[0]?.[0] as { data: unknown };
+    const operation = operationCall.data;
+    db.housekeepingTaskOperation.findUnique.mockResolvedValueOnce(operation);
+
+    const result = await service.start(
+      actor('HOUSEKEEPING', ['housekeeping:update']),
+      taskId,
+      { operationKey, inspection: [] },
+      {},
+    );
+
+    expect(result.status).toBe('IN_PROGRESS');
+    expect(db.housekeepingTask.update).toHaveBeenCalledTimes(1);
+    expect(db.housekeepingTaskOperation.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a stale start preview before issuing inventory or changing status', async () => {
+    db.housekeepingTask.findUnique.mockResolvedValue({
+      ...task('PENDING', employee()),
+      version: 2,
+    });
+    const inventory = {
+      createMovement: jest.fn().mockResolvedValue(undefined),
+    };
+    const serviceWithInventory = new HousekeepingService(
+      db as never,
+      audit as never,
+      undefined,
+      inventory as never,
+    );
+
+    let error: unknown;
+    try {
+      await serviceWithInventory.start(
+        actor('HOUSEKEEPING', ['housekeeping:update']),
+        taskId,
+        {
+          operationKey: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+          expectedVersion: 1,
+          inspection: [],
+        },
+        {},
+      );
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({
+      code: 'HOUSEKEEPING_TASK_STALE_VERSION',
+      expectedVersion: 1,
+      currentVersion: 2,
+    });
+    expect(inventory.createMovement).not.toHaveBeenCalled();
+    expect(db.housekeepingTask.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects stale completion and cancellation requests before settlement', async () => {
+    db.housekeepingTask.findUnique.mockResolvedValueOnce({
+      ...task('IN_PROGRESS', employee()),
+      version: 2,
+    });
+    let error: unknown;
+    try {
+      await service.complete(
+        actor('HOUSEKEEPING', ['housekeeping:update']),
+        taskId,
+        {
+          operationKey: 'c3ab3bd0-b136-45d3-a97d-c25c32cc7469',
+          expectedVersion: 1,
+          dispositions: [],
+        },
+        {},
+      );
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({
+      code: 'HOUSEKEEPING_TASK_STALE_VERSION',
+    });
+
+    db.housekeepingTask.findUnique.mockResolvedValueOnce({
+      ...task('PENDING', employee()),
+      version: 2,
+    });
+    error = undefined;
+    try {
+      await service.cancel(
+        actor('HOUSEKEEPING', ['housekeeping:cancel']),
+        taskId,
+        {
+          operationKey: '7df3616b-17ce-453b-8754-405011f62f5e',
+          expectedVersion: 1,
+          reason: 'Stale preview test',
+          dispositions: [],
+          verifyRoomReady: false,
+        },
+        {},
+      );
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({
+      code: 'HOUSEKEEPING_TASK_STALE_VERSION',
+    });
+    expect(db.housekeepingTask.update).not.toHaveBeenCalled();
   });
 });

@@ -22,6 +22,7 @@ describe('Housekeeping material routes (e2e)', () => {
     createMaterial: jest.fn(),
     updateMaterial: jest.fn(),
     listMovements: jest.fn(),
+    listHoldings: jest.fn(),
     getMovement: jest.fn(),
     createMovement: jest.fn(),
   };
@@ -54,6 +55,10 @@ describe('Housekeeping material routes (e2e)', () => {
       data: [],
       pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
     });
+    inventory.listHoldings.mockResolvedValue({
+      data: [],
+      pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
+    });
     inventory.getMovement.mockResolvedValue(
       HOUSEKEEPING_MATERIAL_MOVEMENT_EXAMPLE,
     );
@@ -71,6 +76,60 @@ describe('Housekeeping material routes (e2e)', () => {
       mustChangePassword: false,
       permissions,
     });
+
+  it('accepts creator-name and task filters for movement listing', async () => {
+    const read = await token(['housekeeping-inventory:read']);
+    const housekeepingTaskId = 'a6b4b1c3-1ebf-4f5f-9d4c-018d6dcfef6a';
+
+    await request(app.getHttpServer())
+      .get('/api/v1/housekeeping/material-movements')
+      .query({
+        housekeepingTaskId,
+        createdByName: '  Juan Dela Cruz  ',
+      })
+      .set('Authorization', `Bearer ${read}`)
+      .expect(200);
+
+    expect(inventory.listMovements).toHaveBeenCalledWith(
+      expect.objectContaining({
+        housekeepingTaskId,
+        createdByName: 'Juan Dela Cruz',
+        page: 1,
+        limit: 20,
+      }),
+    );
+  });
+
+  it('lists positive holdings for task and processing queues', async () => {
+    const read = await token(['housekeeping-inventory:read']);
+    const accommodationUnitId = '1c0a8b6e-1e8e-4fc9-9f44-96b0af2b7de6';
+    inventory.listHoldings.mockResolvedValueOnce({
+      data: [],
+      pagination: { page: 1, limit: 100, total: 0, totalPages: 0 },
+    });
+
+    await request(app.getHttpServer())
+      .get('/api/v1/housekeeping/material-holdings')
+      .query({
+        location: 'LAUNDRY',
+        accommodationUnitId,
+        page: 1,
+        limit: 100,
+      })
+      .set('Authorization', `Bearer ${read}`)
+      .expect(200)
+      .expect({
+        data: [],
+        pagination: { page: 1, limit: 100, total: 0, totalPages: 0 },
+      });
+
+    expect(inventory.listHoldings).toHaveBeenCalledWith({
+      location: 'LAUNDRY',
+      accommodationUnitId,
+      page: 1,
+      limit: 100,
+    });
+  });
 
   it('protects material catalog routes and separates management permissions', async () => {
     await request(app.getHttpServer())
@@ -92,7 +151,7 @@ describe('Housekeeping material routes (e2e)', () => {
         sku: 'DET-01',
         name: 'Detergent',
         kind: 'CONSUMABLE',
-        unitOfMeasure: 'LITER',
+        unitId: HOUSEKEEPING_MATERIAL_EXAMPLE.unit.id,
       })
       .expect(403);
   });
@@ -201,7 +260,11 @@ describe('Housekeeping material routes (e2e)', () => {
 
   it('rejects the retired material kind and accepts REUSABLE', async () => {
     const manage = await token(['housekeeping-inventory:manage']);
-    const body = { sku: 'TOWEL', name: 'Towel', unitOfMeasure: 'PIECE' };
+    const body = {
+      sku: 'TOWEL',
+      name: 'Towel',
+      unitId: HOUSEKEEPING_MATERIAL_EXAMPLE.unit.id,
+    };
     await request(app.getHttpServer())
       .post('/api/v1/housekeeping/materials')
       .set('Authorization', `Bearer ${manage}`)

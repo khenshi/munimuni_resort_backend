@@ -22,6 +22,11 @@ describe('Housekeeping routes (e2e)', () => {
     findOne: jest.fn(),
     assignees: jest.fn(),
     createManual: jest.fn(),
+    replaceMaterials: jest.fn(),
+    amendRequirements: jest.fn(),
+    startPreview: jest.fn(),
+    completionPreview: jest.fn(),
+    roomInventory: jest.fn(),
     claim: jest.fn(),
     assign: jest.fn(),
     start: jest.fn(),
@@ -78,6 +83,31 @@ describe('Housekeeping routes (e2e)', () => {
       pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
     });
     housekeeping.createManual.mockResolvedValue(HOUSEKEEPING_TASK_EXAMPLE);
+    housekeeping.replaceMaterials.mockResolvedValue(HOUSEKEEPING_TASK_EXAMPLE);
+    housekeeping.amendRequirements.mockResolvedValue(HOUSEKEEPING_TASK_EXAMPLE);
+    housekeeping.startPreview.mockResolvedValue({
+      taskId: HOUSEKEEPING_TASK_EXAMPLE.id,
+      version: 1,
+      status: 'PENDING',
+      canStart: true,
+      requiresInspection: false,
+      blockers: [],
+      materials: [],
+      roomTargets: [],
+      roomHoldings: [],
+    });
+    housekeeping.completionPreview.mockResolvedValue({
+      taskId: HOUSEKEEPING_TASK_EXAMPLE.id,
+      version: 1,
+      status: 'IN_PROGRESS',
+      canComplete: true,
+      blockers: [],
+      outstandingHoldings: [],
+    });
+    housekeeping.roomInventory.mockResolvedValue({
+      accommodationUnit: HOUSEKEEPING_TASK_EXAMPLE.accommodationUnit,
+      materials: [],
+    });
     housekeeping.claim.mockResolvedValue(HOUSEKEEPING_TASK_EXAMPLE);
     housekeeping.assign.mockResolvedValue(HOUSEKEEPING_TASK_EXAMPLE);
     housekeeping.start.mockResolvedValue(HOUSEKEEPING_TASK_EXAMPLE);
@@ -169,7 +199,31 @@ describe('Housekeeping routes (e2e)', () => {
       })
       .expect(201);
 
+    await request(app.getHttpServer())
+      .put(
+        `/api/v1/housekeeping/tasks/${HOUSEKEEPING_TASK_EXAMPLE.id}/materials`,
+      )
+      .set('Authorization', `Bearer ${await token(['housekeeping:update'])}`)
+      .send({ materials: [] })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .patch(
+        `/api/v1/housekeeping/tasks/${HOUSEKEEPING_TASK_EXAMPLE.id}/requirements`,
+      )
+      .set('Authorization', `Bearer ${await token(['housekeeping:update'])}`)
+      .send({ materials: [], reason: 'Approved shortage exception' })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post(
+        `/api/v1/housekeeping/tasks/${HOUSEKEEPING_TASK_EXAMPLE.id}/start-preview`,
+      )
+      .set('Authorization', `Bearer ${await token(['housekeeping:update'])}`)
+      .expect(200);
+
     const update = await token(['housekeeping:update']);
+    const operationKey = 'd629857b-f83f-4a26-83c4-8da9ca947dc2';
     await request(app.getHttpServer())
       .post(`/api/v1/housekeeping/tasks/${HOUSEKEEPING_TASK_EXAMPLE.id}/claim`)
       .set('Authorization', `Bearer ${update}`)
@@ -177,16 +231,67 @@ describe('Housekeeping routes (e2e)', () => {
     await request(app.getHttpServer())
       .post(`/api/v1/housekeeping/tasks/${HOUSEKEEPING_TASK_EXAMPLE.id}/start`)
       .set('Authorization', `Bearer ${update}`)
+      .send({ operationKey, inspection: [] })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(
+        `/api/v1/housekeeping/tasks/${HOUSEKEEPING_TASK_EXAMPLE.id}/completion-preview`,
+      )
+      .set('Authorization', `Bearer ${update}`)
       .expect(200);
     await request(app.getHttpServer())
       .post(
         `/api/v1/housekeeping/tasks/${HOUSEKEEPING_TASK_EXAMPLE.id}/complete`,
       )
       .set('Authorization', `Bearer ${update}`)
+      .send({ dispositions: [] })
       .expect(200);
     expect(housekeeping.claim).toHaveBeenCalled();
+    expect(housekeeping.replaceMaterials).toHaveBeenCalledWith(
+      expect.anything(),
+      HOUSEKEEPING_TASK_EXAMPLE.id,
+      { materials: [] },
+      expect.anything(),
+    );
+    expect(housekeeping.amendRequirements).toHaveBeenCalledWith(
+      expect.anything(),
+      HOUSEKEEPING_TASK_EXAMPLE.id,
+      { materials: [], reason: 'Approved shortage exception' },
+      expect.anything(),
+    );
+    expect(housekeeping.startPreview).toHaveBeenCalledWith(
+      expect.anything(),
+      HOUSEKEEPING_TASK_EXAMPLE.id,
+    );
+    expect(housekeeping.completionPreview).toHaveBeenCalledWith(
+      expect.anything(),
+      HOUSEKEEPING_TASK_EXAMPLE.id,
+    );
     expect(housekeeping.start).toHaveBeenCalled();
+    expect(housekeeping.start).toHaveBeenCalledWith(
+      expect.anything(),
+      HOUSEKEEPING_TASK_EXAMPLE.id,
+      { operationKey, inspection: [] },
+      expect.anything(),
+    );
     expect(housekeeping.complete).toHaveBeenCalled();
+  });
+
+  it('returns the unified room inventory view', async () => {
+    const read = await token(['housekeeping:read']);
+    await request(app.getHttpServer())
+      .get(
+        `/api/v1/housekeeping/rooms/${HOUSEKEEPING_TASK_EXAMPLE.accommodationUnit.id}/inventory`,
+      )
+      .set('Authorization', `Bearer ${read}`)
+      .expect(200)
+      .expect({
+        accommodationUnit: HOUSEKEEPING_TASK_EXAMPLE.accommodationUnit,
+        materials: [],
+      });
+    expect(housekeeping.roomInventory).toHaveBeenCalledWith(
+      HOUSEKEEPING_TASK_EXAMPLE.accommodationUnit.id,
+    );
   });
 
   it('requires assignment and cancellation permissions', async () => {

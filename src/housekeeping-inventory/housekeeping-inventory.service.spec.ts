@@ -5,7 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
-import { CreateHousekeepingMaterialMovementDto } from './dto/housekeeping-inventory.dto';
+import {
+  CreateHousekeepingMaterialMovementDto,
+  ListHousekeepingMaterialMovementsQueryDto,
+} from './dto/housekeeping-inventory.dto';
 import { HousekeepingInventoryService } from './housekeeping-inventory.service';
 
 const materialId = '0d4a8a2e-2a18-4e1f-b7dc-f9f6c53e4e2b';
@@ -47,13 +50,22 @@ type Line = {
 };
 
 function setup(kind: 'CONSUMABLE' | 'REUSABLE' = 'CONSUMABLE') {
+  const materialUnit = {
+    id: 'c63f2b54-69f7-4f4e-bb1a-8db3f0f6fb35',
+    code: 'PIECE',
+    symbol: 'pc',
+    isActive: true,
+    createdAt: now,
+    updatedAt: now,
+  };
   const material = {
     id: materialId,
     sku: 'TEST-01',
     name: 'Test material',
     description: null,
     kind,
-    unitOfMeasure: 'PIECE',
+    unitId: materialUnit.id,
+    unit: materialUnit,
     lowStockThreshold: new Prisma.Decimal(5),
     onHandQuantity: new Prisma.Decimal(0),
     inUseQuantity: new Prisma.Decimal(0),
@@ -103,6 +115,9 @@ function setup(kind: 'CONSUMABLE' | 'REUSABLE' = 'CONSUMABLE') {
       })),
   });
   const db = {
+    housekeepingMaterialUnit: {
+      findUnique: jest.fn().mockResolvedValue(materialUnit),
+    },
     housekeepingMaterial: {
       create: jest.fn().mockImplementation(() => materialView()),
       findUnique: jest.fn().mockImplementation(() => materialView()),
@@ -173,9 +188,11 @@ function setup(kind: 'CONSUMABLE' | 'REUSABLE' = 'CONSUMABLE') {
         }),
     },
     housekeepingTask: {
-      findUnique: jest
-        .fn()
-        .mockResolvedValue({ id: taskId, accommodationUnitId: roomId }),
+      findUnique: jest.fn().mockResolvedValue({
+        id: taskId,
+        accommodationUnitId: roomId,
+        status: 'IN_PROGRESS',
+      }),
     },
     accommodationUnit: {
       findUnique: jest.fn().mockResolvedValue({ id: roomId }),
@@ -247,7 +264,7 @@ describe('HousekeepingInventoryService', () => {
         sku: 'TEST-01',
         name: 'Test',
         kind: 'CONSUMABLE',
-        unitOfMeasure: 'PIECE',
+        unitId: 'c63f2b54-69f7-4f4e-bb1a-8db3f0f6fb35',
         lowStockThreshold: '0',
       },
       {},
@@ -312,6 +329,10 @@ describe('HousekeepingInventoryService', () => {
           sourceHoldingId: issue.lines[0].destinationHolding!.id,
         },
       ],
+    });
+    expect(laundry.lines[0].destinationHolding).toMatchObject({
+      location: 'LAUNDRY',
+      housekeepingTaskId: null,
     });
     f.reconcile();
     await f.issue('5', { location: 'ROOM', accommodationUnitId: roomId });
@@ -454,6 +475,7 @@ describe('HousekeepingInventoryService', () => {
     f.db.housekeepingTask.findUnique.mockResolvedValue({
       id: taskId,
       accommodationUnitId: otherRoomId,
+      status: 'IN_PROGRESS',
     });
     await expect(
       f.post({
@@ -476,6 +498,48 @@ describe('HousekeepingInventoryService', () => {
       housekeepingTaskId: taskId,
     });
     f.reconcile();
+  });
+
+  it('does not attach processing holdings to the housekeeping task', async () => {
+    const f = setup('REUSABLE');
+    await f.stockIn();
+    const issued = await f.issue('2', {
+      location: 'ROOM',
+      accommodationUnitId: roomId,
+    });
+    const sourceHoldingId = issued.lines[0].destinationHolding!.id;
+
+    const moved = await f.post({
+      type: 'TRANSFER',
+      housekeepingTaskId: taskId,
+      destination: { location: 'LAUNDRY' },
+      lines: [{ materialId, quantity: '1', sourceHoldingId }],
+    });
+
+    expect(moved.lines[0].destinationHolding).toMatchObject({
+      location: 'LAUNDRY',
+      housekeepingTaskId: null,
+    });
+  });
+
+  it('rejects issuing new material against a completed or cancelled task', async () => {
+    const f = setup();
+    await f.stockIn();
+    for (const status of ['COMPLETED', 'CANCELLED'] as const) {
+      f.db.housekeepingTask.findUnique.mockResolvedValueOnce({
+        id: taskId,
+        accommodationUnitId: roomId,
+        status,
+      });
+      await expect(
+        f.post({
+          type: 'ISSUE',
+          housekeepingTaskId: taskId,
+          destination: { location: 'ROOM', accommodationUnitId: roomId },
+          lines: [{ materialId, quantity: '1' }],
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    }
   });
 
   it('rejects inactive material operations and deactivation with either balance', async () => {
@@ -612,5 +676,110 @@ describe('housekeeping movement validation', () => {
         lines: [{ materialId, quantity: '1', sourceHoldingId: randomUUID() }],
       }),
     ).toBe(false);
+  });
+});
+
+describe('housekeeping movement creator-name filtering', () => {
+  const list = async (input: {
+    createdByName?: string;
+    housekeepingTaskId?: string;
+  }) => {
+    let capturedWhere:
+      Prisma.HousekeepingMaterialMovementWhereInput | undefined;
+    const findMany = jest
+      .fn()
+      .mockImplementation(
+        (args: { where: Prisma.HousekeepingMaterialMovementWhereInput }) => {
+          capturedWhere = args.where;
+          return Promise.resolve([]);
+        },
+      );
+    const count = jest.fn().mockResolvedValue(0);
+    const db = {
+      housekeepingMaterialMovement: { findMany, count },
+      $transaction: jest
+        .fn()
+        .mockImplementation((operations: Promise<unknown>[]) =>
+          Promise.all(operations),
+        ),
+    };
+    const service = new HousekeepingInventoryService(
+      db as never,
+      { record: jest.fn() } as never,
+    );
+    const query = ListHousekeepingMaterialMovementsQueryDto.schema.parse(input);
+
+    await service.listMovements(query);
+
+    if (!capturedWhere) throw new Error('Movement query was not captured');
+    return capturedWhere;
+  };
+
+  it('matches first names case-insensitively', async () => {
+    const where = await list({ createdByName: 'juan' });
+    expect(where.createdBy).toEqual({
+      is: {
+        AND: [
+          {
+            OR: [
+              { firstName: { contains: 'juan', mode: 'insensitive' } },
+              { lastName: { contains: 'juan', mode: 'insensitive' } },
+            ],
+          },
+        ],
+      },
+    });
+  });
+
+  it('matches every word against either first or last name for last and full names', async () => {
+    const lastNameWhere = await list({ createdByName: 'Dela Cruz' });
+    expect(
+      (lastNameWhere.createdBy as { is: { AND: unknown[] } }).is.AND,
+    ).toEqual([
+      {
+        OR: [
+          { firstName: { contains: 'Dela', mode: 'insensitive' } },
+          { lastName: { contains: 'Dela', mode: 'insensitive' } },
+        ],
+      },
+      {
+        OR: [
+          { firstName: { contains: 'Cruz', mode: 'insensitive' } },
+          { lastName: { contains: 'Cruz', mode: 'insensitive' } },
+        ],
+      },
+    ]);
+    const where = await list({ createdByName: 'Juan Dela Cruz' });
+    expect((where.createdBy as { is: { AND: unknown[] } }).is.AND).toHaveLength(
+      3,
+    );
+  });
+
+  it('trims valid names and rejects empty or oversized values', () => {
+    expect(
+      ListHousekeepingMaterialMovementsQueryDto.schema.parse({
+        createdByName: '  Juan  ',
+      }).createdByName,
+    ).toBe('Juan');
+    expect(
+      ListHousekeepingMaterialMovementsQueryDto.schema.safeParse({
+        createdByName: '   ',
+      }).success,
+    ).toBe(false);
+    expect(
+      ListHousekeepingMaterialMovementsQueryDto.schema.safeParse({
+        createdByName: 'x'.repeat(151),
+      }).success,
+    ).toBe(false);
+  });
+
+  it('combines creator-name and housekeeping-task filters', async () => {
+    const where = await list({
+      housekeepingTaskId: taskId,
+      createdByName: 'Juan Dela Cruz',
+    });
+    expect(where.housekeepingTaskId).toBe(taskId);
+    const creator = where.createdBy as { is: { AND: unknown[] } };
+    expect(Array.isArray(creator.is.AND)).toBe(true);
   });
 });

@@ -44,6 +44,8 @@ describe('Seed responsibilities and reset guards', () => {
       role: { upsert: jest.fn().mockResolvedValue({ id: 'role' }) },
       rolePermission: { createMany: jest.fn() },
       resortSetting: { upsert: jest.fn() },
+      housekeepingMaterialUnit: { upsert: jest.fn() },
+      housekeepingTaskType: { upsert: jest.fn() },
       user: { create: jest.fn() },
       reservation: { create: jest.fn() },
     };
