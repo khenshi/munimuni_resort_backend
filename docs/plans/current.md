@@ -1,444 +1,450 @@
 # Active Plan
 
-## Draft: Housekeeping Task Types and Inventory-Driven Execution
-
-**Status:** Decisions accepted; implementation not started.
-
-### Objective
-
-Extend the existing checkout-generated and manual housekeeping tasks with
-configurable task types, task-type inventory defaults, room-specific additions,
-and task-linked inventory execution without double deductions or silently
-changing historical work.
-
-### Current baseline
-
-- Checkout already creates or reuses one housekeeping task per distinct
-  currently occupied accommodation unit.
-- `HousekeepingTask.source` currently distinguishes `CHECKOUT` and `MANUAL`.
-- `PENDING` and `IN_PROGRESS` are the open states, with a database constraint
-  allowing only one open task per accommodation unit.
-- Task start currently changes only task status and timestamps; it does not
-  issue inventory.
-- Inventory already has transactional movements, room/task holdings, source
-  holding validation, and idempotency keys.
-- Any open housekeeping task currently blocks check-in with `UNIT_NOT_CLEAN`.
-
-### Recommended classification decision
-
-Keep provenance and work classification as separate concepts:
-
-- Preserve the existing `source` contract as `CHECKOUT` or `MANUAL` for now.
-  Do not collapse `CHECKOUT` into a generic `AUTO`; the trigger matters for
-  audit, filtering, and future scheduled/system-created work.
-- Add a database-backed, configurable `taskType` relation seeded initially with
-  records such as `POST_CHECKOUT`, `ROUTINE_CLEANING`, `DEEP_CLEANING`, and
-  `GENERAL`; do not implement task types as a TypeScript or Prisma enum.
-- Do not remove `source` unless the API is intentionally versioned and the
-  frontend no longer needs to distinguish why the task was created.
-- Existing `CHECKOUT` tasks migrate to `POST_CHECKOUT`. Existing `MANUAL`
-  tasks should migrate to a neutral `GENERAL` type with no inventory defaults;
-  do not retroactively assign routine-cleaning materials to historical tasks.
-
-This keeps the smallest compatible change: `source` answers “how did this task
-enter the system?” and `taskType` answers “what work is this task for?”
-
-### Accepted product decisions
-
-1. Allow multiple open tasks to be stacked for the same accommodation unit.
-   Each task has its own type, source, assignee, lifecycle, requirements, and
-   inventory movements.
-2. Keep `source` as `CHECKOUT` or `MANUAL` and add a separate configurable
-   `taskType`. Do not replace source with generic `AUTO`/`MANUAL` or remove it.
-3. Checkout creates the post-checkout task even when inventory is unavailable.
-   Inventory is resolved when work starts; the task remains pending until its
-   required issue succeeds.
-4. Completing a task opens an inventory-reconciliation prompt. The user chooses
-   what happens to outstanding holdings: return to stock, consume, transfer to
-   laundry/maintenance, or dispose with a reason.
-5. Only administrators can configure task types, default inventory, and
-   room-specific additions. Housekeepers execute and reconcile tasks.
-6. Every task type blocks check-in while it is open. Any `PENDING` or
-   `IN_PROGRESS` task for the room produces `UNIT_NOT_CLEAN`.
-7. Administrators can create and manage unit-of-measure types. Materials and
-   task requirements select an active unit from this catalog instead of using
-   arbitrary free text.
-
-The implementation will use atomic failure for a start that cannot issue all
-required inventory. It will not allow partial initial issuance or completion
-while the task's outstanding holdings are left without an explicit disposition.
-
-### Implementation plan
-
-#### Part 1 — Task-type catalog and configuration contract
-
-Files expected to change:
-
-- `prisma/schema.prisma`
-- a new migration under `prisma/migrations/`
-- `src/housekeeping/dto/housekeeping.dto.ts`
-- `src/housekeeping/housekeeping.controller.ts`
-- `src/housekeeping/housekeeping.service.ts`
-- `src/housekeeping/housekeeping.module.ts`
-- `prisma/identity-definitions.ts`
-- `src/housekeeping/housekeeping.examples.ts`
-
-Add:
-
-- `HousekeepingTaskType` with immutable code, display name, active status,
-  default priority, and the selected check-in-blocking policy;
-- task-type inventory defaults keyed by material and decimal quantity;
-- room-specific inventory requirements keyed by accommodation unit;
-- a controlled unit-of-measure catalog with admin-managed types such as
-  `PIECE`, `SET`, `BOTTLE`, `BOX`, `LITER`, or resort-specific units;
-- manager/admin-only create, update, deactivate, and read routes;
-- no deletion of task types or configured materials once referenced.
-
-Seeded task types are initial catalog data, not fixed application code. The
-application may depend on the stable seeded `POST_CHECKOUT` code for automatic
-checkout creation, while administrators can add, rename, activate, or
-deactivate other task types through protected catalog routes. Codes remain
-immutable and referenced task types are never deleted.
-
-Replace the current one-open-task-per-unit unique index with ordinary task
-indexes. Preserve filtering for open tasks and make the check-in query reject a
-room when any open task remains. Add a stable duplicate guard for the generated
-checkout task for the same reservation and accommodation unit; stacking must not
-turn a retried checkout into duplicate post-checkout tasks.
-
-Configuration must reject inactive materials, inactive units of measure, zero or
-negative quantities, duplicate material lines, and incompatible unit data.
-Unit codes are immutable and normalized to uppercase; display names may be
-edited prospectively. Referenced units are deactivated rather than deleted.
-
-Add admin-only unit-of-measure operations:
-
-- list active and inactive unit types;
-- create a unit code and display name;
-- update a display name or status, but never change the code;
-- prevent deactivation when it would make a new material or configuration
-  invalid, while preserving the unit on existing materials and historical task
-  requirements.
-
-The initial catalog is seeded with common count, package, and volume units. A
-custom resort unit can be added without a code deployment. Unit conversion is
-out of scope: one material and its task requirements use one canonical unit.
-
-#### Part 2 — Task-instance requirement snapshots
-
-Add a task-level requirement table rather than reading templates dynamically.
-At task creation:
-
-1. Load the task-type defaults.
-2. Load the room-specific additions.
-3. Merge by material ID, adding quantities when the same material appears in
-   both sources.
-4. Snapshot material ID, quantity, unit-of-measure code, and requirement origin
-   onto the task.
-
-Template or room changes must not rewrite existing tasks. Multi-room checkout
-creates one post-checkout task and one independent requirement snapshot per
-occupied room, while other existing tasks for the same room remain separate.
-
-#### Part 3 — Checkout and manual task creation
-
-Update `createCheckoutTasks` so the existing transactional behavior remains:
-
-- one task per distinct occupied room;
-- a new post-checkout task even when other open tasks already exist;
-- no duplicate post-checkout task for the same reservation and room;
-- `source: CHECKOUT` and `taskType: POST_CHECKOUT` for a new checkout task;
-- requirement snapshot created in the same transaction;
-- no inventory deduction at checkout.
-
-Do not reuse or silently convert an existing manual task. A pending manual task,
-an in-progress manual task, and a post-checkout task are separate stack entries.
-The existing room-level open-task conflict response must be removed or replaced
-with the new duplicate-checkout guard.
-
-Manual task creation must choose a task type or use the approved neutral/default
-type. It must snapshot requirements at creation.
-
-#### Part 4 — Atomic start and initial inventory issue
-
-Extend the existing task-start transaction so it:
-
-1. Locks the task and required materials in deterministic order.
-2. Verifies all required materials are active and available.
-3. Posts one idempotent initial `ISSUE` movement for the task requirements.
-4. Creates room holdings linked to the task.
-5. Changes the task to `IN_PROGRESS` only if all inventory work succeeds.
-
-If any required material is short, task creation is unaffected, but start fails
-atomically with a visible shortage and the task remains `PENDING`. Admin stock
-receipt/adjustment or an explicitly authorized requirement change must resolve
-the shortage before retrying start.
-
-Automatic retries must return the same result without issuing the initial
-requirements twice. A task already marked `IN_PROGRESS` must verify that its
-initial issue exists rather than blindly issuing again.
-
-#### Part 5 — Additional use and reconciliation
-
-Use the existing movement model with stricter task linkage for task-related
-actions:
-
-- additional material from stock: `ISSUE`;
-- unused material: `RETURN_TO_STOCK`;
-- used consumables: `CONSUME`;
-- reusable items sent for processing: `TRANSFER`;
-- lost or damaged items: `DISPOSE` with a reason.
-
-Keep `ADJUSTMENT_IN` and `ADJUSTMENT_OUT` for manager stock corrections, not
-ordinary housekeeping usage. Additional material used during work is an
-explicit task-linked issue and must not be hidden inside a generic adjustment.
-
-Replace the current completion-without-inventory behavior with a completion
-reconciliation flow:
-
-1. The frontend opens a disposition prompt for every outstanding task holding.
-2. The user supplies exact quantities and dispositions for each holding.
-3. The backend validates that the full outstanding quantity is covered exactly.
-4. The backend posts the required return, consume, transfer, and disposal
-   movements and marks the task `COMPLETED` in one transaction.
-
-The prompt may support partial dispositions across multiple destinations, but
-the task cannot complete while any quantity remains undisposed. If a task must
-finish before inventory is physically returned, add a separate reconciliation
-status rather than silently leaving the task financially/physically open.
-
-Add explicit cancellation behavior. Cancellation must not silently restore,
-consume, or discard issued holdings. Require reconciliation before cancellation,
-or use a separate authorized cancellation-resolution flow that records the
-disposition in the same transaction.
-
-#### Part 6 — Unit-of-measure catalog and integration
-
-Make the controlled unit catalog below a first-class dependency of materials,
-task templates, room requirements, and task snapshots:
-
-- task templates and room requirements use the material's canonical unit code;
-- task requirements snapshot that unit code;
-- material unit changes are blocked once the material is referenced by a task
-  template or room requirement, even if it has no stock movement yet;
-- material creation and update use the active unit catalog and expose the
-  selected unit as a dropdown value in the frontend;
-- the unit catalog has its own DTOs, service methods, protected routes, seed
-  data, Swagger examples, and focused tests;
-- no automatic conversion is introduced.
-
-#### Part 7 — Verification and handoff
-
-Add focused service and E2E coverage for:
-
-- source/type response compatibility;
-- migration of existing checkout/manual tasks;
-- multiple open tasks for one room and check-in blocking while any remain;
-- multi-room checkout and independent task requirements;
-- default-plus-room quantity merging;
-- template changes not rewriting existing tasks;
-- existing open manual task behavior;
-- insufficient stock and atomic rollback;
-- concurrent starts of tasks using the same material;
-- repeated start requests and duplicate movement prevention;
-- start with insufficient stock and later retry after stock resolution;
-- completion prompt validation and atomic return/consume/transfer/disposal;
-- cancellation with outstanding holdings;
-- check-in blocking while any stacked task remains open;
-- permissions and inactive configuration data.
-
-Update the canonical housekeeping frontend guide, Swagger examples, seed/reset
-fixtures, and the active plan together. Run `npx prisma generate`, focused
-housekeeping tests, the approved disposable-database migration/concurrency
-checks, `npm run lint`, `npm run build`, and `git diff --check`.
-
-### Explicitly out of scope
-
-- supplier purchasing and purchase orders;
-- cost accounting or valuation;
-- barcode/expiry tracking;
-- automatic unit conversion or cross-unit quantity normalization;
-- payroll or staff scheduling changes;
-- automatic task prioritization or dependency ordering between stacked tasks.
-
-## Controlled Units of Measure for Housekeeping Inventory
-
-**Status:** Planned; implementation not started.
-
-### Objective
-
-Replace free-text housekeeping-material units with a controlled, dropdown-backed
-catalog. Authorized inventory managers may add resort-specific units, while
-material creation and updates accept only active catalog entries.
-
-### Current behavior and constraints
-
-- `HousekeepingMaterial.unitOfMeasure` is currently a free-form uppercase string
-  accepted by the create and update Zod DTOs.
-- The database stores it as `VARCHAR(32)`.
-- Material, holding, and movement quantities are decimal strings, and movement
-  arithmetic does not convert between units.
-- Existing API responses expose the unit as `unitOfMeasure`, including movement
-  lines. Preserve that response field and use the catalog code as its value.
-- Existing examples and test fixtures use values such as `PIECE`, `LITER`, and
-  `BOTTLE`.
-- The existing `housekeeping-inventory:manage` permission already covers
-  creating and updating materials. Do not introduce a new role or permission
-  for this milestone.
-
-### Product decisions
-
-1. Use a database-backed unit catalog instead of a hardcoded TypeScript/Prisma
-   enum. This keeps the form controlled without requiring a deployment for a
-   resort-specific unit such as `SACK` or `CANISTER`.
-2. Each unit has an immutable uppercase `code`, a display `name`, and an
-   `ACTIVE`/`INACTIVE` status. Units are deactivated, never deleted.
-3. Seed an initial catalog containing at least `PIECE`, `SET`, `PAIR`, `BOTTLE`,
-   `BOX`, `PACK`, `BAG`, `ROLL`, `LITER`, and `KILOGRAM`.
-4. A material uses exactly one unit code. Do not add conversion factors or
-   cross-unit arithmetic in this milestone; users must count a material
-   consistently in its selected unit.
-5. A material may change units only before its first stock movement. Once
-   movement history exists, the unit is immutable even if current stock returns
-   to zero, so historical quantities remain interpretable.
-6. Existing materials retain their current codes during migration. Unknown
-   existing values must be reported and resolved before the foreign-key
-   constraint is added; do not silently rename or discard historical data.
-
-### API and data design
-
-#### Expand
-
-- Add a `HousekeepingMaterialUnit` model and status enum to
-  `prisma/schema.prisma`.
-- Keep `HousekeepingMaterial.unitOfMeasure` mapped to the existing database
-  column and relate it to the catalog's unique `code`, preserving the current
-  public API shape.
-- Add migration
-  `prisma/migrations/20261030040000_housekeeping_material_units/migration.sql`
-  to:
-  - create the unit status enum and catalog table;
-  - insert the initial seed units idempotently;
-  - normalize existing unit values to the current uppercase representation;
-  - verify every existing material maps to a catalog code;
-  - add the foreign key only after the data check succeeds.
-- Add an idempotent TypeScript seed path in `prisma/foundation-seed.ts` (and
-  ensure `prisma/reset-testing.ts` recreates the units after its table reset)
-  so fresh development/test databases do not depend only on migration data.
-
-#### Catalog endpoints
-
-Add routes under `housekeeping/material-units` in the existing housekeeping
-inventory module:
-
-- `GET /housekeeping/material-units` — list active units for dropdowns; users
-  with `housekeeping-inventory:read` can read them.
-- `POST /housekeeping/material-units` — create a unit; require
-  `housekeeping-inventory:manage`.
-- `PATCH /housekeeping/material-units/:id` — update display name or status;
-  code remains immutable; require `housekeeping-inventory:manage`.
-- No delete endpoint.
-
-Use the existing controller/service/module files unless the implementation
-proves a separate service is necessary:
-
-- `src/housekeeping-inventory/housekeeping-inventory.controller.ts`
-- `src/housekeeping-inventory/housekeeping-inventory.service.ts`
-- `src/housekeeping-inventory/housekeeping-inventory.module.ts`
-- `src/housekeeping-inventory/dto/housekeeping-inventory.dto.ts`
-- `src/housekeeping-inventory/housekeeping-inventory.examples.ts`
-
-#### Material validation
-
-- Replace the current arbitrary-string acceptance in the create/update DTO
-  boundary with the existing string code format plus service-side catalog
-  validation, because active/inactive state is database-backed.
-- Reject unknown or inactive codes for new materials and unit changes with a
-  structured validation/conflict response.
-- Permit an existing material to remain readable when its unit is later
-  deactivated, but do not allow a material to switch to an inactive unit.
-- In the update service, lock the material, detect whether any movement history
-  exists, and reject unit changes after the first movement.
-- Keep all existing quantity, holding, movement, idempotency, and audit rules
-  unchanged.
-
-### Test and fixture work
-
-Update or add focused coverage in:
-
-- `src/housekeeping-inventory/housekeeping-inventory.service.spec.ts`
-  - catalog list/create/update behavior;
-  - duplicate code rejection;
-  - inactive/unknown code rejection;
-  - unit immutability after movement history;
-  - preservation of an inactive unit on an existing material.
-- `test/housekeeping-inventory.e2e-spec.ts`
-  - route authentication and permission gates;
-  - dropdown catalog response;
-  - material requests using valid and invalid unit codes;
-  - catalog status and material-update conflicts.
-- `src/housekeeping-inventory/housekeeping-inventory.examples.ts`
-  - catalog Swagger examples and unchanged material/movement examples.
-- `prisma/reset-testing.ts`
-  - seeded units and at least one material per representative unit family.
-
-Add migration/data assertions for:
-
-- all pre-existing `unit_of_measure` values mapping to catalog codes;
-- no material referencing an inactive or missing unit after migration;
-- rerunning the seed being harmless;
-- rollback preserving the original string column and material quantities.
-
-### Frontend contract handoff
-
-After backend verification, update or create the canonical guide at
-`docs/frontend-integrations/housekeeping-inventory.md` with:
-
-- the unit-catalog endpoint and response shape;
-- material form dropdown behavior;
-- manager-only unit creation/deactivation behavior;
-- the rule that a material's unit cannot change after movement history;
-- the fact that no automatic conversion is supported.
-
-The frontend should display the catalog `name` and submit the immutable `code`.
-It should not allow arbitrary free-text unit values.
-
-### Verification sequence
-
-1. Run the focused DTO, service, and controller tests while implementing.
-2. Run `npx prisma generate` after schema changes.
-3. Run the migration against an explicitly approved disposable test database,
-   then inspect catalog rows, existing material references, and the foreign key.
-4. Run the focused housekeeping E2E suite against that database.
-5. Run `npm run lint`, `npm run build`, and the relevant housekeeping tests.
-6. Run `git diff --check` and review the final diff for API compatibility,
-   migration idempotency, and unrelated changes.
-
-### Rollback and release boundary
-
-- Release first with the catalog table, seeded codes, API validation, and
-  existing `unitOfMeasure` response shape together; do not deploy a frontend
-  dropdown before the catalog endpoint is available.
-- If a mixed-version deployment is possible, the old client can continue
-  sending existing string codes because the public field is unchanged.
-- Roll back application code before considering database rollback. Do not drop
-  the catalog table or foreign key automatically; that is a separately
-  authorized destructive migration and would remove the new validation guard.
-- Do not add unit conversion, supplier/purchasing workflows, cost tracking,
-  barcode support, or inventory reporting changes in this milestone.
-
-### Definition of done
-
-- Existing materials and historical movements remain readable with unchanged
-  quantities and API field names.
-- New and edited materials can select only active catalog units.
-- Authorized managers can create and deactivate units without deleting history.
-- Unit changes are blocked after the first movement.
-- Migration, seed, DTO, service, controller, Swagger examples, tests, and the
-  frontend integration guide agree on the same unit-code contract.
-- Focused tests, lint, build, migration checks, and diff checks pass.
+## Unified Housekeeping and Room Inventory
+
+**Status:** Implementation in progress; catalog, room-standard, stacking, and
+completion-settlement foundations are implemented. **Implementation:**
+Milestones 1–2 and the task-level snapshot slice of milestone 3 are implemented
+in the backend. This includes task-type wiring, stacked checkout creation,
+one-in-progress room enforcement, creation-time material snapshots, pending
+snapshot replacement, shortage-safe snapshot-based issue on start, and the
+frontend integration guide. It now also includes read-only start/completion
+previews, a unified room-inventory read model, saved room-target deltas,
+cancellation settlement, replacement-task creation, and administrator readiness
+verification. Persisted confirmed-usable inspection and operation replay are
+implemented. Backend processing holdings, administrator requirement amendments,
+and automatic room-target reconciliation are now implemented. Frontend
+rendered workflow proof and deployment verification remain pending by scope.
+This consolidated plan replaces the earlier overlapping drafts.
+
+### Confirmed snapshot policy
+
+Room-standard and physical-room-addition materials are included for
+`POST_CHECKOUT`, `ROUTINE_CLEANING`, and `DEEP_CLEANING`. `GENERAL` excludes
+room contents and uses only its task-type work-supply template. This behavior
+is stored as a task-type configuration flag so future task types are not
+hard-coded. Task-type work-supply materials remain included through their
+existing templates.
+
+### Goal and scope
+
+One task workspace supports room inspection, supplies, room replenishment,
+exceptions, completion, and inventory history. Existing material movements and
+holdings remain the stock authority. Admin configuration defines expected
+contents; templates and task snapshots are not stock balances.
+
+Deliver the backend contracts and frontend handoff in this repository. Building
+the room board, room-type tables, and task dialogs belongs to the admin frontend
+workspace and is a separate implementation milestone.
+
+### Final decisions
+
+- Task types are database records, initially seeded with POST_CHECKOUT,
+  ROUTINE_CLEANING, DEEP_CLEANING, and GENERAL. Preserve source CHECKOUT/MANUAL.
+  Codes are immutable; names are editable. Protect POST_CHECKOUT from retirement.
+- Units are database records, initially seeded with PIECE, SET, PAIR, BOTTLE,
+  BOX, PACK, BAG, ROLL, LITER, and KILOGRAM. Admins can add custom units.
+- ADMIN/SUPERADMIN alone configure catalogs, room standards, and defaults.
+  Operational readers may list active types/units; existing action permissions
+  and staff/department scope still apply to execution.
+- Multiple pending tasks may stack per physical room; only one IN_PROGRESS
+  task per room. Every open task blocks check-in.
+- Checkout creates a separate task per occupied room, regardless of other
+  tasks or stock shortages. No stock reservation or deduction at creation.
+- Task creation snapshots the applicable task-type supplies, room standards,
+  and physical-room additions into task-level material requirements. Later
+  template or configuration changes do not rewrite existing tasks.
+- Pending task requirements may be replaced through a task-scoped materials
+  endpoint. The replacement does not change the task-type or room templates.
+- Starting issues all required stock atomically. A shortage keeps the task
+  pending until receipt of stock or an audited admin requirement amendment.
+- Completion includes a disposition review: consume, return, keep in room,
+  transfer, or authorized disposal. Laundry returns may follow completion.
+- Cancellation accounts for issued stock and creates replacement blocking work,
+  unless an admin explicitly verifies room readiness with a reason.
+- No automatic unit conversion, partial initial issue, silent substitutions,
+  recurring scheduler, purchasing, payroll, valuation, or guest damage billing.
+
+### Room-type standard inventory
+
+Add a Standard Room Inventory table to each accommodation type. Example:
+
+| Material   | Standard quantity | Canonical unit |
+| ---------- | ----------------- | -------------- |
+| Pillow     | 4                 | PIECE          |
+| Blanket    | 2                 | PIECE          |
+| Bath towel | 4                 | PIECE          |
+
+Physical rooms inherit these standards. An admin may add room-specific quantities;
+effective target = type standard + room addition, grouped by material.
+For this milestone additions cannot subtract or override the type standard.
+If a room needs a lower standard, correct its type or defer an explicit override
+feature. Removing an unused configuration line is allowed and audited; this
+does not delete the material, movement history, or prior task snapshots.
+
+Persist type standards separately from physical room holdings. Return expected,
+recorded, and confirmed-usable quantities separately. Quantity alone does not
+establish cleanliness. Do not treat amenities/catalog labels as tracked stock
+or automatically create stock when a standard is configured.
+
+Cleaning supplies belong to task-type work-supply templates, with additions
+scoped by room and task type. Example: 0.25 L detergent is a task supply;
+four pillows is a room target. Reject the same material being counted as both
+purposes in one task configuration to prevent duplicate issuance.
+
+A standard edit applies to future task snapshots. Display current-standard
+differences for rooms, but perform no automatic stock movement or check-in block
+solely because an admin changed the standard. Existing tasks use their saved
+version; explicit pending-task refresh requires admin confirmation and audit.
+Changing a physical room's accommodation type must preserve holdings, display
+the target difference, and use the existing booking-safe type-change rules.
+
+### Canonical data and constraints
+
+Add the following model responsibilities to prisma/schema.prisma. Names below
+are implementation targets, not additional feature modules:
+
+| Model                                | Responsibility and uniqueness                                                                        |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| HousekeepingMaterialUnit             | ID, immutable unique code, optional symbol, active status, timestamps                                |
+| HousekeepingTaskType                 | ID, immutable unique code, name, status, default priority                                            |
+| AccommodationTypeMaterialStandard    | Type/material unique pair; positive target quantity                                                  |
+| AccommodationUnitMaterialAddition    | Room/material unique pair; positive additional quantity                                              |
+| HousekeepingTaskTypeMaterial         | Task type/material unique pair; work-supply quantity                                                 |
+| HousekeepingUnitTaskMaterialAddition | Room/task type/material unique triple; additional work supplies                                      |
+| HousekeepingTaskMaterialRequirement  | Task/material unique pair; snapshotted quantity used by task start                                   |
+| HousekeepingTaskRoomMaterialTarget   | Task/material unique pair; snapshotted room target used for delta issue                              |
+| HousekeepingTaskRoomInspection       | Task/material unique pair; committed usable, missing, and damaged room count                         |
+| HousekeepingTaskDisposition          | Completion operation, source holding, quantity, disposition, and movement reference where applicable |
+| HousekeepingTaskOperation            | Persisted operation identity, intent fingerprint, actor, and replay record for task mutations       |
+
+Add task type, version, and legacy handling fields to HousekeepingTask. Snapshot
+task type name/code and default priority when created. Snapshot room targets and
+work supplies together, using one consistent configuration version.
+Persist one `HousekeepingTaskMaterialRequirement` row per task/material with
+three-decimal quantity. Do not store source metadata on the row. Existing
+pending tasks may be backfilled once; completed and already-started tasks must
+not be changed.
+Store room inspection decisions with the task start transaction; an
+uncommitted preview is advisory, never an inventory write. Every room target
+must be accounted for as usable, missing, or damaged before start. Missing and
+damaged counts are inspection facts and do not silently create disposal or
+adjustment movements.
+
+Replace the one-open-task-per-room index with a partial unique index for
+IN_PROGRESS. Add checkout uniqueness for CHECKOUT/reservation/room, preserving
+manual task stacking. Detect legacy duplicate checkout identities before adding
+the constraint; report conflicts rather than deleting history.
+
+Reuse existing material/holding/movement tables. KEEP_IN_ROOM is a disposition
+record and leaves the holding/in-use balance unchanged. Original issue lineage
+survives transfer and subsequent tasks; current movement records the task
+performing the action.
+
+Use decimals with the existing three-decimal precision and database maximum.
+Reject duplicate lines and merged quantity overflow. Material unit is inherited
+by requirements, never selected independently. Freeze a material unit after
+movement history, configuration references, or any task requirement snapshot.
+Retired units/materials remain readable and eligible for authorized settlement
+of existing holdings; reject new issues/selections.
+
+### End-to-end workflow
+
+#### 1. Configure and establish room contents
+
+Admins create units/materials, define room-type standards, room additions, and
+task-type work supplies. Seed catalogs idempotently without overwriting edited
+names, active state, or admin-created rows.
+
+Existing room contents must be physically counted during onboarding. Link known
+holdings; use authorized opening stock and issue operations for previously
+unrecorded stock with explicit provenance. Never seed actual operational room
+contents from expected quantities or double-count existing warehouse balances.
+
+#### 2. Checkout or manual task creation
+
+Checkout snapshots requirements per currently occupied room in its existing
+transaction. Keep existing tasks separate. Manual task creation chooses an
+active type, with GENERAL as the compatible default for old callers.
+
+No inventory is reserved. Show advisory shortages and configuration blockers.
+Missing/retired template materials must be visible in the task; never silently
+omit a requirement. Prevent invalid edits in configuration routes. Handle
+recoverable legacy configuration defects as a blocked task while retaining
+checkout atomicity; real database/integrity failures still roll back checkout.
+
+When creating a manual or checkout task, load the selected task type, the
+applicable accommodation-type standards, and physical-room additions; merge
+quantities by material; and save the resulting snapshot in the same
+transaction as the task. Optional task-specific additional materials are
+saved into the same snapshot rather than issued immediately. A room addition
+is additive and must not repeat the room-type standard quantity.
+
+Require a stable request key for the new manual creation contract; retain old
+callers through the coordinated rollout window. Checkout uses its database
+identity for semantic duplicate prevention.
+
+#### 3. Inspect and start
+
+Claim/assignment retains current staff eligibility rules. Start preview shows
+saved targets, recorded holdings, staff-confirmed usable quantities, dirty
+reusables, missing/damaged items, and generated issue quantities.
+
+For room targets, issue max(0, saved target - confirmed usable room holdings).
+For work supplies, issue the saved requirement. Never count laundry/repair as
+available or usable. Never turn an untracked physical count into stock silently.
+Excess usable room stock may remain and is shown; no automatic disposal/return.
+
+Task start reads only the saved task-level requirements. It does not
+recalculate task-type templates, room standards, or room additions. It checks
+all materials first and returns every shortage together; a shortage creates no
+movement, holding, balance change, or partial issue.
+
+The start command confirms the preview, checks permissions, locks the
+room/task/materials/holdings, then records inspection rows, issues, start
+timestamp, and audit atomically. A shortage commits none of these writes and
+reports exact deficits. Previously completed physical movements may be
+recorded separately from the task screen even while pending; future previews
+must use that updated holding state.
+
+A task with no required issue starts without an empty movement. Repeated starts
+return the committed result. A legacy in-progress task is not retroactively
+issued supplies. Reassignment never triggers another issue.
+
+#### 4. Work and exceptions
+
+The same screen offers extra issue, unused return, consume, laundry/repair
+transfer, and damage/missing reporting. All derive the room from the task and
+validate source ownership. A report alone never writes off stock: disposal
+requires existing adjust permission; staff without it request admin resolution.
+
+An active task may inspect holdings issued by older completed tasks in the same
+room, retaining their original lineage. Block new task issues after completion
+or cancellation. Processing settlement remains allowed after task completion.
+Room-level inventory mutations share the room lock even when called through
+existing generic inventory routes.
+
+#### 5. Complete and review
+
+Present outstanding task supplies and the latest inspected room contents.
+Suggest quantities but require user confirmation:
+
+- CONSUME: consumables actually used;
+- RETURN_TO_STOCK: physically returned usable/unused items;
+- KEEP_IN_ROOM: usable items left installed or stocked;
+- TRANSFER: reusable items physically sent to laundry/repair;
+- DISPOSE: loss/damage with reason and permission.
+
+Every issued quantity must be accounted for by prior movements or this review.
+A KEEP_IN_ROOM decision is not a new holding and cannot be reused to settle
+another task's supplies. Completion reconciles any remaining room-target
+deficit from central stock; a pending admin amendment is the explicit
+mechanism for an approved requirement exception before start. Started-task
+supply history remains immutable; any readiness exception is a separate
+audited admin decision, never an implicit override.
+
+A single idempotent completion command revalidates the preview and commits all
+movements, dispositions, task completion, and audit. A stale preview or invalid
+quantity produces a conflict with no partial write. Processing transfers count
+as accounted for even though their holdings remain in use outside the room.
+
+#### 6. Processing, readiness, and cancellation
+
+Processing queue lists outstanding laundry/repair holdings with room/task
+history. Clean/repaired physical returns use RETURN_TO_STOCK. Transfer,
+cancellation, and guest checkout never create stock or increase on-hand
+quantity; completion may issue existing central stock to restore a saved room
+target, and that issue is rolled back if stock is insufficient.
+
+Check-in remains blocked while any PENDING/IN_PROGRESS task exists. Completion
+of one stacked task does not clear the others. Preserve existing occupancy,
+maintenance, settlement, assignment, and timing gates.
+
+Cancellation atomically settles the task's issued inventory and either creates
+a replacement blocking task or records an explicit admin readiness verification.
+Replacement work must inspect current holdings instead of copying initial
+issues. If another task remains in progress, replacement stays pending.
+Cancelling one task never cancels the remaining stack.
+
+### API contract and service ownership
+
+All paths below are relative to /api/v1; finalize request examples alongside DTOs.
+
+| Surface                    | Planned contract                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Units                      | GET/POST housekeeping/material-units; PATCH housekeeping/material-units/:id                                        |
+| Task types and supplies    | GET/POST housekeeping/task-types; PATCH housekeeping/task-types/:id; GET/PUT housekeeping/task-types/:id/materials |
+| Type standards             | GET/PUT accommodation-types/:id/material-standards                                                                 |
+| Physical room additions    | GET/PUT accommodation-units/:id/material-additions                                                                 |
+| Room/task supply additions | GET/PUT accommodation-units/:id/task-material-additions                                                            |
+| Room contents              | GET housekeeping/rooms/:id/inventory                                                                               |
+| Task creation              | Existing POST housekeeping/tasks extended with type and operation key                                              |
+| Task material snapshot     | Task responses include `materials`; PUT housekeeping/tasks/:id/materials replaces pending requirements             |
+| Task previews              | POST housekeeping/tasks/:id/start-preview and completion-preview                                                   |
+| Task execution             | Existing start/complete/cancel routes extended with versioned intent and operation key                             |
+| Requirement amendment      | PATCH housekeeping/tasks/:id/requirements; admin, reason, pending-only                                             |
+| Extra movements            | Existing material movement routes plus task-screen orchestration; same writer and validations                      |
+| Processing                 | GET housekeeping/material-holdings with location, material, room, task, and pagination filters                     |
+
+PUT configuration routes replace the relevant collection with an expected
+version to prevent lost admin edits. No catalog delete routes. Active-only
+lists serve staff; admins may include inactive records. Config writes require
+both explicit permission and ADMIN/SUPERADMIN authority.
+
+Expose the material unit relation (`unit.id`, `unit.code`, and `unit.symbol`)
+in material and movement responses. Materials must submit
+`unitId`; do not expose a free-form unit string. Add task type, requirement
+snapshots, shortages, and versions via Zod schemas and Swagger examples. Do
+not expose fingerprints or private audit internals.
+
+HousekeepingModule imports HousekeepingInventoryModule for one transactional
+movement writer accepting the caller's transaction. Inventory resolves task
+references through Prisma and does not import HousekeepingModule.
+Accommodation routes may use an exported inventory configuration service;
+keep stock/configuration ownership in the inventory feature.
+
+Lock order must be documented and uniform across existing and new writers:
+existing global identity/staff locks where applicable, rooms in sorted order,
+tasks in sorted order, materials in sorted order, then holdings in sorted order.
+Audit and operation records use the same transaction. Serialize operation
+identity through database uniqueness and replay validation; changed intent
+with the same key conflicts. Stacking and check-in share the room lock.
+
+### Milestones, files, and acceptance gates
+
+1. **Catalogs and preserved data.** Update prisma/schema.prisma; add ordered
+   migrations under prisma/migrations/ after the latest existing migration;
+   prisma/foundation-seed.ts; prisma/reset-testing.ts; inventory DTO/service/
+   controller/module/examples. Add admin guards and audit actions/targets in
+   src/audit/audit.constants.ts.
+   Backfill every distinct existing unit verbatim as catalog data rather than
+   renaming historical codes; report invalid direct-write values for remediation.
+   Gate: FK integrity, seed replay preserves edits, unit/material compatibility.
+
+2. **Room standards and configuration.** Update
+   src/accommodations/accommodations.controller.ts,
+   src/accommodations/dto/accommodations.dto.ts, and
+   src/accommodations/accommodations.module.ts for type standards and unit
+   additions, src/housekeeping configuration
+   contracts, and shared inventory configuration methods. Add unique references,
+   version checks, audit, and canonical-unit validation. Gate: four pillows plus
+   two room additions produces six expected pillows and zero stock movements;
+   task-type supplies remain separate.
+
+3. **Snapshots, stacking, and checkout.** Update src/housekeeping/housekeeping.service.ts,
+   controller/DTO/examples; src/reservations/reservation-stays.service.ts;
+   schema constraints and legacy task backfill. Add task-level material
+   requirements, creation-time template merging, pending-task replacement, and
+   task response material details. Existing CHECKOUT maps to
+   POST_CHECKOUT and MANUAL to GENERAL; historical/started tasks use legacy
+   handling and receive no automatic requirements or issues. Gate: one generated
+   task per room/reservation; multiple pending but one in progress; all block
+   check-in; stock shortages do not stop checkout.
+
+4. **Start and task actions.** Extract transaction-aware movement posting from
+   src/housekeeping-inventory/housekeeping-inventory.service.ts without changing
+   generic movement semantics. Add previews, inspection, versions, atomic start,
+   extra issue, and pending amendments. Read-only start/completion previews, the
+   room inventory read model, and saved room-target delta issue quantities are
+   implemented; persisted confirmed-usable inspection and operation replay are
+   implemented. Stale-preview version enforcement is implemented. Gate: stock conservation and atomic rollback, empty
+   requirements, competing room starts, replay and reassignment.
+
+5. **Completion, cancellation, and processing.** Implement disposition DTOs/
+   records and preview/commit contracts in src/housekeeping/_, inventory holding
+   reads/settlement in src/housekeeping-inventory/_, and room-locked readiness in
+   reservation-stays.service.ts. Completion dispositions, cancellation
+   settlement, replacement tasks, and administrator readiness verification are
+   implemented. The generic positive-holdings read model supports processing
+   queues, processing transfers detach destination holdings from completed
+   tasks while retaining movement/disposition history, and completion
+   atomically replenishes any room-target deficit. Central-stock shortage
+   rolls the completion transaction back and leaves the task in progress.
+   Gate: retained pillows remain in the room; laundry can return later;
+   cancellation cannot silently clear readiness; stale previews and repeated
+   completion never duplicate stock movements.
+
+6. **Handoff and rollout.** Synchronize docs/frontend-integrations/housekeeping-inventory.md,
+   a canonical housekeeping workflow guide, docs/README.md, test fixtures,
+   Swagger, and active plan. Admin frontend implementation must cover room-type
+   tables, room board, inspection/start, extra actions, completion, and processing.
+   Gate: backend contract proof, frontend rendered workflow proof, and deployed
+   proof recorded separately; archive only after required gates pass.
+
+### Verification matrix
+
+Extend src/housekeeping/housekeeping.service.spec.ts,
+src/housekeeping-inventory/housekeeping-inventory.service.spec.ts,
+src/reservations/reservation-stays.service.spec.ts,
+test/housekeeping.e2e-spec.ts, test/housekeeping-inventory.e2e-spec.ts,
+test/reservation-stays.e2e-spec.ts, and accommodation route tests.
+
+Cover task material snapshot creation; room standard and unit-addition merging;
+template changes after task creation; pending material replacement; inactive
+or unknown material rejection; all-shortages reporting; no partial issue;
+successful snapshot-based start; checkout snapshots; multi-room checkout;
+same-room task stacking; competing starts; per-task
+work supplies versus shared room targets; saved standard revisions; existing
+holdings; unknown physical stock; partial consume/return; KEEP_IN_ROOM; laundry
+return after completion; missing/disposal permissions; retired records; admin
+edit races; zero requirements; legacy task retries; cancellation replacement;
+check-in/task creation races; concurrent generic movement/completion; operation
+replay; and conservation of decimal balances.
+
+Extend scripts/verify-housekeeping-inventory.mjs for approved disposable-database
+migration, constraint, concurrency, and rollback checks. Confirm the current
+verifier's isolation before running. Mocked HTTP tests do not prove database
+concurrency.
+
+Commands: npx prisma generate; npm run lint; npm test -- --runInBand;
+npm run build; npm run test:e2e -- --runInBand; git diff --check.
+Run focused suites per milestone before full gates. No reset/seeding or live
+verification against an operational database without explicit target approval.
+
+### Deployment and rollback
+
+Expand schema and backfill first. Preflight existing references/duplicate keys;
+do not delete or reset data to satisfy constraints. Database migration failure
+must leave observable, recoverable state; test transactional SQL and partial
+migration recovery before release.
+
+Deploy compatible API/read contracts and update the frontend before requiring
+new start/completion payloads. Drain old backend writers before enabling stacking
+and automatic issue. Old clients that submit unknown free-text units require a
+coordinated upgrade even though the response field shape stays unchanged.
+
+Rollback application features using a schema-compatible release; preserve
+catalogs, requirements, dispositions, and ledger history. Do not restore the
+old one-open-task index while multiple tasks exist. Never restore old task start/
+completion writers after automatic issue without a compatibility assessment.
+No destructive down migration is implicit.
+
+### Definition of done and current record
+
+All six milestones have aligned schema, DTOs, examples, tests, audit, permissions,
+and consumer guides. Operational actions are available through the task contract,
+inventory balances conserve quantity, room readiness is protected, and legacy
+history remains readable. Required local/database/frontend/deployed gates have
+separate recorded results. No dependencies are added without prior discussion.
+
+Current record: the snapshot, room-target, room-inspection, task-operation, and
+task-version slices were
+applied to the configured development database with migrations
+`20261031020000_housekeeping_task_material_snapshots`,
+`20261031030000_housekeeping_task_room_targets`,
+`20261031040000_housekeeping_task_room_inspections`, and
+`20261031050000_housekeeping_task_operations`, and
+`20261031060000_housekeeping_task_versions`, then foundation seed replay
+completed successfully under Node 24. The focused housekeeping and inventory
+service suites passed (56 tests); the current backend slice also builds
+successfully. The focused housekeeping HTTP E2E suites passed (17 tests).
+The last full unit/integration run passed (92 suites, 1,050 tests); build and
+`git diff --check` passed. Full lint
+has one pre-existing Prettier error at `src/hris/hris.service.spec.ts:538`.
+The full E2E run passed 33 suites and 277 tests but has unrelated failures in
+password recovery, settings, and auth routes. Frontend rendered proof,
+deployment verification, and final rollout gates remain open by scope.
 
 ## Previous completed plan
 
-The booking-change backend implementation and deployment contract were completed
-in [`docs/plans/archives/2026-10-30-booking-changes-payment-gated-amendments.md`](./archives/2026-10-30-booking-changes-payment-gated-amendments.md).
+[Booking Changes: Payment-Gated Amendments, Refund Timing, and Cancellations](./archives/2026-10-30-booking-changes-payment-gated-amendments.md)
