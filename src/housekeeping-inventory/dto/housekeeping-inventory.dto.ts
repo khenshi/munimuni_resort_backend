@@ -15,6 +15,12 @@ const nullableText = (max: number) =>
   z.string().trim().max(max).nullable().optional();
 const materialKind = z.enum(['CONSUMABLE', 'REUSABLE']);
 const materialStatus = z.enum(['ACTIVE', 'INACTIVE']);
+const materialUnitResponse = z.object({
+  id,
+  code: z.string(),
+  symbol: z.string().nullable(),
+  isActive: z.boolean(),
+});
 const movementType = z.enum([
   'STOCK_IN',
   'ISSUE',
@@ -49,7 +55,7 @@ const materialSummary = z.object({
   sku: z.string(),
   name: z.string(),
   kind: materialKind,
-  unitOfMeasure: z.string(),
+  unit: materialUnitResponse,
 });
 
 const holdingReference = z.object({
@@ -63,6 +69,27 @@ const holdingReference = z.object({
   housekeepingTaskId: id.nullable(),
 });
 const holdingResponse = holdingReference.extend({ quantity: z.string() });
+const holdingListResponse = z.object({
+  id,
+  originMovementId: id,
+  material: materialSummary,
+  quantity: z.string(),
+  location: materialLocation,
+  accommodationUnitId: id.nullable(),
+  accommodationUnit: z
+    .object({ id, code: z.string(), name: z.string() })
+    .nullable(),
+  housekeepingTaskId: id.nullable(),
+  housekeepingTask: z
+    .object({
+      id,
+      source: z.enum(['CHECKOUT', 'MANUAL']),
+      status: z.enum(['PENDING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']),
+      priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']),
+      taskType: z.object({ id, code: z.string(), name: z.string() }).nullable(),
+    })
+    .nullable(),
+});
 
 const movementLine = z.object({
   id,
@@ -82,7 +109,7 @@ const materialResponse = z.object({
   name: z.string(),
   description: z.string().nullable(),
   kind: materialKind,
-  unitOfMeasure: z.string(),
+  unit: materialUnitResponse,
   lowStockThreshold: z.string(),
   onHandQuantity: z.string(),
   inUseQuantity: z.string(),
@@ -109,6 +136,55 @@ export class HousekeepingMaterialIdParamsDto extends createZodDto(
   z.object({ id }),
 ) {}
 
+export class CreateHousekeepingMaterialUnitDto extends createZodDto(
+  z.object({
+    code: z
+      .string()
+      .trim()
+      .min(1)
+      .max(32)
+      .regex(/^[A-Za-z0-9 _-]+$/)
+      .transform((value) => value.toUpperCase()),
+    symbol: z
+      .string()
+      .trim()
+      .max(16)
+      .regex(/^[A-Za-z0-9 /-]+$/)
+      .nullable()
+      .optional(),
+  }),
+) {}
+
+export class UpdateHousekeepingMaterialUnitDto extends createZodDto(
+  z
+    .object({
+      symbol: z
+        .string()
+        .trim()
+        .max(16)
+        .regex(/^[A-Za-z0-9 /-]+$/)
+        .nullable()
+        .optional(),
+      isActive: z.boolean().optional(),
+    })
+    .refine(
+      (data) => Object.values(data).some((value) => value !== undefined),
+      { message: 'At least one field must be provided' },
+    ),
+) {}
+
+export class ListHousekeepingMaterialUnitsQueryDto extends createZodDto(
+  z.object({
+    search: z.string().trim().min(1).max(80).optional(),
+    isActive: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .optional(),
+    page: z.coerce.number().int().positive().default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  }),
+) {}
+
 export class CreateHousekeepingMaterialDto extends createZodDto(
   z.object({
     sku: z
@@ -120,13 +196,7 @@ export class CreateHousekeepingMaterialDto extends createZodDto(
     name: z.string().trim().min(1).max(150),
     description: nullableText(1000),
     kind: materialKind,
-    unitOfMeasure: z
-      .string()
-      .trim()
-      .min(1)
-      .max(32)
-      .regex(/^[A-Za-z0-9 _-]+$/)
-      .transform((value) => value.toUpperCase()),
+    unitId: id,
     lowStockThreshold: decimalThreshold.default('0'),
   }),
 ) {}
@@ -136,14 +206,7 @@ export class UpdateHousekeepingMaterialDto extends createZodDto(
     .object({
       name: z.string().trim().min(1).max(150).optional(),
       description: nullableText(1000),
-      unitOfMeasure: z
-        .string()
-        .trim()
-        .min(1)
-        .max(32)
-        .regex(/^[A-Za-z0-9 _-]+$/)
-        .transform((value) => value.toUpperCase())
-        .optional(),
+      unitId: id.optional(),
       lowStockThreshold: decimalThreshold.optional(),
       status: materialStatus.optional(),
     })
@@ -283,6 +346,7 @@ export class ListHousekeepingMaterialMovementsQueryDto extends createZodDto(
     accommodationUnitId: id.optional(),
     housekeepingTaskId: id.optional(),
     createdByUserId: id.optional(),
+    createdByName: z.string().trim().min(1).max(150).optional(),
     from: z.iso.datetime().optional(),
     to: z.iso.datetime().optional(),
     page: z.coerce.number().int().positive().default(1),
@@ -290,8 +354,38 @@ export class ListHousekeepingMaterialMovementsQueryDto extends createZodDto(
   }),
 ) {}
 
+export class ListHousekeepingMaterialHoldingsQueryDto extends createZodDto(
+  z.object({
+    materialId: id.optional(),
+    location: materialLocation.optional(),
+    accommodationUnitId: id.optional(),
+    housekeepingTaskId: id.optional(),
+    page: z.coerce.number().int().positive().default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  }),
+) {}
+
 export class HousekeepingMaterialResponseDto extends createZodDto(
   materialResponse,
+) {}
+
+export class HousekeepingMaterialUnitResponseDto extends createZodDto(
+  materialUnitResponse.extend({
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  }),
+) {}
+
+export class HousekeepingMaterialUnitListResponseDto extends createZodDto(
+  z.object({
+    data: z.array(
+      materialUnitResponse.extend({
+        createdAt: z.iso.datetime(),
+        updatedAt: z.iso.datetime(),
+      }),
+    ),
+    pagination,
+  }),
 ) {}
 
 export class HousekeepingMaterialListResponseDto extends createZodDto(
@@ -304,6 +398,10 @@ export class HousekeepingMaterialMovementResponseDto extends createZodDto(
 
 export class HousekeepingMaterialMovementListResponseDto extends createZodDto(
   z.object({ data: z.array(movementResponse), pagination }),
+) {}
+
+export class HousekeepingMaterialHoldingListResponseDto extends createZodDto(
+  z.object({ data: z.array(holdingListResponse), pagination }),
 ) {}
 
 export type MaterialMovementType = z.infer<typeof movementType>;

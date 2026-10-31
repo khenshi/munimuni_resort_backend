@@ -7,11 +7,12 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { ZodResponse } from 'nestjs-zod';
 import {
@@ -34,14 +35,21 @@ import {
 import { HousekeepingService } from './housekeeping.service';
 import {
   AssignHousekeepingTaskDto,
+  AmendHousekeepingTaskRequirementsDto,
   HousekeepingAssigneeListQueryDto,
   HousekeepingAssigneeListResponseDto,
   CancelHousekeepingTaskDto,
+  CompleteHousekeepingTaskDto,
   CreateHousekeepingTaskDto,
   HousekeepingTaskIdParamsDto,
+  HousekeepingTaskCompletionPreviewResponseDto,
   HousekeepingTaskListResponseDto,
   HousekeepingTaskResponseDto,
+  HousekeepingTaskStartPreviewResponseDto,
+  HousekeepingRoomInventoryResponseDto,
   ListHousekeepingTasksQueryDto,
+  ReplaceHousekeepingTaskMaterialsDto,
+  StartHousekeepingTaskDto,
 } from './dto/housekeeping.dto';
 
 @ApiTags('Housekeeping')
@@ -81,7 +89,6 @@ export class HousekeepingController {
   @Post()
   @RequirePermissions('housekeeping:create')
   @ApiOperation({ summary: 'Create a manual housekeeping task' })
-  @ApiConflictError('The accommodation unit already has open housekeeping work')
   @ApiSuccessExample(
     HousekeepingTaskResponseDto,
     HOUSEKEEPING_TASK_EXAMPLE,
@@ -97,6 +104,88 @@ export class HousekeepingController {
     @Req() request: Request,
   ) {
     return this.housekeeping.createManual(actor, dto, this.context(request));
+  }
+
+  @Put(':id/materials')
+  @RequirePermissions('housekeeping:update')
+  @ApiOperation({
+    summary: 'Replace materials for a pending housekeeping task',
+  })
+  @ApiConflictError(
+    'Only pending tasks with an eligible operator may have materials edited',
+  )
+  @ZodResponse({ status: HttpStatus.OK, type: HousekeepingTaskResponseDto })
+  replaceMaterials(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: HousekeepingTaskIdParamsDto,
+    @Body() dto: ReplaceHousekeepingTaskMaterialsDto,
+    @Req() request: Request,
+  ) {
+    return this.housekeeping.replaceMaterials(
+      actor,
+      params.id,
+      dto,
+      this.context(request),
+    );
+  }
+
+  @Patch(':id/requirements')
+  @RequirePermissions('housekeeping:update')
+  @ApiOperation({
+    summary: 'Amend pending housekeeping requirements as an administrator',
+  })
+  @ApiConflictError(
+    'Only pending tasks may be amended and the expected version must be current',
+  )
+  @ZodResponse({ status: HttpStatus.OK, type: HousekeepingTaskResponseDto })
+  amendRequirements(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: HousekeepingTaskIdParamsDto,
+    @Body() dto: AmendHousekeepingTaskRequirementsDto,
+    @Req() request: Request,
+  ) {
+    return this.housekeeping.amendRequirements(
+      actor,
+      params.id,
+      dto,
+      this.context(request),
+    );
+  }
+
+  @Post(':id/start-preview')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('housekeeping:update')
+  @ApiOperation({ summary: 'Preview starting a housekeeping task' })
+  @ApiConflictError(
+    'The task cannot be started with its current assignment or stock',
+  )
+  @ZodResponse({
+    status: HttpStatus.OK,
+    type: HousekeepingTaskStartPreviewResponseDto,
+  })
+  startPreview(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: HousekeepingTaskIdParamsDto,
+  ) {
+    return this.housekeeping.startPreview(actor, params.id);
+  }
+
+  @Post(':id/completion-preview')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('housekeeping:update')
+  @ApiOperation({
+    summary: 'Preview completion settlement for a housekeeping task',
+  })
+  @ApiConflictError('The task cannot be completed with its current assignment')
+  @ZodResponse({
+    status: HttpStatus.OK,
+    type: HousekeepingTaskCompletionPreviewResponseDto,
+  })
+  completionPreview(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: HousekeepingTaskIdParamsDto,
+  ) {
+    return this.housekeeping.completionPreview(actor, params.id);
   }
 
   @Post(':id/claim')
@@ -136,14 +225,21 @@ export class HousekeepingController {
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('housekeeping:update')
   @ApiOperation({ summary: 'Start an assigned housekeeping task' })
+  @ApiBody({ type: StartHousekeepingTaskDto })
   @ApiConflictError('The task cannot be started in its current state')
   @ZodResponse({ status: HttpStatus.OK, type: HousekeepingTaskResponseDto })
   start(
     @CurrentUser() actor: AccessTokenPayload,
     @Param() params: HousekeepingTaskIdParamsDto,
+    @Body() dto: StartHousekeepingTaskDto = { inspection: [] },
     @Req() request: Request,
   ) {
-    return this.housekeeping.start(actor, params.id, this.context(request));
+    return this.housekeeping.start(
+      actor,
+      params.id,
+      dto,
+      this.context(request),
+    );
   }
 
   @Post(':id/complete')
@@ -155,9 +251,15 @@ export class HousekeepingController {
   complete(
     @CurrentUser() actor: AccessTokenPayload,
     @Param() params: HousekeepingTaskIdParamsDto,
+    @Body() dto: CompleteHousekeepingTaskDto = { dispositions: [] },
     @Req() request: Request,
   ) {
-    return this.housekeeping.complete(actor, params.id, this.context(request));
+    return this.housekeeping.complete(
+      actor,
+      params.id,
+      dto,
+      this.context(request),
+    );
   }
 
   @Post(':id/cancel')
@@ -186,6 +288,28 @@ export class HousekeepingController {
       ipAddress: request.ip,
       userAgent: typeof userAgent === 'string' ? userAgent : undefined,
     };
+  }
+}
+
+@ApiTags('Housekeeping')
+@ApiBearerAuth()
+@UseGuards(LiveSessionPermissionsGuard)
+@ApiProtectedErrors()
+@ApiValidationError()
+@ApiNotFoundError('Accommodation unit not found')
+@Controller('housekeeping/rooms')
+export class HousekeepingRoomsController {
+  constructor(private readonly housekeeping: HousekeepingService) {}
+
+  @Get(':id/inventory')
+  @RequirePermissions('housekeeping:read')
+  @ApiOperation({ summary: 'View configured and recorded room inventory' })
+  @ZodResponse({
+    status: HttpStatus.OK,
+    type: HousekeepingRoomInventoryResponseDto,
+  })
+  inventory(@Param() params: HousekeepingTaskIdParamsDto) {
+    return this.housekeeping.roomInventory(params.id);
   }
 }
 

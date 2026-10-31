@@ -10,7 +10,13 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Request } from 'express';
 import { ZodResponse } from 'nestjs-zod';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
@@ -33,16 +39,100 @@ import {
 import { HousekeepingInventoryService } from './housekeeping-inventory.service';
 import {
   CreateHousekeepingMaterialDto,
+  CreateHousekeepingMaterialUnitDto,
   CreateHousekeepingMaterialMovementDto,
   HousekeepingMaterialIdParamsDto,
   HousekeepingMaterialListResponseDto,
   HousekeepingMaterialMovementListResponseDto,
   HousekeepingMaterialMovementResponseDto,
+  HousekeepingMaterialHoldingListResponseDto,
   HousekeepingMaterialResponseDto,
+  HousekeepingMaterialUnitListResponseDto,
+  HousekeepingMaterialUnitResponseDto,
   ListHousekeepingMaterialMovementsQueryDto,
+  ListHousekeepingMaterialHoldingsQueryDto,
   ListHousekeepingMaterialsQueryDto,
+  ListHousekeepingMaterialUnitsQueryDto,
   UpdateHousekeepingMaterialDto,
+  UpdateHousekeepingMaterialUnitDto,
 } from './dto/housekeeping-inventory.dto';
+
+@ApiTags('Housekeeping Material Units')
+@ApiBearerAuth()
+@ApiProtectedErrors()
+@ApiValidationError()
+@ApiNotFoundError('Material unit not found')
+@Controller('housekeeping/material-units')
+export class HousekeepingMaterialUnitsController {
+  constructor(private readonly inventory: HousekeepingInventoryService) {}
+
+  @Get()
+  @RequirePermissions('housekeeping:read')
+  @ApiOperation({ summary: 'List units of measure for housekeeping materials' })
+  @ZodResponse({
+    status: HttpStatus.OK,
+    type: HousekeepingMaterialUnitListResponseDto,
+  })
+  list(@Query() query: ListHousekeepingMaterialUnitsQueryDto) {
+    return this.inventory.listMaterialUnits(query);
+  }
+
+  @Get(':id')
+  @RequirePermissions('housekeeping:read')
+  @ZodResponse({
+    status: HttpStatus.OK,
+    type: HousekeepingMaterialUnitResponseDto,
+  })
+  get(@Param() params: HousekeepingMaterialIdParamsDto) {
+    return this.inventory.getMaterialUnit(params.id);
+  }
+
+  @Post()
+  @RequirePermissions('housekeeping:configure')
+  @ApiOperation({ summary: 'Create a unit of measure' })
+  @ApiConflictError('Material unit code is already in use')
+  @ZodResponse({
+    status: HttpStatus.CREATED,
+    type: HousekeepingMaterialUnitResponseDto,
+  })
+  create(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Body() dto: CreateHousekeepingMaterialUnitDto,
+    @Req() request: Request,
+  ) {
+    return this.inventory.createMaterialUnit(actor, dto, this.context(request));
+  }
+
+  @Patch(':id')
+  @RequirePermissions('housekeeping:configure')
+  @ApiOperation({ summary: 'Update or deactivate a unit of measure' })
+  @ApiConflictError('The material unit update conflicts with existing records')
+  @ZodResponse({
+    status: HttpStatus.OK,
+    type: HousekeepingMaterialUnitResponseDto,
+  })
+  update(
+    @CurrentUser() actor: AccessTokenPayload,
+    @Param() params: HousekeepingMaterialIdParamsDto,
+    @Body() dto: UpdateHousekeepingMaterialUnitDto,
+    @Req() request: Request,
+  ) {
+    return this.inventory.updateMaterialUnit(
+      actor,
+      params.id,
+      dto,
+      this.context(request),
+    );
+  }
+
+  private context(request: Request): SessionContext {
+    const userAgent = request.headers['user-agent'];
+    return {
+      ipAddress: request.ip,
+      userAgent: typeof userAgent === 'string' ? userAgent : undefined,
+    };
+  }
+}
 
 @ApiTags('Housekeeping Materials')
 @ApiBearerAuth()
@@ -143,6 +233,14 @@ export class HousekeepingMaterialMovementsController {
   @Get()
   @RequirePermissions('housekeeping-inventory:read')
   @ApiOperation({ summary: 'List immutable housekeeping material movements' })
+  @ApiQuery({
+    name: 'createdByName',
+    required: false,
+    type: String,
+    description:
+      'Case-insensitive search across creator first and last names. Every whitespace-separated word must match either name field.',
+    example: 'Juan Dela Cruz',
+  })
   @ApiSuccessExample(HousekeepingMaterialMovementListResponseDto, {
     data: [HOUSEKEEPING_MATERIAL_MOVEMENT_EXAMPLE],
     pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
@@ -373,5 +471,29 @@ export class HousekeepingMaterialMovementsController {
       ipAddress: request.ip,
       userAgent: typeof userAgent === 'string' ? userAgent : undefined,
     };
+  }
+}
+
+@ApiTags('Housekeeping Material Holdings')
+@ApiBearerAuth()
+@ApiProtectedErrors()
+@ApiValidationError()
+@ApiNotFoundError('Housekeeping material holding not found')
+@Controller('housekeeping/material-holdings')
+export class HousekeepingMaterialHoldingsController {
+  constructor(private readonly inventory: HousekeepingInventoryService) {}
+
+  @Get()
+  @RequirePermissions('housekeeping-inventory:read')
+  @ApiOperation({
+    summary:
+      'List current positive material holdings by room or processing location',
+  })
+  @ZodResponse({
+    status: HttpStatus.OK,
+    type: HousekeepingMaterialHoldingListResponseDto,
+  })
+  list(@Query() query: ListHousekeepingMaterialHoldingsQueryDto) {
+    return this.inventory.listHoldings(query);
   }
 }

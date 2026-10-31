@@ -1,8 +1,18 @@
 export const HOUSEKEEPING_TASK_EXAMPLE = {
   id: 'a6b4b1c3-1ebf-4f5f-9d4c-018d6dcfef6a',
+  version: 1,
   source: 'CHECKOUT',
   status: 'PENDING',
   priority: 'NORMAL',
+  taskType: {
+    id: 'd0b9a9aa-b3ec-4d18-b8af-d7c21fc6db5d',
+    code: 'POST_CHECKOUT',
+    name: 'Post-Checkout Cleaning',
+  },
+  materials: [],
+  roomMaterialTargets: [],
+  roomInspections: [],
+  dispositions: [],
   notes: 'Turnover cleaning after checkout',
   cancellationReason: null,
   accommodationUnit: {
