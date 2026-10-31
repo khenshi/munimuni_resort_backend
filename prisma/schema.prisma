@@ -71,6 +71,20 @@ enum HousekeepingMaterialMovementType {
   ADJUSTMENT_OUT
 }
 
+enum HousekeepingTaskDispositionType {
+  CONSUME
+  RETURN_TO_STOCK
+  KEEP_IN_ROOM
+  TRANSFER
+  DISPOSE
+}
+
+enum HousekeepingTaskOperationAction {
+  START
+  COMPLETE
+  CANCEL
+}
+
 enum PackageType {
   DAY_TOUR
   OVERNIGHT
@@ -267,45 +281,48 @@ model User {
   leavesReviewed       StaffLeave[]           @relation("LeaveReviewer")
   hrisRequestActions   HrisRequestEvent[]
 
-  staffProfile                   StaffProfile?
-  managedDepartments             DepartmentManager[]
+  staffProfile       StaffProfile?
+  managedDepartments DepartmentManager[]
 
-  id                             String                   @id @default(uuid()) @db.Uuid
-  email                          String                   @unique @db.VarChar(320)
-  passwordHash                   String                   @map("password_hash") @db.VarChar(255)
-  firstName                      String                   @map("first_name") @db.VarChar(100)
-  lastName                       String                   @map("last_name") @db.VarChar(100)
-  status                         UserStatus               @default(ACTIVE)
-  mustChangePassword             Boolean                  @default(true) @map("must_change_password")
-  roleId                         String                   @map("role_id") @db.Uuid
-  role                           Role                     @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  id                             String                           @id @default(uuid()) @db.Uuid
+  email                          String                           @unique @db.VarChar(320)
+  passwordHash                   String                           @map("password_hash") @db.VarChar(255)
+  firstName                      String                           @map("first_name") @db.VarChar(100)
+  lastName                       String                           @map("last_name") @db.VarChar(100)
+  status                         UserStatus                       @default(ACTIVE)
+  mustChangePassword             Boolean                          @default(true) @map("must_change_password")
+  roleId                         String                           @map("role_id") @db.Uuid
+  role                           Role                             @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   staffNotifications             StaffNotification[]
   passwordRecovery               PasswordRecovery?
   sessions                       AuthSession[]
-  auditLogs                      AuditLog[]               @relation("AuditActor")
-  paymentsRecorded               Payment[]                @relation("PaymentRecorder")
-  paymentsVoided                 Payment[]                @relation("PaymentVoider")
-  refundsRecorded                PaymentRefund[]          @relation("RefundRecorder")
-  refundsVoided                  PaymentRefund[]          @relation("RefundVoider")
-  paymentSubmissionsReviewed     PaymentSubmission[]      @relation("PaymentSubmissionReviewer")
-  bookingChangeApprovals         BookingChange[]          @relation("BookingChangeApprover")
-  additionalChargesRecorded     ReservationAdditionalCharge[] @relation("AdditionalChargeRecorder")
-  bookingPaymentRequestsReviewed BookingPaymentRequest[]  @relation("BookingPaymentRequestReviewer")
-  equipmentRentalsIssued         EquipmentRental[]        @relation("RentalIssuer")
-  equipmentRentalsReturned       EquipmentRental[]        @relation("RentalReturner")
-  equipmentRentalCharges         EquipmentRentalCharge[]  @relation("RentalChargeRecorder")
-  equipmentRentalPayments        EquipmentRentalPayment[] @relation("RentalPaymentRecorder")
-  equipmentRentalPaymentsVoided  EquipmentRentalPayment[] @relation("RentalPaymentVoider")
-  housekeepingTasksCreated       HousekeepingTask[]        @relation("HousekeepingCreator")
-  housekeepingTasksStarted       HousekeepingTask[]        @relation("HousekeepingStarter")
-  housekeepingTasksCompleted     HousekeepingTask[]        @relation("HousekeepingCompleter")
-  housekeepingTasksCancelled     HousekeepingTask[]        @relation("HousekeepingCanceller")
-  housekeepingMaterialMovements  HousekeepingMaterialMovement[] @relation("HousekeepingMaterialMovementActor")
-  reservationsCheckedIn          Reservation[]            @relation("ReservationCheckInActor")
-  reservationsCheckedOut         Reservation[]            @relation("ReservationCheckOutActor")
-  lastLoginAt                    DateTime?                @map("last_login_at") @db.Timestamptz(3)
-  createdAt                      DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt                      DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  auditLogs                      AuditLog[]                       @relation("AuditActor")
+  paymentsRecorded               Payment[]                        @relation("PaymentRecorder")
+  paymentsVoided                 Payment[]                        @relation("PaymentVoider")
+  refundsRecorded                PaymentRefund[]                  @relation("RefundRecorder")
+  refundsVoided                  PaymentRefund[]                  @relation("RefundVoider")
+  paymentSubmissionsReviewed     PaymentSubmission[]              @relation("PaymentSubmissionReviewer")
+  bookingChangeApprovals         BookingChange[]                  @relation("BookingChangeApprover")
+  additionalChargesRecorded      ReservationAdditionalCharge[]    @relation("AdditionalChargeRecorder")
+  bookingPaymentRequestsReviewed BookingPaymentRequest[]          @relation("BookingPaymentRequestReviewer")
+  equipmentRentalsIssued         EquipmentRental[]                @relation("RentalIssuer")
+  equipmentRentalsReturned       EquipmentRental[]                @relation("RentalReturner")
+  equipmentRentalCharges         EquipmentRentalCharge[]          @relation("RentalChargeRecorder")
+  equipmentRentalPayments        EquipmentRentalPayment[]         @relation("RentalPaymentRecorder")
+  equipmentRentalPaymentsVoided  EquipmentRentalPayment[]         @relation("RentalPaymentVoider")
+  housekeepingTasksCreated       HousekeepingTask[]               @relation("HousekeepingCreator")
+  housekeepingTasksStarted       HousekeepingTask[]               @relation("HousekeepingStarter")
+  housekeepingTasksCompleted     HousekeepingTask[]               @relation("HousekeepingCompleter")
+  housekeepingTasksCancelled     HousekeepingTask[]               @relation("HousekeepingCanceller")
+  housekeepingMaterialMovements  HousekeepingMaterialMovement[]   @relation("HousekeepingMaterialMovementActor")
+  housekeepingTaskDispositions   HousekeepingTaskDisposition[]    @relation("HousekeepingTaskDispositionActor")
+  housekeepingRoomInspections    HousekeepingTaskRoomInspection[] @relation("HousekeepingTaskRoomInspectionActor")
+  housekeepingTaskOperations     HousekeepingTaskOperation[]      @relation("HousekeepingTaskOperationActor")
+  reservationsCheckedIn          Reservation[]                    @relation("ReservationCheckInActor")
+  reservationsCheckedOut         Reservation[]                    @relation("ReservationCheckOutActor")
+  lastLoginAt                    DateTime?                        @map("last_login_at") @db.Timestamptz(3)
+  createdAt                      DateTime                         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                      DateTime                         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([roleId])
   @@index([status])
@@ -337,25 +354,25 @@ model Permission {
 }
 
 model ResortSetting {
-  bookingChangeFee Decimal @default(0) @map("booking_change_fee") @db.Decimal(12,2)
-  bookingCancellationFee Decimal @default(0) @map("booking_cancellation_fee") @db.Decimal(12,2)
-  bookingChangeCutoffDays Int @default(0) @map("booking_change_cutoff_days")
-  bookingCancellationCutoffDays Int @default(0) @map("booking_cancellation_cutoff_days")
-  bookingChangePaymentWindowMinutes Int @default(30) @map("booking_change_payment_window_minutes")
-  id                            Int      @id @default(1)
-  checkoutHoldMinutes           Int      @default(10) @map("checkout_hold_minutes")
-  dayTourDailyCapacity          Int      @default(100) @map("day_tour_daily_capacity")
-  rentalOpeningTime             String   @default("06:00") @map("rental_opening_time") @db.VarChar(5)
-  rentalCutoffTime              String   @default("17:00") @map("rental_cutoff_time") @db.VarChar(5)
-  overnightCheckInTime          String   @default("14:00") @map("overnight_check_in_time") @db.VarChar(5)
-  overnightCheckOutTime         String   @default("12:00") @map("overnight_check_out_time") @db.VarChar(5)
-  dayTourCheckInTime            String   @default("08:00") @map("day_tour_check_in_time") @db.VarChar(5)
-  dayTourCheckOutTime           String   @default("17:00") @map("day_tour_check_out_time") @db.VarChar(5)
+  bookingChangeFee                  Decimal  @default(0) @map("booking_change_fee") @db.Decimal(12, 2)
+  bookingCancellationFee            Decimal  @default(0) @map("booking_cancellation_fee") @db.Decimal(12, 2)
+  bookingChangeCutoffDays           Int      @default(0) @map("booking_change_cutoff_days")
+  bookingCancellationCutoffDays     Int      @default(0) @map("booking_cancellation_cutoff_days")
+  bookingChangePaymentWindowMinutes Int      @default(30) @map("booking_change_payment_window_minutes")
+  id                                Int      @id @default(1)
+  checkoutHoldMinutes               Int      @default(10) @map("checkout_hold_minutes")
+  dayTourDailyCapacity              Int      @default(100) @map("day_tour_daily_capacity")
+  rentalOpeningTime                 String   @default("06:00") @map("rental_opening_time") @db.VarChar(5)
+  rentalCutoffTime                  String   @default("17:00") @map("rental_cutoff_time") @db.VarChar(5)
+  overnightCheckInTime              String   @default("14:00") @map("overnight_check_in_time") @db.VarChar(5)
+  overnightCheckOutTime             String   @default("12:00") @map("overnight_check_out_time") @db.VarChar(5)
+  dayTourCheckInTime                String   @default("08:00") @map("day_tour_check_in_time") @db.VarChar(5)
+  dayTourCheckOutTime               String   @default("17:00") @map("day_tour_check_out_time") @db.VarChar(5)
   // Retained legacy policy values; no longer exposed or used for new bookings.
-  reservationDepositPercentage  Int      @default(50) @map("reservation_deposit_percentage")
-  reservationDownpaymentPercentage Int    @default(50) @map("reservation_downpayment_percentage")
-  createdAt                     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt                     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  reservationDepositPercentage      Int      @default(50) @map("reservation_deposit_percentage")
+  reservationDownpaymentPercentage  Int      @default(50) @map("reservation_downpayment_percentage")
+  createdAt                         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("resort_settings")
 }
@@ -373,18 +390,18 @@ model RolePermission {
 }
 
 model PasswordRecovery {
-  userId              String    @id @map("user_id") @db.Uuid
-  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  challengeId         String    @map("challenge_id") @db.Uuid
-  otpHash             String?   @map("otp_hash") @db.VarChar(64)
-  otpExpiresAt        DateTime? @map("otp_expires_at") @db.Timestamptz(3)
-  deliveredAt         DateTime? @map("delivered_at") @db.Timestamptz(3)
-  resetTokenHash      String?   @unique @map("reset_token_hash") @db.VarChar(64)
-  resetExpiresAt      DateTime? @map("reset_expires_at") @db.Timestamptz(3)
-  lastSentAt          DateTime  @map("last_sent_at") @db.Timestamptz(3)
-  windowStartedAt     DateTime  @map("window_started_at") @db.Timestamptz(3)
-  sendCount           Int       @map("send_count")
-  failedAttempts      Int       @default(0) @map("failed_attempts")
+  userId          String    @id @map("user_id") @db.Uuid
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  challengeId     String    @map("challenge_id") @db.Uuid
+  otpHash         String?   @map("otp_hash") @db.VarChar(64)
+  otpExpiresAt    DateTime? @map("otp_expires_at") @db.Timestamptz(3)
+  deliveredAt     DateTime? @map("delivered_at") @db.Timestamptz(3)
+  resetTokenHash  String?   @unique @map("reset_token_hash") @db.VarChar(64)
+  resetExpiresAt  DateTime? @map("reset_expires_at") @db.Timestamptz(3)
+  lastSentAt      DateTime  @map("last_sent_at") @db.Timestamptz(3)
+  windowStartedAt DateTime  @map("window_started_at") @db.Timestamptz(3)
+  sendCount       Int       @map("send_count")
+  failedAttempts  Int       @default(0) @map("failed_attempts")
 
   @@map("password_recoveries")
 }
@@ -436,6 +453,7 @@ model AccommodationType {
   images                  AccommodationTypeImage[]
   packageRequirements     PackageAccommodationRequirement[]
   reservationRequirements ReservationAccommodationRequirement[]
+  materialStandards       AccommodationTypeMaterialStandard[]
   createdAt               DateTime                              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt               DateTime                              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -467,19 +485,20 @@ model AccommodationTypeImage {
 }
 
 model AccommodationUnit {
-  id                     String                      @id @default(uuid()) @db.Uuid
-  accommodationTypeId    String                      @map("accommodation_type_id") @db.Uuid
-  accommodationType      AccommodationType           @relation(fields: [accommodationTypeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  code                   String                      @unique @db.VarChar(50)
-  name                   String                      @db.VarChar(100)
-  description            String?                     @db.VarChar(1000)
-  status                 AccommodationUnitStatus     @default(ACTIVE)
+  id                     String                              @id @default(uuid()) @db.Uuid
+  accommodationTypeId    String                              @map("accommodation_type_id") @db.Uuid
+  accommodationType      AccommodationType                   @relation(fields: [accommodationTypeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  code                   String                              @unique @db.VarChar(50)
+  name                   String                              @db.VarChar(100)
+  description            String?                             @db.VarChar(1000)
+  status                 AccommodationUnitStatus             @default(ACTIVE)
   activeOccupancy        ReservationUnitOccupancy?
   reservationAssignments ReservationUnitAssignment[]
   materialHoldings       HousekeepingMaterialHolding[]
+  materialAdditions      AccommodationUnitMaterialAddition[]
   housekeepingTasks      HousekeepingTask[]
-  createdAt              DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt              DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt              DateTime                            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime                            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([accommodationTypeId, status])
   @@index([status])
@@ -512,26 +531,26 @@ model AccommodationTypeAmenity {
 }
 
 model Package {
-  id                     String                            @id @default(uuid()) @db.Uuid
-  name                   String                            @unique @db.VarChar(150)
-  slug                   String                            @unique @db.VarChar(160)
-  shortDescription       String?                           @map("short_description") @db.VarChar(300)
-  description            String?                           @db.VarChar(3000)
-  type                   PackageType
-  pricingMode            PackagePricingMode                @map("pricing_mode")
-  basePrice              Decimal                           @map("base_price") @db.Decimal(12, 2)
-  includedGuests         Int?                              @map("included_guests")
-  maxGuests              Int?                              @map("max_guests")
-  status                 PackageStatus                     @default(DRAFT)
-  priceRules             PackagePriceRule[]
-  voucherTargets         VoucherPackageTarget[]
-  requirements           PackageAccommodationRequirement[]
-  inclusions             PackageInclusion[]
-  images                 PackageImage[]
-  reservations           Reservation[]
-  checkoutHolds          CheckoutHold[]
-  createdAt              DateTime                          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt              DateTime                          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id               String                            @id @default(uuid()) @db.Uuid
+  name             String                            @unique @db.VarChar(150)
+  slug             String                            @unique @db.VarChar(160)
+  shortDescription String?                           @map("short_description") @db.VarChar(300)
+  description      String?                           @db.VarChar(3000)
+  type             PackageType
+  pricingMode      PackagePricingMode                @map("pricing_mode")
+  basePrice        Decimal                           @map("base_price") @db.Decimal(12, 2)
+  includedGuests   Int?                              @map("included_guests")
+  maxGuests        Int?                              @map("max_guests")
+  status           PackageStatus                     @default(DRAFT)
+  priceRules       PackagePriceRule[]
+  voucherTargets   VoucherPackageTarget[]
+  requirements     PackageAccommodationRequirement[]
+  inclusions       PackageInclusion[]
+  images           PackageImage[]
+  reservations     Reservation[]
+  checkoutHolds    CheckoutHold[]
+  createdAt        DateTime                          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime                          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([status])
   @@index([type, status])
@@ -613,20 +632,20 @@ model VoucherRedemption {
 }
 
 model BookingExtra {
-  id                     String                  @id @default(uuid()) @db.Uuid
-  name                   String                  @unique @db.VarChar(150)
-  slug                   String                  @unique @db.VarChar(160)
-  description            String?                 @db.VarChar(1000)
-  status                 BookingExtraStatus      @default(INACTIVE)
-  applicablePackageTypes PackageType[]           @map("applicable_package_types")
-  pricingMode            BookingExtraPricingMode @map("pricing_mode")
-  price                  Decimal                 @db.Decimal(12, 2)
-  maxQuantity            Int?                    @map("max_quantity")
-  effect                 BookingExtraEffect      @default(NONE)
-  earlyCheckInTime       String?                 @map("early_check_in_time") @db.VarChar(5)
+  id                           String                        @id @default(uuid()) @db.Uuid
+  name                         String                        @unique @db.VarChar(150)
+  slug                         String                        @unique @db.VarChar(160)
+  description                  String?                       @db.VarChar(1000)
+  status                       BookingExtraStatus            @default(INACTIVE)
+  applicablePackageTypes       PackageType[]                 @map("applicable_package_types")
+  pricingMode                  BookingExtraPricingMode       @map("pricing_mode")
+  price                        Decimal                       @db.Decimal(12, 2)
+  maxQuantity                  Int?                          @map("max_quantity")
+  effect                       BookingExtraEffect            @default(NONE)
+  earlyCheckInTime             String?                       @map("early_check_in_time") @db.VarChar(5)
   reservationAdditionalCharges ReservationAdditionalCharge[]
-  createdAt              DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt              DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt                    DateTime                      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                    DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([status])
   @@map("booking_extras")
@@ -672,18 +691,18 @@ model GuestProfile {
 }
 
 model Reservation {
-  voucherRedemptions VoucherRedemption[]
-  completedBookingSales Decimal? @map("completed_booking_sales") @db.Decimal(12,2)
-  completedRentalSales Decimal? @map("completed_rental_sales") @db.Decimal(12,2)
+  voucherRedemptions        VoucherRedemption[]
+  completedBookingSales     Decimal?                              @map("completed_booking_sales") @db.Decimal(12, 2)
+  completedRentalSales      Decimal?                              @map("completed_rental_sales") @db.Decimal(12, 2)
   bookingType               BookingType                           @default(ADVANCE_RESERVATION) @map("booking_type")
   equipmentRentals          EquipmentRental[]
-  bookingVersion Int @default(0) @map("booking_version")
-  changes BookingChange[]
-  revisions BookingRevision[]
-  previews BookingChangePreview[]
-  management BookingManagement?
-  settlements BookingSettlement[]
-  financialAdjustments BookingFinancialAdjustment[]
+  bookingVersion            Int                                   @default(0) @map("booking_version")
+  changes                   BookingChange[]
+  revisions                 BookingRevision[]
+  previews                  BookingChangePreview[]
+  management                BookingManagement?
+  settlements               BookingSettlement[]
+  financialAdjustments      BookingFinancialAdjustment[]
   id                        String                                @id @default(uuid()) @db.Uuid
   bookingReference          String                                @unique @map("booking_reference") @db.VarChar(24)
   guestProfileId            String                                @map("guest_profile_id") @db.Uuid
@@ -747,59 +766,219 @@ model Reservation {
 }
 
 model HousekeepingTask {
-  id                  String                   @id @default(uuid()) @db.Uuid
-  accommodationUnitId String                   @map("accommodation_unit_id") @db.Uuid
-  accommodationUnit   AccommodationUnit       @relation(fields: [accommodationUnitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  reservationId       String?                  @map("reservation_id") @db.Uuid
-  reservation          Reservation?             @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  source              HousekeepingTaskSource   @default(MANUAL)
-  status              HousekeepingTaskStatus   @default(PENDING)
-  priority            HousekeepingTaskPriority @default(NORMAL)
-  notes               String?                  @db.VarChar(2000)
-  assignedToStaffId   String?                  @map("assigned_to_staff_id") @db.Uuid
-  assignedToStaff     StaffProfile?            @relation("HousekeepingStaffAssignee", fields: [assignedToStaffId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  createdByUserId     String                   @map("created_by_user_id") @db.Uuid
-  createdBy           User                     @relation("HousekeepingCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  startedAt           DateTime?                @map("started_at") @db.Timestamptz(3)
-  startedByUserId     String?                  @map("started_by_user_id") @db.Uuid
-  startedBy           User?                    @relation("HousekeepingStarter", fields: [startedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  completedAt         DateTime?                @map("completed_at") @db.Timestamptz(3)
-  completedByUserId   String?                  @map("completed_by_user_id") @db.Uuid
-  completedBy         User?                    @relation("HousekeepingCompleter", fields: [completedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  cancelledAt         DateTime?                @map("cancelled_at") @db.Timestamptz(3)
-  cancelledByUserId   String?                  @map("cancelled_by_user_id") @db.Uuid
-  cancelledBy         User?                    @relation("HousekeepingCanceller", fields: [cancelledByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  cancellationReason  String?                  @map("cancellation_reason") @db.VarChar(500)
-  materialHoldings    HousekeepingMaterialHolding[]
-  materialMovements   HousekeepingMaterialMovement[]
-  createdAt           DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                   String                                @id @default(uuid()) @db.Uuid
+  accommodationUnitId  String                                @map("accommodation_unit_id") @db.Uuid
+  accommodationUnit    AccommodationUnit                     @relation(fields: [accommodationUnitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  reservationId        String?                               @map("reservation_id") @db.Uuid
+  reservation          Reservation?                          @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  taskTypeId           String?                               @map("task_type_id") @db.Uuid
+  taskType             HousekeepingTaskType?                 @relation(fields: [taskTypeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  source               HousekeepingTaskSource                @default(MANUAL)
+  status               HousekeepingTaskStatus                @default(PENDING)
+  priority             HousekeepingTaskPriority              @default(NORMAL)
+  version              Int                                   @default(1)
+  notes                String?                               @db.VarChar(2000)
+  assignedToStaffId    String?                               @map("assigned_to_staff_id") @db.Uuid
+  assignedToStaff      StaffProfile?                         @relation("HousekeepingStaffAssignee", fields: [assignedToStaffId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdByUserId      String                                @map("created_by_user_id") @db.Uuid
+  createdBy            User                                  @relation("HousekeepingCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  materialRequirements HousekeepingTaskMaterialRequirement[]
+  roomMaterialTargets  HousekeepingTaskRoomMaterialTarget[]
+  roomInspections      HousekeepingTaskRoomInspection[]
+  operations           HousekeepingTaskOperation[]
+  startedAt            DateTime?                             @map("started_at") @db.Timestamptz(3)
+  startedByUserId      String?                               @map("started_by_user_id") @db.Uuid
+  startedBy            User?                                 @relation("HousekeepingStarter", fields: [startedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  completedAt          DateTime?                             @map("completed_at") @db.Timestamptz(3)
+  completedByUserId    String?                               @map("completed_by_user_id") @db.Uuid
+  completedBy          User?                                 @relation("HousekeepingCompleter", fields: [completedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  cancelledAt          DateTime?                             @map("cancelled_at") @db.Timestamptz(3)
+  cancelledByUserId    String?                               @map("cancelled_by_user_id") @db.Uuid
+  cancelledBy          User?                                 @relation("HousekeepingCanceller", fields: [cancelledByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  cancellationReason   String?                               @map("cancellation_reason") @db.VarChar(500)
+  materialHoldings     HousekeepingMaterialHolding[]
+  materialMovements    HousekeepingMaterialMovement[]
+  dispositions         HousekeepingTaskDisposition[]
+  createdAt            DateTime                              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([accommodationUnitId, status])
   @@index([status, priority, createdAt])
   @@index([assignedToStaffId, status])
   @@index([reservationId])
+  @@index([taskTypeId])
   @@map("housekeeping_tasks")
 }
 
+model HousekeepingMaterialUnit {
+  id                String                              @id @default(uuid()) @db.Uuid
+  code              String                              @unique @db.VarChar(32)
+  symbol            String?                             @db.VarChar(16)
+  isActive          Boolean                             @default(true) @map("is_active")
+  materials         HousekeepingMaterial[]
+  materialStandards AccommodationTypeMaterialStandard[]
+  createdAt         DateTime                            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime                            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([isActive])
+  @@map("housekeeping_material_units")
+}
+
+model HousekeepingTaskType {
+  id                   String                         @id @default(uuid()) @db.Uuid
+  code                 String                         @unique @db.VarChar(50)
+  name                 String                         @db.VarChar(100)
+  description          String?                        @db.VarChar(500)
+  defaultPriority      HousekeepingTaskPriority       @default(NORMAL) @map("default_priority")
+  includeRoomMaterials Boolean                        @default(false) @map("include_room_materials")
+  isActive             Boolean                        @default(true) @map("is_active")
+  isSystem             Boolean                        @default(false) @map("is_system")
+  tasks                HousekeepingTask[]
+  materials            HousekeepingTaskTypeMaterial[]
+  createdAt            DateTime                       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([isActive])
+  @@map("housekeeping_task_types")
+}
+
+model HousekeepingTaskTypeMaterial {
+  taskTypeId String               @map("task_type_id") @db.Uuid
+  taskType   HousekeepingTaskType @relation(fields: [taskTypeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  materialId String               @map("material_id") @db.Uuid
+  material   HousekeepingMaterial @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  quantity   Decimal              @db.Decimal(14, 3)
+  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([taskTypeId, materialId])
+  @@index([materialId])
+  @@map("housekeeping_task_type_materials")
+}
+
+model HousekeepingTaskMaterialRequirement {
+  id         String               @id @default(uuid()) @db.Uuid
+  taskId     String               @map("task_id") @db.Uuid
+  task       HousekeepingTask     @relation(fields: [taskId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  materialId String               @map("material_id") @db.Uuid
+  material   HousekeepingMaterial @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  quantity   Decimal              @db.Decimal(14, 3)
+  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([taskId, materialId])
+  @@index([materialId])
+  @@map("housekeeping_task_material_requirements")
+}
+
+model HousekeepingTaskRoomMaterialTarget {
+  taskId     String               @map("task_id") @db.Uuid
+  task       HousekeepingTask     @relation(fields: [taskId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  materialId String               @map("material_id") @db.Uuid
+  material   HousekeepingMaterial @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  quantity   Decimal              @db.Decimal(14, 3)
+  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([taskId, materialId])
+  @@index([materialId])
+  @@map("housekeeping_task_room_material_targets")
+}
+
+model HousekeepingTaskRoomInspection {
+  taskId          String               @map("task_id") @db.Uuid
+  task            HousekeepingTask     @relation(fields: [taskId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  materialId      String               @map("material_id") @db.Uuid
+  material        HousekeepingMaterial @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  usableQuantity  Decimal              @map("usable_quantity") @db.Decimal(14, 3)
+  missingQuantity Decimal              @default(0) @map("missing_quantity") @db.Decimal(14, 3)
+  damagedQuantity Decimal              @default(0) @map("damaged_quantity") @db.Decimal(14, 3)
+  note            String?              @db.VarChar(500)
+  createdByUserId String               @map("created_by_user_id") @db.Uuid
+  createdBy       User                 @relation("HousekeepingTaskRoomInspectionActor", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([taskId, materialId])
+  @@index([materialId])
+  @@index([createdByUserId])
+  @@map("housekeeping_task_room_inspections")
+}
+
+model HousekeepingTaskOperation {
+  id                String                          @id @default(uuid()) @db.Uuid
+  taskId            String                          @map("task_id") @db.Uuid
+  task              HousekeepingTask                @relation(fields: [taskId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  operationKey      String                          @unique @map("operation_key") @db.Uuid
+  action            HousekeepingTaskOperationAction
+  intentFingerprint String                          @map("intent_fingerprint") @db.VarChar(64)
+  actorUserId       String                          @map("actor_user_id") @db.Uuid
+  actor             User                            @relation("HousekeepingTaskOperationActor", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdAt         DateTime                        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([taskId, action])
+  @@index([actorUserId])
+  @@map("housekeeping_task_operations")
+}
+
+model AccommodationTypeMaterialStandard {
+  accommodationTypeId String                    @map("accommodation_type_id") @db.Uuid
+  accommodationType   AccommodationType         @relation(fields: [accommodationTypeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  materialId          String                    @map("material_id") @db.Uuid
+  material            HousekeepingMaterial      @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  unitId              String?                   @map("unit_id") @db.Uuid
+  unit                HousekeepingMaterialUnit? @relation(fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  quantity            Decimal                   @db.Decimal(14, 3)
+  createdAt           DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([accommodationTypeId, materialId])
+  @@index([materialId])
+  @@index([unitId])
+  @@map("accommodation_type_material_standards")
+}
+
+model AccommodationUnitMaterialAddition {
+  accommodationUnitId String               @map("accommodation_unit_id") @db.Uuid
+  accommodationUnit   AccommodationUnit    @relation(fields: [accommodationUnitId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  materialId          String               @map("material_id") @db.Uuid
+  material            HousekeepingMaterial @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  quantity            Decimal              @db.Decimal(14, 3)
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([accommodationUnitId, materialId])
+  @@index([materialId])
+  @@map("accommodation_unit_material_additions")
+}
+
 model HousekeepingMaterial {
-  id                String                             @id @default(uuid()) @db.Uuid
-  sku               String                             @unique @db.VarChar(64)
-  name              String                             @db.VarChar(150)
-  description       String?                            @db.VarChar(1000)
-  kind              HousekeepingMaterialKind
-  unitOfMeasure     String                             @map("unit_of_measure") @db.VarChar(32)
-  lowStockThreshold Decimal                            @default(0) @map("low_stock_threshold") @db.Decimal(14, 3)
-  onHandQuantity    Decimal                            @default(0) @map("on_hand_quantity") @db.Decimal(14, 3)
-  inUseQuantity     Decimal                            @default(0) @map("in_use_quantity") @db.Decimal(14, 3)
-  holdings          HousekeepingMaterialHolding[]
-  status            HousekeepingMaterialStatus         @default(ACTIVE)
-  movements         HousekeepingMaterialMovementLine[]
-  createdAt         DateTime                           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime                           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                  String                                @id @default(uuid()) @db.Uuid
+  sku                 String                                @unique @db.VarChar(64)
+  name                String                                @db.VarChar(150)
+  description         String?                               @db.VarChar(1000)
+  kind                HousekeepingMaterialKind
+  unitId              String                                @map("unit_id") @db.Uuid
+  unit                HousekeepingMaterialUnit              @relation(fields: [unitId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  lowStockThreshold   Decimal                               @default(0) @map("low_stock_threshold") @db.Decimal(14, 3)
+  onHandQuantity      Decimal                               @default(0) @map("on_hand_quantity") @db.Decimal(14, 3)
+  inUseQuantity       Decimal                               @default(0) @map("in_use_quantity") @db.Decimal(14, 3)
+  holdings            HousekeepingMaterialHolding[]
+  status              HousekeepingMaterialStatus            @default(ACTIVE)
+  movements           HousekeepingMaterialMovementLine[]
+  taskTypeMaterials   HousekeepingTaskTypeMaterial[]
+  taskRequirements    HousekeepingTaskMaterialRequirement[]
+  roomMaterialTargets HousekeepingTaskRoomMaterialTarget[]
+  roomInspections     HousekeepingTaskRoomInspection[]
+  materialStandards   AccommodationTypeMaterialStandard[]
+  unitAdditions       AccommodationUnitMaterialAddition[]
+  taskDispositions    HousekeepingTaskDisposition[]
+  createdAt           DateTime                              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime                              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([kind, status])
   @@index([status])
+  @@index([unitId])
   @@map("housekeeping_materials")
 }
 
@@ -863,6 +1042,7 @@ model HousekeepingMaterialHolding {
   housekeepingTask    HousekeepingTask?                  @relation(fields: [housekeepingTaskId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   outgoingLines       HousekeepingMaterialMovementLine[] @relation("HoldingSource")
   incomingLines       HousekeepingMaterialMovementLine[] @relation("HoldingDestination")
+  taskDispositions    HousekeepingTaskDisposition[]
   createdAt           DateTime                           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime                           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -871,6 +1051,28 @@ model HousekeepingMaterialHolding {
   @@index([housekeepingTaskId])
   @@index([originMovementId])
   @@map("housekeeping_material_holdings")
+}
+
+model HousekeepingTaskDisposition {
+  id                  String                          @id @default(uuid()) @db.Uuid
+  housekeepingTaskId  String                          @map("housekeeping_task_id") @db.Uuid
+  housekeepingTask    HousekeepingTask                @relation(fields: [housekeepingTaskId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  sourceHoldingId     String                          @map("source_holding_id") @db.Uuid
+  sourceHolding       HousekeepingMaterialHolding     @relation(fields: [sourceHoldingId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  materialId          String                          @map("material_id") @db.Uuid
+  material            HousekeepingMaterial            @relation(fields: [materialId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  type                HousekeepingTaskDispositionType
+  quantity            Decimal                         @db.Decimal(14, 3)
+  destinationLocation HousekeepingMaterialLocation?   @map("destination_location")
+  reason              String?                         @db.VarChar(500)
+  createdByUserId     String                          @map("created_by_user_id") @db.Uuid
+  createdBy           User                            @relation("HousekeepingTaskDispositionActor", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdAt           DateTime                        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([housekeepingTaskId, createdAt])
+  @@index([sourceHoldingId])
+  @@index([materialId, createdAt])
+  @@map("housekeeping_task_dispositions")
 }
 
 model ReservationExtra {
@@ -908,30 +1110,30 @@ model ReservationUnitOccupancy {
 }
 
 model CheckoutHold {
-  voucherRedemption VoucherRedemption?
-  id                     String                   @id @default(uuid()) @db.Uuid
-  reference              String                   @unique @db.VarChar(40)
-  status                 CheckoutHoldStatus       @default(ACTIVE)
-  packageId              String                   @map("package_id") @db.Uuid
-  packageType            PackageType              @map("package_type")
-  package                Package                  @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  startDate              DateTime                 @map("start_date") @db.Date
-  endDate                DateTime                 @map("end_date") @db.Date
-  guestCount             Int                      @map("guest_count")
-  contactEmail           String                   @map("contact_email") @db.VarChar(320)
-  bookingSnapshot        Json                     @map("booking_snapshot")
-  totalAmount            Decimal                  @map("total_amount") @db.Decimal(12, 2)
-  paymentOption          BookingPaymentOption     @default(FULL) @map("payment_option")
-  downpaymentPercentage  Int                      @map("downpayment_percentage") @db.SmallInt
-  requiredInitialAmount  Decimal                  @map("required_initial_amount") @db.Decimal(12, 2)
-  createdAt              DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
-  expiresAt              DateTime                 @map("expires_at") @db.Timestamptz(3)
-  expiredAt              DateTime?                @map("expired_at") @db.Timestamptz(3)
-  convertedAt            DateTime?                @map("converted_at") @db.Timestamptz(3)
+  voucherRedemption      VoucherRedemption?
+  id                     String                      @id @default(uuid()) @db.Uuid
+  reference              String                      @unique @db.VarChar(40)
+  status                 CheckoutHoldStatus          @default(ACTIVE)
+  packageId              String                      @map("package_id") @db.Uuid
+  packageType            PackageType                 @map("package_type")
+  package                Package                     @relation(fields: [packageId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  startDate              DateTime                    @map("start_date") @db.Date
+  endDate                DateTime                    @map("end_date") @db.Date
+  guestCount             Int                         @map("guest_count")
+  contactEmail           String                      @map("contact_email") @db.VarChar(320)
+  bookingSnapshot        Json                        @map("booking_snapshot")
+  totalAmount            Decimal                     @map("total_amount") @db.Decimal(12, 2)
+  paymentOption          BookingPaymentOption        @default(FULL) @map("payment_option")
+  downpaymentPercentage  Int                         @map("downpayment_percentage") @db.SmallInt
+  requiredInitialAmount  Decimal                     @map("required_initial_amount") @db.Decimal(12, 2)
+  createdAt              DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt              DateTime                    @map("expires_at") @db.Timestamptz(3)
+  expiredAt              DateTime?                   @map("expired_at") @db.Timestamptz(3)
+  convertedAt            DateTime?                   @map("converted_at") @db.Timestamptz(3)
   paymentRequest         BookingPaymentRequest?
   unitHolds              ReservationUnitAssignment[]
-  idempotencyKey         String                   @unique @map("idempotency_key") @db.Uuid
-  idempotencyFingerprint String                   @map("idempotency_fingerprint") @db.VarChar(64)
+  idempotencyKey         String                      @unique @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint String                      @map("idempotency_fingerprint") @db.VarChar(64)
 
   @@index([status, expiresAt])
   @@index([packageType, startDate, status, expiresAt])
@@ -940,28 +1142,28 @@ model CheckoutHold {
 }
 
 model BookingPaymentRequest {
-  id                     String                         @id @default(uuid()) @db.Uuid
-  reference              String                         @unique @db.VarChar(32)
-  status                 BookingPaymentRequestStatus    @default(PENDING_REVIEW)
-  checkoutHoldId         String                         @unique @map("checkout_hold_id") @db.Uuid
-  checkoutHold           CheckoutHold                   @relation(fields: [checkoutHoldId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  requiredInitialAmount  Decimal                        @map("required_initial_amount") @db.Decimal(12, 2)
-  amount                 Decimal                        @db.Decimal(12, 2)
-  externalReference      String?                        @map("external_reference") @db.VarChar(150)
-  rejectionCode          BookingPaymentRejectionCode?   @map("rejection_code")
-  submittedAt            DateTime                       @default(now()) @map("submitted_at") @db.Timestamptz(3)
-  reviewedAt             DateTime?                      @map("reviewed_at") @db.Timestamptz(3)
-  reviewedByUserId       String?                        @map("reviewed_by_user_id") @db.Uuid
-  reviewedBy             User?                          @relation("BookingPaymentRequestReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  rejectionReason        String?                        @map("rejection_reason") @db.VarChar(500)
-  reservationId          String?                        @unique @map("reservation_id") @db.Uuid
-  reservation            Reservation?                   @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  id                     String                       @id @default(uuid()) @db.Uuid
+  reference              String                       @unique @db.VarChar(32)
+  status                 BookingPaymentRequestStatus  @default(PENDING_REVIEW)
+  checkoutHoldId         String                       @unique @map("checkout_hold_id") @db.Uuid
+  checkoutHold           CheckoutHold                 @relation(fields: [checkoutHoldId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  requiredInitialAmount  Decimal                      @map("required_initial_amount") @db.Decimal(12, 2)
+  amount                 Decimal                      @db.Decimal(12, 2)
+  externalReference      String?                      @map("external_reference") @db.VarChar(150)
+  rejectionCode          BookingPaymentRejectionCode? @map("rejection_code")
+  submittedAt            DateTime                     @default(now()) @map("submitted_at") @db.Timestamptz(3)
+  reviewedAt             DateTime?                    @map("reviewed_at") @db.Timestamptz(3)
+  reviewedByUserId       String?                      @map("reviewed_by_user_id") @db.Uuid
+  reviewedBy             User?                        @relation("BookingPaymentRequestReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  rejectionReason        String?                      @map("rejection_reason") @db.VarChar(500)
+  reservationId          String?                      @unique @map("reservation_id") @db.Uuid
+  reservation            Reservation?                 @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   evidence               PaymentEvidence?
-  paymentId              String?                        @unique @map("payment_id") @db.Uuid
-  payment                Payment?                       @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  paymentId              String?                      @unique @map("payment_id") @db.Uuid
+  payment                Payment?                     @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   unitHolds              ReservationUnitAssignment[]
-  idempotencyKey         String                         @unique @map("idempotency_key") @db.Uuid
-  idempotencyFingerprint String                         @map("idempotency_fingerprint") @db.VarChar(64)
+  idempotencyKey         String                       @unique @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint String                       @map("idempotency_fingerprint") @db.VarChar(64)
 
   @@index([status, submittedAt])
   @@index([reviewedByUserId, reviewedAt])
@@ -969,66 +1171,66 @@ model BookingPaymentRequest {
 }
 
 model Payment {
-  id                     String                 @id @default(uuid()) @db.Uuid
-  reference              String                 @unique @db.VarChar(32)
-  reservationId          String?                @map("reservation_id") @db.Uuid
-  reservation            Reservation?           @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  equipmentRentalId      String?                @map("equipment_rental_id") @db.Uuid
-  equipmentRental        EquipmentRental?       @relation(fields: [equipmentRentalId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  additionalChargeId     String?                @map("additional_charge_id") @db.Uuid
-  additionalCharge       ReservationAdditionalCharge? @relation(fields: [additionalChargeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  rentalPaymentLegacy    EquipmentRentalPayment?    @relation("EquipmentRentalLedgerPayment")
-  amount                 Decimal                @db.Decimal(12, 2)
-  purpose                PaymentPurpose        @default(RESERVATION_INITIAL)
-  receivingAccountId     String? @map("receiving_account_id") @db.Uuid
-  receivingAccount       ResortPaymentAccount? @relation(fields: [receivingAccountId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  receivingAccountSnapshot Json? @map("receiving_account_snapshot")
-  method                 PaymentMethod
-  externalReference      String?                @map("external_reference") @db.VarChar(150)
-  note                   String?                @db.VarChar(500)
-  receivedAt             DateTime               @map("received_at") @db.Timestamptz(3)
-  recordedByUserId       String                 @map("recorded_by_user_id") @db.Uuid
-  recordedBy             User                   @relation("PaymentRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  voidedAt               DateTime?              @map("voided_at") @db.Timestamptz(3)
-  voidedByUserId         String?                @map("voided_by_user_id") @db.Uuid
-  voidedBy               User?                  @relation("PaymentVoider", fields: [voidedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  voidReason             String?                @map("void_reason") @db.VarChar(500)
-  idempotencyKey         String?                @unique @map("idempotency_key") @db.Uuid
-  idempotencyFingerprint String?                @map("idempotency_fingerprint") @db.VarChar(64)
-  refunds                PaymentRefund[]
-  evidence               PaymentEvidence?
-  submission             PaymentSubmission?
-  bookingPaymentRequest  BookingPaymentRequest?
-  createdAt              DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  id                       String                       @id @default(uuid()) @db.Uuid
+  reference                String                       @unique @db.VarChar(32)
+  reservationId            String?                      @map("reservation_id") @db.Uuid
+  reservation              Reservation?                 @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  equipmentRentalId        String?                      @map("equipment_rental_id") @db.Uuid
+  equipmentRental          EquipmentRental?             @relation(fields: [equipmentRentalId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  additionalChargeId       String?                      @map("additional_charge_id") @db.Uuid
+  additionalCharge         ReservationAdditionalCharge? @relation(fields: [additionalChargeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  rentalPaymentLegacy      EquipmentRentalPayment?      @relation("EquipmentRentalLedgerPayment")
+  amount                   Decimal                      @db.Decimal(12, 2)
+  purpose                  PaymentPurpose               @default(RESERVATION_INITIAL)
+  receivingAccountId       String?                      @map("receiving_account_id") @db.Uuid
+  receivingAccount         ResortPaymentAccount?        @relation(fields: [receivingAccountId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  receivingAccountSnapshot Json?                        @map("receiving_account_snapshot")
+  method                   PaymentMethod
+  externalReference        String?                      @map("external_reference") @db.VarChar(150)
+  note                     String?                      @db.VarChar(500)
+  receivedAt               DateTime                     @map("received_at") @db.Timestamptz(3)
+  recordedByUserId         String                       @map("recorded_by_user_id") @db.Uuid
+  recordedBy               User                         @relation("PaymentRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  voidedAt                 DateTime?                    @map("voided_at") @db.Timestamptz(3)
+  voidedByUserId           String?                      @map("voided_by_user_id") @db.Uuid
+  voidedBy                 User?                        @relation("PaymentVoider", fields: [voidedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  voidReason               String?                      @map("void_reason") @db.VarChar(500)
+  idempotencyKey           String?                      @unique @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint   String?                      @map("idempotency_fingerprint") @db.VarChar(64)
+  refunds                  PaymentRefund[]
+  evidence                 PaymentEvidence?
+  submission               PaymentSubmission?
+  bookingPaymentRequest    BookingPaymentRequest?
+  createdAt                DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([reservationId, receivedAt])
   @@index([equipmentRentalId, receivedAt])
   @@index([additionalChargeId, receivedAt])
   @@index([recordedByUserId, createdAt])
   @@index([voidedByUserId])
-  @@map("payments")
   @@index([receivingAccountId])
+  @@map("payments")
 }
 
 // Post-arrival additions are recorded only after staff validates them in
 // person. Declined requests are audit-only and do not create a row here.
 model ReservationAdditionalCharge {
-  id                 String       @id @default(uuid()) @db.Uuid
-  reservationId      String       @map("reservation_id") @db.Uuid
-  reservation        Reservation  @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  bookingExtraId     String?      @map("booking_extra_id") @db.Uuid
-  bookingExtra       BookingExtra? @relation(fields: [bookingExtraId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  name               String       @db.VarChar(150)
-  description        String?      @db.VarChar(1000)
-  quantity           Int
-  unitPrice          Decimal      @map("unit_price") @db.Decimal(12, 2)
-  subtotal           Decimal      @db.Decimal(12, 2)
-  recordedByUserId   String       @map("recorded_by_user_id") @db.Uuid
-  recordedBy         User         @relation("AdditionalChargeRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  idempotencyKey      String?      @unique @map("idempotency_key") @db.Uuid
-  idempotencyFingerprint String?   @map("idempotency_fingerprint") @db.VarChar(64)
-  payments           Payment[]
-  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  id                     String        @id @default(uuid()) @db.Uuid
+  reservationId          String        @map("reservation_id") @db.Uuid
+  reservation            Reservation   @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  bookingExtraId         String?       @map("booking_extra_id") @db.Uuid
+  bookingExtra           BookingExtra? @relation(fields: [bookingExtraId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  name                   String        @db.VarChar(150)
+  description            String?       @db.VarChar(1000)
+  quantity               Int
+  unitPrice              Decimal       @map("unit_price") @db.Decimal(12, 2)
+  subtotal               Decimal       @db.Decimal(12, 2)
+  recordedByUserId       String        @map("recorded_by_user_id") @db.Uuid
+  recordedBy             User          @relation("AdditionalChargeRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  idempotencyKey         String?       @unique @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint String?       @map("idempotency_fingerprint") @db.VarChar(64)
+  payments               Payment[]
+  createdAt              DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([reservationId, createdAt])
   @@index([bookingExtraId])
@@ -1065,27 +1267,27 @@ model PaymentSubmission {
 }
 
 model PaymentRefund {
-  settlementId String? @map("settlement_id") @db.Uuid
-  settlement BookingSettlement? @relation(fields: [settlementId], references: [id], onDelete: Restrict)
-  evidence PaymentEvidence?
-  id                     String        @id @default(uuid()) @db.Uuid
-  reference              String        @unique @db.VarChar(32)
-  paymentId              String        @map("payment_id") @db.Uuid
-  payment                Payment       @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  amount                 Decimal       @db.Decimal(12, 2)
+  settlementId           String?            @map("settlement_id") @db.Uuid
+  settlement             BookingSettlement? @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  evidence               PaymentEvidence?
+  id                     String             @id @default(uuid()) @db.Uuid
+  reference              String             @unique @db.VarChar(32)
+  paymentId              String             @map("payment_id") @db.Uuid
+  payment                Payment            @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  amount                 Decimal            @db.Decimal(12, 2)
   method                 PaymentMethod
-  externalReference      String?       @map("external_reference") @db.VarChar(150)
-  reason                 String        @db.VarChar(500)
-  refundedAt             DateTime      @map("refunded_at") @db.Timestamptz(3)
-  recordedByUserId       String        @map("recorded_by_user_id") @db.Uuid
-  recordedBy             User          @relation("RefundRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  voidedAt               DateTime?     @map("voided_at") @db.Timestamptz(3)
-  voidedByUserId         String?       @map("voided_by_user_id") @db.Uuid
-  voidedBy               User?         @relation("RefundVoider", fields: [voidedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  voidReason             String?       @map("void_reason") @db.VarChar(500)
-  idempotencyKey         String?       @unique @map("idempotency_key") @db.Uuid
-  idempotencyFingerprint String?       @map("idempotency_fingerprint") @db.VarChar(64)
-  createdAt              DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  externalReference      String?            @map("external_reference") @db.VarChar(150)
+  reason                 String             @db.VarChar(500)
+  refundedAt             DateTime           @map("refunded_at") @db.Timestamptz(3)
+  recordedByUserId       String             @map("recorded_by_user_id") @db.Uuid
+  recordedBy             User               @relation("RefundRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  voidedAt               DateTime?          @map("voided_at") @db.Timestamptz(3)
+  voidedByUserId         String?            @map("voided_by_user_id") @db.Uuid
+  voidedBy               User?              @relation("RefundVoider", fields: [voidedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  voidReason             String?            @map("void_reason") @db.VarChar(500)
+  idempotencyKey         String?            @unique @map("idempotency_key") @db.Uuid
+  idempotencyFingerprint String?            @map("idempotency_fingerprint") @db.VarChar(64)
+  createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([paymentId, refundedAt])
   @@index([recordedByUserId, createdAt])
@@ -1369,13 +1571,13 @@ model EquipmentRentalPayment {
 }
 
 model StaffDepartment {
-  id                 String              @id @default(uuid()) @db.Uuid
-  name               String              @unique @db.VarChar(100)
-  active             Boolean             @default(true)
+  id                  String              @id @default(uuid()) @db.Uuid
+  name                String              @unique @db.VarChar(100)
+  active              Boolean             @default(true)
   housekeepingEnabled Boolean             @default(false)
-  staff              StaffProfile[]
-  managers           DepartmentManager[]
-  rosters            DutyRoster[]
+  staff               StaffProfile[]
+  managers            DepartmentManager[]
+  rosters             DutyRoster[]
 
   @@map("staff_departments")
 }
@@ -1400,32 +1602,32 @@ model DepartmentManager {
 }
 
 model StaffProfile {
-  id                    String          @id @default(uuid()) @db.Uuid
-  employeeNumber        String          @unique @db.VarChar(50)
-  firstName             String          @db.VarChar(100)
-  lastName              String          @db.VarChar(100)
-  email                 String?         @db.VarChar(320)
-  phone                 String?         @db.VarChar(50)
-  emergencyContactName  String?         @db.VarChar(200)
-  emergencyContactPhone String?         @db.VarChar(50)
-  departmentId          String          @db.Uuid
-  jobTitleId            String          @db.Uuid
-  employmentType        String          @db.VarChar(30)
-  status                String          @default("ACTIVE") @db.VarChar(20)
-  startDate             DateTime        @db.Date
-  endDate               DateTime?       @db.Date
-  userId                String?         @unique @db.Uuid
-  version               Int             @default(1)
-  createdAt             DateTime        @default(now()) @db.Timestamptz(3)
-  updatedAt             DateTime        @updatedAt @db.Timestamptz(3)
-  department            StaffDepartment @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  jobTitle              StaffJobTitle   @relation(fields: [jobTitleId], references: [id], onDelete: Restrict)
-  user                  User?           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id                    String              @id @default(uuid()) @db.Uuid
+  employeeNumber        String              @unique @db.VarChar(50)
+  firstName             String              @db.VarChar(100)
+  lastName              String              @db.VarChar(100)
+  email                 String?             @db.VarChar(320)
+  phone                 String?             @db.VarChar(50)
+  emergencyContactName  String?             @db.VarChar(200)
+  emergencyContactPhone String?             @db.VarChar(50)
+  departmentId          String              @db.Uuid
+  jobTitleId            String              @db.Uuid
+  employmentType        String              @db.VarChar(30)
+  status                String              @default("ACTIVE") @db.VarChar(20)
+  startDate             DateTime            @db.Date
+  endDate               DateTime?           @db.Date
+  userId                String?             @unique @db.Uuid
+  version               Int                 @default(1)
+  createdAt             DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime            @updatedAt @db.Timestamptz(3)
+  department            StaffDepartment     @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  jobTitle              StaffJobTitle       @relation(fields: [jobTitleId], references: [id], onDelete: Restrict)
+  user                  User?               @relation(fields: [userId], references: [id], onDelete: Restrict)
   history               StaffHistory[]
   duties                StaffDuty[]
   leaves                StaffLeave[]
   staffNotifications    StaffNotification[]
-  housekeepingTasks     HousekeepingTask[] @relation("HousekeepingStaffAssignee")
+  housekeepingTasks     HousekeepingTask[]  @relation("HousekeepingStaffAssignee")
 
   @@index([departmentId, status])
   @@map("staff_profiles")
@@ -1559,20 +1761,20 @@ model AttendanceCorrection {
 }
 
 model StaffLeave {
-  requester     User               @relation("LeaveRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
-  reviewer      User?              @relation("LeaveReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict)
-  events        HrisRequestEvent[]
-  id            String             @id @default(uuid()) @db.Uuid
-  staffId       String             @db.Uuid
-  from          DateTime           @db.Date
-  to            DateTime           @db.Date
-  reason        String             @db.VarChar(1000)
-  requestedBy   String             @db.Uuid
-  status        String             @default("PENDING") @db.VarChar(20)
-  reviewedBy    String?            @db.Uuid
-  reviewReason  String?            @db.VarChar(1000)
-  createdAt     DateTime           @default(now()) @db.Timestamptz(3)
-  staff         StaffProfile       @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  requester    User               @relation("LeaveRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+  reviewer     User?              @relation("LeaveReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict)
+  events       HrisRequestEvent[]
+  id           String             @id @default(uuid()) @db.Uuid
+  staffId      String             @db.Uuid
+  from         DateTime           @db.Date
+  to           DateTime           @db.Date
+  reason       String             @db.VarChar(1000)
+  requestedBy  String             @db.Uuid
+  status       String             @default("PENDING") @db.VarChar(20)
+  reviewedBy   String?            @db.Uuid
+  reviewReason String?            @db.VarChar(1000)
+  createdAt    DateTime           @default(now()) @db.Timestamptz(3)
+  staff        StaffProfile       @relation(fields: [staffId], references: [id], onDelete: Restrict)
 
   @@index([staffId, status, from, to])
   @@map("staff_leaves")
@@ -1596,8 +1798,8 @@ model HrisRequestEvent {
 }
 
 model PaymentEvidence {
-  refundId String? @unique @map("refund_id") @db.Uuid
-  refund PaymentRefund? @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  refundId                String?                @unique @map("refund_id") @db.Uuid
+  refund                  PaymentRefund?         @relation(fields: [refundId], references: [id], onDelete: Restrict)
   id                      String                 @id @default(uuid()) @db.Uuid
   paymentId               String?                @unique @map("payment_id") @db.Uuid
   payment                 Payment?               @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
@@ -1618,14 +1820,14 @@ model PaymentEvidence {
 }
 
 model NotificationEvent {
-  id               String   @id @default(uuid()) @db.Uuid
-  deduplicationKey String   @unique @map("deduplication_key") @db.VarChar(255)
-  type             String   @db.VarChar(100)
-  resourceType     String   @map("resource_type") @db.VarChar(50)
-  resourceId       String   @map("resource_id") @db.Uuid
-  title            String   @db.VarChar(200)
-  message          String   @db.VarChar(1000)
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id               String                      @id @default(uuid()) @db.Uuid
+  deduplicationKey String                      @unique @map("deduplication_key") @db.VarChar(255)
+  type             String                      @db.VarChar(100)
+  resourceType     String                      @map("resource_type") @db.VarChar(50)
+  resourceId       String                      @map("resource_id") @db.Uuid
+  title            String                      @db.VarChar(200)
+  message          String                      @db.VarChar(1000)
+  createdAt        DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
   inbox            StaffNotification[]
   delivery         NotificationEmailDelivery[]
 
@@ -1633,16 +1835,16 @@ model NotificationEvent {
 }
 
 model StaffNotification {
-  id                 String   @id @default(uuid()) @db.Uuid
-  eventId            String   @map("event_id") @db.Uuid
-  userId             String   @map("user_id") @db.Uuid
-  requiredPermission String?  @map("required_permission") @db.VarChar(100)
-  staffScopeId       String?  @map("staff_scope_id") @db.Uuid
-  readAt             DateTime? @map("read_at") @db.Timestamptz(3)
-  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id                 String            @id @default(uuid()) @db.Uuid
+  eventId            String            @map("event_id") @db.Uuid
+  userId             String            @map("user_id") @db.Uuid
+  requiredPermission String?           @map("required_permission") @db.VarChar(100)
+  staffScopeId       String?           @map("staff_scope_id") @db.Uuid
+  readAt             DateTime?         @map("read_at") @db.Timestamptz(3)
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   event              NotificationEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  user               User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  staffScope         StaffProfile? @relation(fields: [staffScopeId], references: [id], onDelete: Cascade)
+  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  staffScope         StaffProfile?     @relation(fields: [staffScopeId], references: [id], onDelete: Cascade)
 
   @@unique([eventId, userId])
   @@index([userId, readAt, createdAt])
@@ -1650,141 +1852,152 @@ model StaffNotification {
 }
 
 model NotificationEmailDelivery {
-  id            String @id @default(uuid()) @db.Uuid
-  eventId       String @map("event_id") @db.Uuid
-  recipientKey String @default("guest") @map("recipient_key") @db.VarChar(100)
-  reviewerUserId String? @map("reviewer_user_id") @db.Uuid
-  recipient     String @db.VarChar(320)
-  sender        String @db.VarChar(320)
-  subject       String @db.VarChar(255)
-  body          String @db.VarChar(2000)
-  status        String @default("PENDING") @db.VarChar(20)
-  attempts      Int @default(0)
-  nextAttemptAt DateTime @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
-  leaseId       String? @map("lease_id") @db.Uuid
-  leaseUntil    DateTime? @map("lease_until") @db.Timestamptz(3)
-  acceptedAt    DateTime? @map("accepted_at") @db.Timestamptz(3)
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  event         NotificationEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  id             String            @id @default(uuid()) @db.Uuid
+  eventId        String            @map("event_id") @db.Uuid
+  recipientKey   String            @default("guest") @map("recipient_key") @db.VarChar(100)
+  reviewerUserId String?           @map("reviewer_user_id") @db.Uuid
+  recipient      String            @db.VarChar(320)
+  sender         String            @db.VarChar(320)
+  subject        String            @db.VarChar(255)
+  body           String            @db.VarChar(2000)
+  status         String            @default("PENDING") @db.VarChar(20)
+  attempts       Int               @default(0)
+  nextAttemptAt  DateTime          @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  leaseId        String?           @map("lease_id") @db.Uuid
+  leaseUntil     DateTime?         @map("lease_until") @db.Timestamptz(3)
+  acceptedAt     DateTime?         @map("accepted_at") @db.Timestamptz(3)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  event          NotificationEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
-  @@index([status, nextAttemptAt])
   @@unique([eventId, recipientKey])
+  @@index([status, nextAttemptAt])
   @@map("notification_email_deliveries")
 }
 
 model BookingManagement {
-  reservationId String @id @map("reservation_id") @db.Uuid
-  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
-  email String @db.VarChar(320)
-  challengeId String @map("challenge_id") @db.Uuid
-  otpHash String? @map("otp_hash") @db.VarChar(64)
-  otpExpiresAt DateTime @map("otp_expires_at") @db.Timestamptz(3)
-  delivered Boolean @default(false)
-  tokenHash String? @unique @map("token_hash") @db.VarChar(64)
-  tokenExpiresAt DateTime? @map("token_expires_at") @db.Timestamptz(3)
-  windowStartedAt DateTime @map("window_started_at") @db.Timestamptz(3)
-  lastSentAt DateTime @map("last_sent_at") @db.Timestamptz(3)
-  sendCount Int @map("send_count")
-  failedAttempts Int @map("failed_attempts")
+  reservationId   String      @id @map("reservation_id") @db.Uuid
+  reservation     Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  email           String      @db.VarChar(320)
+  challengeId     String      @map("challenge_id") @db.Uuid
+  otpHash         String?     @map("otp_hash") @db.VarChar(64)
+  otpExpiresAt    DateTime    @map("otp_expires_at") @db.Timestamptz(3)
+  delivered       Boolean     @default(false)
+  tokenHash       String?     @unique @map("token_hash") @db.VarChar(64)
+  tokenExpiresAt  DateTime?   @map("token_expires_at") @db.Timestamptz(3)
+  windowStartedAt DateTime    @map("window_started_at") @db.Timestamptz(3)
+  lastSentAt      DateTime    @map("last_sent_at") @db.Timestamptz(3)
+  sendCount       Int         @map("send_count")
+  failedAttempts  Int         @map("failed_attempts")
+
   @@map("booking_management")
 }
+
 model BookingChangePreview {
-  feeQuote Json? @map("fee_quote")
-  refundTiming BookingRefundTiming? @map("refund_timing")
-  id String @id @default(uuid()) @db.Uuid
-  reservationId String @map("reservation_id") @db.Uuid
-  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
-  tokenHash String @unique @map("token_hash") @db.VarChar(64)
-  bookingVersion Int @map("booking_version")
-  kind String @db.VarChar(20)
-  proposal Json
-  guest Boolean
-  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  feeQuote       Json?                @map("fee_quote")
+  refundTiming   BookingRefundTiming? @map("refund_timing")
+  id             String               @id @default(uuid()) @db.Uuid
+  reservationId  String               @map("reservation_id") @db.Uuid
+  reservation    Reservation          @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  tokenHash      String               @unique @map("token_hash") @db.VarChar(64)
+  bookingVersion Int                  @map("booking_version")
+  kind           String               @db.VarChar(20)
+  proposal       Json
+  guest          Boolean
+  expiresAt      DateTime             @map("expires_at") @db.Timestamptz(3)
+
   @@map("booking_change_previews")
 }
+
 model BookingChange {
-  voucherRedemptions VoucherRedemption[]
-  feeQuote Json? @map("fee_quote")
-  id String @id @default(uuid()) @db.Uuid
-  reservationId String @map("reservation_id") @db.Uuid
-  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
-  kind String @db.VarChar(20)
-  status String @db.VarChar(30)
-  source String @db.VarChar(10)
-  bookingVersion Int @map("booking_version")
-  proposal Json
-  paymentOption BookingPaymentOption? @map("payment_option")
-  refundTiming BookingRefundTiming? @map("refund_timing")
-  paymentRequiredAmount Decimal? @map("payment_required_amount") @db.Decimal(12,2)
-  paymentFullAmount Decimal? @map("payment_full_amount") @db.Decimal(12,2)
-  paymentDueAt DateTime? @map("payment_due_at") @db.Timestamptz(3)
-  cutoffDays Int? @map("cutoff_days")
-  cutoffAt DateTime? @map("cutoff_at") @db.Timestamptz(3)
-  approvedAt DateTime? @map("approved_at") @db.Timestamptz(3)
-  approvedByUserId String? @map("approved_by_user_id") @db.Uuid
-  approvedByUser User? @relation("BookingChangeApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  guestReason String? @map("guest_reason") @db.VarChar(1000)
-  internalReason String? @map("internal_reason") @db.VarChar(1000)
-  guestMessage String? @map("guest_message") @db.VarChar(1000)
-  actorUserId String? @map("actor_user_id") @db.Uuid
-  idempotencyKey String @unique @map("idempotency_key") @db.Uuid
-  decisionKey String? @unique @map("decision_key") @db.Uuid
-  decisionFingerprint String? @map("decision_fingerprint") @db.VarChar(64)
-  fingerprint String @db.VarChar(64)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  decidedAt DateTime? @map("decided_at") @db.Timestamptz(3)
-  revisions BookingRevision[]
-  settlement BookingSettlement?
-  paymentSubmissions PaymentSubmission[] @relation("BookingChangePaymentSubmission")
-  unitAssignments ReservationUnitAssignment[]
+  voucherRedemptions    VoucherRedemption[]
+  feeQuote              Json?                       @map("fee_quote")
+  id                    String                      @id @default(uuid()) @db.Uuid
+  reservationId         String                      @map("reservation_id") @db.Uuid
+  reservation           Reservation                 @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  kind                  String                      @db.VarChar(20)
+  status                String                      @db.VarChar(30)
+  source                String                      @db.VarChar(10)
+  bookingVersion        Int                         @map("booking_version")
+  proposal              Json
+  paymentOption         BookingPaymentOption?       @map("payment_option")
+  refundTiming          BookingRefundTiming?        @map("refund_timing")
+  paymentRequiredAmount Decimal?                    @map("payment_required_amount") @db.Decimal(12, 2)
+  paymentFullAmount     Decimal?                    @map("payment_full_amount") @db.Decimal(12, 2)
+  paymentDueAt          DateTime?                   @map("payment_due_at") @db.Timestamptz(3)
+  cutoffDays            Int?                        @map("cutoff_days")
+  cutoffAt              DateTime?                   @map("cutoff_at") @db.Timestamptz(3)
+  approvedAt            DateTime?                   @map("approved_at") @db.Timestamptz(3)
+  approvedByUserId      String?                     @map("approved_by_user_id") @db.Uuid
+  approvedByUser        User?                       @relation("BookingChangeApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  guestReason           String?                     @map("guest_reason") @db.VarChar(1000)
+  internalReason        String?                     @map("internal_reason") @db.VarChar(1000)
+  guestMessage          String?                     @map("guest_message") @db.VarChar(1000)
+  actorUserId           String?                     @map("actor_user_id") @db.Uuid
+  idempotencyKey        String                      @unique @map("idempotency_key") @db.Uuid
+  decisionKey           String?                     @unique @map("decision_key") @db.Uuid
+  decisionFingerprint   String?                     @map("decision_fingerprint") @db.VarChar(64)
+  fingerprint           String                      @db.VarChar(64)
+  createdAt             DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+  decidedAt             DateTime?                   @map("decided_at") @db.Timestamptz(3)
+  revisions             BookingRevision[]
+  settlement            BookingSettlement?
+  paymentSubmissions    PaymentSubmission[]         @relation("BookingChangePaymentSubmission")
+  unitAssignments       ReservationUnitAssignment[]
+
   @@index([reservationId, createdAt])
   @@index([status, createdAt])
   @@map("booking_changes")
 }
+
 model BookingRevision {
-  id String @id @default(uuid()) @db.Uuid
-  reservationId String @map("reservation_id") @db.Uuid
-  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
-  version Int
-  source String @db.VarChar(10)
-  actorUserId String? @map("actor_user_id") @db.Uuid
-  reason String @db.VarChar(1000)
-  changeId String? @map("change_id") @db.Uuid
-  change BookingChange? @relation(fields: [changeId], references: [id], onDelete: Restrict)
-  before Json
-  after Json
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id            String         @id @default(uuid()) @db.Uuid
+  reservationId String         @map("reservation_id") @db.Uuid
+  reservation   Reservation    @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  version       Int
+  source        String         @db.VarChar(10)
+  actorUserId   String?        @map("actor_user_id") @db.Uuid
+  reason        String         @db.VarChar(1000)
+  changeId      String?        @map("change_id") @db.Uuid
+  change        BookingChange? @relation(fields: [changeId], references: [id], onDelete: Restrict)
+  before        Json
+  after         Json
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
   @@unique([reservationId, version])
   @@map("booking_revisions")
 }
+
 model BookingSettlement {
-  configuredFee Decimal? @map("configured_fee") @db.Decimal(12,2)
-  appliedFee Decimal? @map("applied_fee") @db.Decimal(12,2)
-  waivedFee Decimal? @map("waived_fee") @db.Decimal(12,2)
-  waiverReason String? @map("waiver_reason") @db.VarChar(1000)
-  refundTiming BookingRefundTiming? @map("refund_timing")
-  refundDueAt DateTime? @map("refund_due_at") @db.Timestamptz(3)
-  id String @id @default(uuid()) @db.Uuid
-  reservationId String @map("reservation_id") @db.Uuid
-  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
-  changeId String @unique @map("change_id") @db.Uuid
-  change BookingChange @relation(fields: [changeId], references: [id], onDelete: Restrict)
-  agreedAmount Decimal @map("agreed_amount") @db.Decimal(12,2)
-  retainedFee Decimal @map("retained_fee") @db.Decimal(12,2)
-  reason String @db.VarChar(1000)
-  refunds PaymentRefund[]
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  configuredFee Decimal?             @map("configured_fee") @db.Decimal(12, 2)
+  appliedFee    Decimal?             @map("applied_fee") @db.Decimal(12, 2)
+  waivedFee     Decimal?             @map("waived_fee") @db.Decimal(12, 2)
+  waiverReason  String?              @map("waiver_reason") @db.VarChar(1000)
+  refundTiming  BookingRefundTiming? @map("refund_timing")
+  refundDueAt   DateTime?            @map("refund_due_at") @db.Timestamptz(3)
+  id            String               @id @default(uuid()) @db.Uuid
+  reservationId String               @map("reservation_id") @db.Uuid
+  reservation   Reservation          @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  changeId      String               @unique @map("change_id") @db.Uuid
+  change        BookingChange        @relation(fields: [changeId], references: [id], onDelete: Restrict)
+  agreedAmount  Decimal              @map("agreed_amount") @db.Decimal(12, 2)
+  retainedFee   Decimal              @map("retained_fee") @db.Decimal(12, 2)
+  reason        String               @db.VarChar(1000)
+  refunds       PaymentRefund[]
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
   @@map("booking_settlements")
 }
+
 model BookingFinancialAdjustment {
-  id String @id @default(uuid()) @db.Uuid
-  reservationId String @map("reservation_id") @db.Uuid
-  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
-  amount Decimal @db.Decimal(12,2)
-  kind String @db.VarChar(30)
-  reason String @db.VarChar(1000)
-  changeId String @map("change_id") @db.Uuid
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id            String      @id @default(uuid()) @db.Uuid
+  reservationId String      @map("reservation_id") @db.Uuid
+  reservation   Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  amount        Decimal     @db.Decimal(12, 2)
+  kind          String      @db.VarChar(30)
+  reason        String      @db.VarChar(1000)
+  changeId      String      @map("change_id") @db.Uuid
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
   @@index([reservationId])
   @@map("booking_financial_adjustments")
 }

@@ -288,7 +288,7 @@ export async function main(
   }
 }
 
-if (require.main === module)
+if (process.argv[1]?.replaceAll('\\', '/').endsWith('prisma/reset-testing.ts'))
   main().catch((error: unknown) => {
     if (error instanceof Error) {
       const diagnostic = error as Error & {
@@ -2499,6 +2499,10 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
   const checkedOut = await db.reservation.findFirstOrThrow({
     where: { status: 'CHECKED_OUT' },
   });
+  const postCheckoutTaskType = await db.housekeepingTaskType.findUnique({
+    where: { code: 'POST_CHECKOUT' },
+    select: { id: true },
+  });
   const tasks: Array<{ id: string; accommodationUnitId: string }> = [];
   for (const [index, status] of [
     'PENDING',
@@ -2515,6 +2519,7 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
           status: status as
             'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED',
           source: index === 2 ? 'CHECKOUT' : 'MANUAL',
+          taskTypeId: index === 2 ? postCheckoutTaskType?.id : null,
           reservationId: index === 2 ? checkedOut.id : null,
           priority: (['LOW', 'NORMAL', 'HIGH', 'URGENT'] as const)[index],
           notes: `Test ${status.toLowerCase()} task`,
@@ -2534,12 +2539,26 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       }),
     );
   }
+  const pieceUnit = await db.housekeepingMaterialUnit.findUnique({
+    where: { code: 'PIECE' },
+    select: { id: true },
+  });
+  const literUnit = await db.housekeepingMaterialUnit.findUnique({
+    where: { code: 'LITER' },
+    select: { id: true },
+  });
+  const bottleUnit = await db.housekeepingMaterialUnit.findUnique({
+    where: { code: 'BOTTLE' },
+    select: { id: true },
+  });
+  if (!pieceUnit || !literUnit || !bottleUnit)
+    throw new Error('Housekeeping material unit seed is incomplete');
   const material = await db.housekeepingMaterial.create({
     data: {
       sku: 'TEST-TOWEL',
       name: 'Test Towels',
       kind: 'REUSABLE',
-      unitOfMeasure: 'PIECE',
+      unitId: pieceUnit.id,
       lowStockThreshold: '5',
     },
   });
@@ -2548,7 +2567,7 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       sku: 'TEST-DETERGENT',
       name: 'Test Detergent',
       kind: 'CONSUMABLE',
-      unitOfMeasure: 'LITER',
+      unitId: literUnit.id,
       lowStockThreshold: '2',
     },
   });
@@ -2558,7 +2577,51 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       name: 'Retired Soap',
       kind: 'CONSUMABLE',
       status: 'INACTIVE',
-      unitOfMeasure: 'BOTTLE',
+      unitId: bottleUnit.id,
+    },
+  });
+  const postCheckoutTemplateTaskType =
+    await db.housekeepingTaskType.findUniqueOrThrow({
+      where: { code: 'POST_CHECKOUT' },
+      select: { id: true },
+    });
+  const routineCleaningTaskType =
+    await db.housekeepingTaskType.findUniqueOrThrow({
+      where: { code: 'ROUTINE_CLEANING' },
+      select: { id: true },
+    });
+  await db.housekeepingTaskTypeMaterial.createMany({
+    data: [
+      {
+        taskTypeId: postCheckoutTemplateTaskType.id,
+        materialId: material.id,
+        quantity: '2',
+      },
+      {
+        taskTypeId: postCheckoutTemplateTaskType.id,
+        materialId: consumable.id,
+        quantity: '1',
+      },
+      {
+        taskTypeId: routineCleaningTaskType.id,
+        materialId: consumable.id,
+        quantity: '0.5',
+      },
+    ],
+  });
+  await db.accommodationTypeMaterialStandard.create({
+    data: {
+      accommodationTypeId: units[0].accommodationTypeId,
+      materialId: material.id,
+      unitId: pieceUnit.id,
+      quantity: '4',
+    },
+  });
+  await db.accommodationUnitMaterialAddition.create({
+    data: {
+      accommodationUnitId: units[0].id,
+      materialId: consumable.id,
+      quantity: '1',
     },
   });
   async function seedMaterialMovement(
@@ -2648,6 +2711,22 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
     undefined,
     'ROOM',
   );
+  await db.housekeepingMaterialHolding.update({
+    where: { id: roomHolding!.id },
+    data: { housekeepingTaskId: null },
+  });
+  await db.housekeepingTaskDisposition.create({
+    data: {
+      housekeepingTaskId: tasks[1].id,
+      sourceHoldingId: roomHolding!.id,
+      materialId: material.id,
+      type: 'KEEP_IN_ROOM',
+      quantity: '2',
+      destinationLocation: null,
+      reason: null,
+      createdByUserId: actor.id,
+    },
+  });
   const laundryHolding = await seedMaterialMovement(
     material.id,
     'TRANSFER',
@@ -2691,6 +2770,93 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
     '4',
     supplyHolding!.id,
   );
+  const consumeHolding = await seedMaterialMovement(
+    consumable.id,
+    'ISSUE',
+    '1',
+    undefined,
+    'ROOM',
+  );
+  await seedMaterialMovement(consumable.id, 'CONSUME', '1', consumeHolding!.id);
+  const returnHolding = await seedMaterialMovement(
+    material.id,
+    'ISSUE',
+    '1',
+    undefined,
+    'ROOM',
+  );
+  await seedMaterialMovement(
+    material.id,
+    'RETURN_TO_STOCK',
+    '1',
+    returnHolding!.id,
+  );
+  const transferHolding = await seedMaterialMovement(
+    material.id,
+    'ISSUE',
+    '1',
+    undefined,
+    'ROOM',
+  );
+  await seedMaterialMovement(
+    material.id,
+    'TRANSFER',
+    '1',
+    transferHolding!.id,
+    'LAUNDRY',
+  );
+  const disposeHolding = await seedMaterialMovement(
+    material.id,
+    'ISSUE',
+    '1',
+    undefined,
+    'ROOM',
+  );
+  await seedMaterialMovement(material.id, 'DISPOSE', '1', disposeHolding!.id);
+  await db.housekeepingTaskDisposition.createMany({
+    data: [
+      {
+        housekeepingTaskId: tasks[1].id,
+        sourceHoldingId: consumeHolding!.id,
+        materialId: consumable.id,
+        type: 'CONSUME',
+        quantity: '1',
+        destinationLocation: null,
+        reason: null,
+        createdByUserId: actor.id,
+      },
+      {
+        housekeepingTaskId: tasks[1].id,
+        sourceHoldingId: returnHolding!.id,
+        materialId: material.id,
+        type: 'RETURN_TO_STOCK',
+        quantity: '1',
+        destinationLocation: null,
+        reason: null,
+        createdByUserId: actor.id,
+      },
+      {
+        housekeepingTaskId: tasks[1].id,
+        sourceHoldingId: transferHolding!.id,
+        materialId: material.id,
+        type: 'TRANSFER',
+        quantity: '1',
+        destinationLocation: 'LAUNDRY',
+        reason: null,
+        createdByUserId: actor.id,
+      },
+      {
+        housekeepingTaskId: tasks[1].id,
+        sourceHoldingId: disposeHolding!.id,
+        materialId: material.id,
+        type: 'DISPOSE',
+        quantity: '1',
+        destinationLocation: null,
+        reason: 'Test damaged material',
+        createdByUserId: actor.id,
+      },
+    ],
+  });
   const reservation = await db.reservation.findFirstOrThrow({
     where: { status: 'CHECKED_IN' },
   });

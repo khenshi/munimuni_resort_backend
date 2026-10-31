@@ -60,6 +60,10 @@ export const permissions = [
     description: 'Cancel housekeeping tasks with a reason',
   },
   {
+    key: 'housekeeping:configure',
+    description: 'Configure housekeeping catalogs and room material standards',
+  },
+  {
     key: 'housekeeping-inventory:read',
     description: 'View housekeeping materials, holdings, and stock movements',
   },
@@ -315,6 +319,7 @@ export const roles = [
       'housekeeping:update',
       'housekeeping:assign',
       'housekeeping:cancel',
+      'housekeeping:configure',
       'housekeeping-inventory:read',
       'housekeeping-inventory:manage',
       'housekeeping-inventory:stock-in',

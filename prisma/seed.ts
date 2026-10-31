@@ -43,7 +43,7 @@ export async function main(): Promise<void> {
   }
 }
 
-if (require.main === module)
+if (process.argv[1]?.replaceAll('\\', '/').endsWith('prisma/seed.ts'))
   main().catch(() => {
     process.stderr.write(
       'Seed failed. Check configuration and foundation prerequisites. Database details are suppressed.\n',

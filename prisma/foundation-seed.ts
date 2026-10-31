@@ -1,6 +1,54 @@
 import { Prisma } from '../src/generated/prisma/client';
 import { permissions, roles } from './identity-definitions';
 
+const housekeepingMaterialUnits = [
+  { code: 'PIECE', symbol: 'pc' },
+  { code: 'PAIR', symbol: 'pr' },
+  { code: 'SET', symbol: 'set' },
+  { code: 'BOX', symbol: 'box' },
+  { code: 'PACK', symbol: 'pk' },
+  { code: 'BAG', symbol: 'bag' },
+  { code: 'ROLL', symbol: 'roll' },
+  { code: 'BOTTLE', symbol: 'btl' },
+  { code: 'LITER', symbol: 'L' },
+  { code: 'KILOGRAM', symbol: 'kg' },
+] as const;
+
+const housekeepingTaskTypes = [
+  {
+    code: 'POST_CHECKOUT',
+    name: 'Post-Checkout Cleaning',
+    description: 'Turnover cleaning created after a guest checks out',
+    defaultPriority: 'NORMAL' as const,
+    includeRoomMaterials: true,
+    isSystem: true,
+  },
+  {
+    code: 'ROUTINE_CLEANING',
+    name: 'Routine Cleaning',
+    description: 'Standard scheduled room cleaning',
+    defaultPriority: 'NORMAL' as const,
+    includeRoomMaterials: true,
+    isSystem: true,
+  },
+  {
+    code: 'DEEP_CLEANING',
+    name: 'Deep Cleaning',
+    description: 'Extended cleaning that requires additional work',
+    defaultPriority: 'HIGH' as const,
+    includeRoomMaterials: true,
+    isSystem: true,
+  },
+  {
+    code: 'GENERAL',
+    name: 'General Housekeeping',
+    description: 'Other housekeeping work',
+    defaultPriority: 'NORMAL' as const,
+    includeRoomMaterials: false,
+    isSystem: true,
+  },
+] as const;
+
 export async function seedFoundation(
   transaction: Prisma.TransactionClient,
 ): Promise<void> {
@@ -44,6 +92,32 @@ export async function seedFoundation(
     update: {},
     create: { id: 1, checkoutHoldMinutes: 10 },
   });
+
+  for (const unit of housekeepingMaterialUnits) {
+    await transaction.housekeepingMaterialUnit.upsert({
+      where: { code: unit.code },
+      update: {
+        symbol: unit.symbol,
+        isActive: true,
+      },
+      create: unit,
+    });
+  }
+
+  for (const taskType of housekeepingTaskTypes) {
+    await transaction.housekeepingTaskType.upsert({
+      where: { code: taskType.code },
+      update: {
+        name: taskType.name,
+        description: taskType.description,
+        defaultPriority: taskType.defaultPriority,
+        includeRoomMaterials: taskType.includeRoomMaterials,
+        isActive: true,
+        isSystem: taskType.isSystem,
+      },
+      create: taskType,
+    });
+  }
 }
 function getRequiredMapValue(
   values: ReadonlyMap<string, string>,
