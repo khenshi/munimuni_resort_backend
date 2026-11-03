@@ -438,12 +438,15 @@ applied to the configured development database with migrations
 completed successfully under Node 24. The focused housekeeping and inventory
 service suites passed (56 tests); the current backend slice also builds
 successfully. The focused housekeeping HTTP E2E suites passed (17 tests).
-The last full unit/integration run passed (92 suites, 1,050 tests); build and
-`git diff --check` passed. Full lint
-has one pre-existing Prettier error at `src/hris/hris.service.spec.ts:538`.
-The full E2E run passed 33 suites and 277 tests but has unrelated failures in
-password recovery, settings, and auth routes. Frontend rendered proof,
-deployment verification, and final rollout gates remain open by scope.
+The full unit suite was run locally: 91 suites and 1,048 tests pass; two
+Windows symlink security cases fail before application code with `EPERM`
+because this environment cannot create symbolic links. Build and
+`git diff --check` pass. Current local gates also pass: full lint, format check,
+and full E2E (36 suites, 293 tests). Approved disposable-database migration,
+constraint, concurrency, and rollback verification passed against the isolated
+Docker PostgreSQL database; all six verifier assertions passed and the
+synthetic schema was removed. Frontend rendered proof, deployed proof, and
+final rollout gates remain open by scope.
 
 ## Previous completed plan
 
