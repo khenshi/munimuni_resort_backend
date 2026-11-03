@@ -3,16 +3,23 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readdir, readFile } from 'node:fs/promises';
-import { Pool, neonConfig } from '@neondatabase/serverless';
+import { Pool as NeonPool, neonConfig } from '@neondatabase/serverless';
+import { Pool as PostgresPool } from 'pg';
+import { PrismaNeon } from '@prisma/adapter-neon';
+import { PrismaPg } from '@prisma/adapter-pg';
 
 assert(
   process.argv.includes('--development'),
   'Requires --development and a development DIRECT_URL',
 );
 assert(process.env.DIRECT_URL, 'DIRECT_URL is required');
+const databaseProvider = process.env.DATABASE_PROVIDER ?? 'neon';
+assert(
+  databaseProvider === 'neon' || databaseProvider === 'postgres',
+  'DATABASE_PROVIDER must be neon or postgres',
+);
 const require = createRequire(import.meta.url);
 const { PrismaClient } = require('../dist/generated/prisma/client.js');
-const { PrismaNeon } = require('@prisma/adapter-neon');
 const { AuditService } = require('../dist/audit/audit.service.js');
 const {
   HousekeepingInventoryService,
@@ -23,10 +30,12 @@ const {
 const {
   CreateHousekeepingMaterialMovementDto,
 } = require('../dist/housekeeping-inventory/dto/housekeeping-inventory.dto.js');
-neonConfig.webSocketConstructor = WebSocket;
+if (databaseProvider === 'neon') neonConfig.webSocketConstructor = WebSocket;
 const schema = `housekeeping_verify_${randomUUID().replaceAll('-', '')}`;
 assert(/^housekeeping_verify_[a-f0-9]{32}$/.test(schema));
-const admin = new Pool({ connectionString: process.env.DIRECT_URL });
+const admin = new (databaseProvider === 'postgres' ? PostgresPool : NeonPool)({
+  connectionString: process.env.DIRECT_URL,
+});
 let db,
   created = false;
 const results = [];
@@ -71,16 +80,25 @@ try {
   } finally {
     setup.release();
   }
-  db = new PrismaClient({
-    adapter: new PrismaNeon(
-      {
-        connectionString: process.env.DIRECT_URL,
-        options: `-c search_path=${schema},public`,
-        max: 8,
-      },
-      { schema },
-    ),
-  });
+  const adapter =
+    databaseProvider === 'postgres'
+      ? new PrismaPg(
+          {
+            connectionString: process.env.DIRECT_URL,
+            max: 8,
+            options: `-c search_path=${schema},public`,
+          },
+          { schema },
+        )
+      : new PrismaNeon(
+          {
+            connectionString: process.env.DIRECT_URL,
+            options: `-c search_path=${schema},public`,
+            max: 8,
+          },
+          { schema },
+        );
+  db = new PrismaClient({ adapter });
   assert.equal(
     (await db.$queryRawUnsafe('SELECT current_schema()::text AS schema'))[0]
       .schema,
