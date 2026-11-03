@@ -1,4 +1,5 @@
 process.env.NODE_ENV = 'test';
+process.env.CORS_ORIGINS = 'http://localhost:3000';
 process.env.DATABASE_URL =
   'postgresql://user:password@pooler.example.neon.tech/database';
 process.env.SWAGGER_ENABLED = 'false';

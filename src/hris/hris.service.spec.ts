@@ -535,7 +535,10 @@ describe('HRIS workflows', () => {
         ...correction,
         requestedBy: actor.sub,
       });
-      db.staffAttendance.update.mockResolvedValue({ ...attendance, version: 2 });
+      db.staffAttendance.update.mockResolvedValue({
+        ...attendance,
+        version: 2,
+      });
       db.attendanceCorrection.update.mockResolvedValue({
         ...correction,
         requestedBy: actor.sub,
