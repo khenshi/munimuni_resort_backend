@@ -254,7 +254,7 @@ export class HousekeepingService {
         : undefined,
       AND: conditions.length ? conditions : undefined,
     };
-    const [rows, total] = await this.prisma.$transaction([
+    const [rows, total] = await Promise.all([
       this.prisma.housekeepingTask.findMany({
         where,
         include: taskInclude,

@@ -746,6 +746,26 @@ describe('HousekeepingService', () => {
     expect(db.housekeepingTask.update).not.toHaveBeenCalled();
   });
 
+  it('lists tasks without requiring a short-lived read transaction', async () => {
+    db.housekeepingTask.findMany.mockResolvedValue([task()]);
+    db.housekeepingTask.count.mockResolvedValue(1);
+    db.$transaction.mockRejectedValue(new Error('transaction timeout'));
+
+    const result = await service.list(
+      actor('HOUSEKEEPING', ['housekeeping:read']),
+      { page: 1, limit: 10 },
+    );
+
+    expect(result.data).toHaveLength(1);
+    expect(result.pagination).toEqual({
+      page: 1,
+      limit: 10,
+      total: 1,
+      totalPages: 1,
+    });
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
   it('does not allow self-claim without a linked eligible profile', async () => {
     db.housekeepingTask.findUnique.mockResolvedValue(task());
     db.staffProfile.findUnique.mockResolvedValue(null);

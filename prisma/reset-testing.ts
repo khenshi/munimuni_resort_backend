@@ -3355,8 +3355,80 @@ export async function seedNotificationFixtures(
 async function seedBookingChangeFixtures(tx: Prisma.TransactionClient) {
   const reservation = await tx.reservation.findFirstOrThrow({
     where: { status: 'CANCELLED' },
+    include: {
+      inclusions: true,
+      accommodationRequirements: true,
+      extras: true,
+    },
   });
   const expired = new Date(Date.now() - 172800000);
+  const amendmentProposal: Prisma.InputJsonObject = {
+    version: 3,
+    schedule: {
+      checkInTime: reservation.checkInTime,
+      checkOutTime: reservation.checkOutTime,
+    },
+    package: {
+      id: reservation.packageId,
+      name: reservation.packageName,
+      type: reservation.packageType,
+      pricingMode: reservation.pricingMode,
+      basePrice: reservation.packageBasePrice?.toFixed(2) ?? null,
+      entrancePricePerGuest:
+        reservation.entrancePricePerGuest?.toFixed(2) ?? null,
+      includedGuests: reservation.includedGuests,
+      inclusions: reservation.inclusions.map((inclusion) => ({
+        text: inclusion.text,
+        position: inclusion.position,
+      })),
+      accommodationRequirements: reservation.accommodationRequirements.map(
+        (requirement) => ({
+          accommodationTypeId: requirement.accommodationTypeId,
+          accommodationTypeName: requirement.accommodationTypeName,
+          maxGuestsPerUnit: requirement.maxGuestsPerUnit,
+          quantity: requirement.quantity,
+        }),
+      ),
+    },
+    stay: {
+      startDate: reservation.startDate.toISOString().slice(0, 10),
+      endDate: reservation.endDate.toISOString().slice(0, 10),
+      guestCount: reservation.guestCount,
+      numberOfNights:
+        reservation.packageType === 'OVERNIGHT'
+          ? Math.round(
+              (reservation.endDate.getTime() -
+                reservation.startDate.getTime()) /
+                86400000,
+            )
+          : 0,
+    },
+    contact: {
+      firstName: reservation.contactFirstName,
+      lastName: reservation.contactLastName,
+      email: reservation.contactEmail,
+      phone: reservation.contactPhone,
+    },
+    specialRequests: reservation.specialRequests,
+    extras: reservation.extras.map((extra) => ({
+      id: extra.bookingExtraId,
+      name: extra.name,
+      pricingMode: extra.pricingMode,
+      unitPrice: extra.unitPrice.toFixed(2),
+      quantity: extra.quantity,
+      subtotal: extra.subtotal.toFixed(2),
+      effect: extra.effect,
+      earlyCheckInTime: extra.earlyCheckInTime,
+    })),
+    pricing: {
+      chargedEntranceGuestCount: reservation.chargedEntranceGuestCount,
+      packageSubtotal: reservation.packageSubtotal.toFixed(2),
+      entranceSubtotal: reservation.entranceSubtotal.toFixed(2),
+      extrasSubtotal: reservation.extrasSubtotal.toFixed(2),
+      totalAmount: reservation.totalAmount.toFixed(2),
+    },
+    policy: { fullPaymentRequired: true, dayTourDailyCapacity: 100 },
+  };
   const change = await tx.bookingChange.create({
     data: {
       reservationId: reservation.id,
@@ -3407,7 +3479,7 @@ async function seedBookingChangeFixtures(tx: Prisma.TransactionClient) {
       tokenHash: createHash('sha256').update(randomUUID()).digest('hex'),
       bookingVersion: 0,
       kind: 'AMENDMENT',
-      proposal: {},
+      proposal: amendmentProposal,
       guest: false,
       refundTiming: 'CHECK_IN_DAY',
       expiresAt: expired,
@@ -3420,7 +3492,7 @@ async function seedBookingChangeFixtures(tx: Prisma.TransactionClient) {
       status: 'EXPIRED',
       source: 'STAFF',
       bookingVersion: 0,
-      proposal: {},
+      proposal: amendmentProposal,
       refundTiming: 'NOW',
       internalReason: 'Development expired amendment fixture',
       idempotencyKey: randomUUID(),
