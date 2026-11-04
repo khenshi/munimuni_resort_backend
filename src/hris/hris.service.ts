@@ -1481,13 +1481,11 @@ export class HrisService {
           l.reviewReason === reason
         )
           return this.leaveResponse(l);
-        const ownerCancellation =
-          l.status === 'APPROVED' &&
+        const administrativeSelfCancellation =
           l.requestedBy === actor.sub &&
-          employee.userId === actor.sub &&
           (actor.role === 'ADMIN' || actor.role === 'SUPERADMIN');
         if (
-          !ownerCancellation &&
+          !administrativeSelfCancellation &&
           (l.status !== 'PENDING' || l.requestedBy !== actor.sub)
         )
           this.noSelfApproval(actor, employee, l.requestedBy);

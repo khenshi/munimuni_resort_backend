@@ -746,6 +746,30 @@ describe('HRIS workflows', () => {
       }),
     );
   });
+  it('allows a superadmin to cancel an approved leave it requested for another staff member', async () => {
+    const superadmin = { ...hr, role: 'SUPERADMIN' };
+    const approved = {
+      ...leave,
+      status: 'APPROVED',
+      requestedBy: superadmin.sub,
+    };
+    const cancelled = {
+      ...approved,
+      status: 'CANCELLED',
+      reviewedBy: superadmin.sub,
+      reviewReason: reason,
+    };
+    db.staffLeave.findUnique.mockResolvedValue(approved);
+    db.staffLeave.update.mockResolvedValue(cancelled);
+
+    await service.cancelLeave(superadmin, id.request, { reason });
+
+    expect(db.staffLeave.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'CANCELLED' }) as unknown,
+      }),
+    );
+  });
   it('employees may withdraw pending leave but not approved leave', async () => {
     db.staffLeave.findUnique.mockResolvedValue({
       ...leave,
