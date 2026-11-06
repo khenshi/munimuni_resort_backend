@@ -100,7 +100,6 @@ export class SettingsService {
           actorUserId: actor.sub,
           action: 'RESORT_SETTINGS_UPDATED',
           targetType: 'RESORT_SETTINGS',
-          targetId: '1',
           details: {
             before: this.values(current),
             after: this.values(after),

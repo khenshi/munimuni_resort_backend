@@ -112,7 +112,6 @@ describe('SettingsService', () => {
         actorUserId: 'user-id',
         action: 'RESORT_SETTINGS_UPDATED',
         targetType: 'RESORT_SETTINGS',
-        targetId: '1',
         details: {
           before: {
             bookingChangeFee: '0.00',
