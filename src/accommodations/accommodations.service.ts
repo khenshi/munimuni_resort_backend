@@ -123,11 +123,25 @@ const unitSelect = {
   updatedAt: true,
 } satisfies Prisma.AccommodationUnitSelect;
 
+const generatedUnitSelect = {
+  id: true,
+  code: true,
+  name: true,
+  description: true,
+  status: true,
+  accommodationType: {
+    select: { id: true },
+  },
+} satisfies Prisma.AccommodationUnitSelect;
+
 type AccommodationTypeRecord = Prisma.AccommodationTypeGetPayload<{
   select: typeof typeSelect;
 }>;
 type AccommodationUnitRecord = Prisma.AccommodationUnitGetPayload<{
   select: typeof unitSelect;
+}>;
+type GeneratedAccommodationUnitRecord = Prisma.AccommodationUnitGetPayload<{
+  select: typeof generatedUnitSelect;
 }>;
 type AmenityRecord = Prisma.AmenityGetPayload<{ select: typeof amenitySelect }>;
 type MediaImageRecord = Prisma.AccommodationTypeImageGetPayload<{
@@ -254,77 +268,80 @@ export class AccommodationsService {
     }
     try {
       return await this.cache.afterCommit(['accommodations', 'packages'], () =>
-        this.prisma.$transaction(async (transaction) => {
-          await this.assertActiveAmenities(transaction, dto.amenityIds);
-          const type = await transaction.accommodationType.create({
-            data: {
-              name: dto.name,
-              description: dto.description,
-              maxGuests: dto.maxGuests,
-              status: dto.status,
-              amenities: {
-                create: dto.amenityIds.map((amenityId) => ({ amenityId })),
+        this.prisma.$transaction(
+          async (transaction) => {
+            await this.assertActiveAmenities(transaction, dto.amenityIds);
+            const type = await transaction.accommodationType.create({
+              data: {
+                name: dto.name,
+                description: dto.description,
+                maxGuests: dto.maxGuests,
+                status: dto.status,
+                amenities: {
+                  create: dto.amenityIds.map((amenityId) => ({ amenityId })),
+                },
               },
-            },
-            select: typeSelect,
-          });
-          await this.audit.record(
-            {
-              actorUserId: actor.sub,
-              action: 'ACCOMMODATION_TYPE_CREATED',
-              targetType: 'ACCOMMODATION_TYPE',
-              targetId: type.id,
-              details: { after: this.typeSnapshot(type) },
-              context,
-            },
-            transaction,
-          );
-          const generatedUnits = [];
-          if (dto.unitGeneration) {
-            for (
-              let sequence = 1;
-              sequence <= dto.unitGeneration.count;
-              sequence += 1
-            ) {
-              const unit = await transaction.accommodationUnit.create({
-                data: {
-                  accommodationTypeId: type.id,
-                  code: `${dto.unitGeneration.codePrefix}-${String(sequence).padStart(2, '0')}`,
-                  name: `${dto.name} ${sequence}`,
-                  status: AccommodationUnitStatus.ACTIVE,
-                },
-                select: unitSelect,
-              });
-              generatedUnits.push({
-                id: unit.id,
-                code: unit.code,
-                name: unit.name,
-                status: unit.status,
-              });
-              await this.audit.record(
-                {
-                  actorUserId: actor.sub,
-                  action: 'ACCOMMODATION_UNIT_CREATED',
-                  targetType: 'ACCOMMODATION_UNIT',
-                  targetId: unit.id,
-                  details: { after: this.unitSnapshot(unit) },
-                  context,
-                },
-                transaction,
-              );
+              select: typeSelect,
+            });
+            await this.audit.record(
+              {
+                actorUserId: actor.sub,
+                action: 'ACCOMMODATION_TYPE_CREATED',
+                targetType: 'ACCOMMODATION_TYPE',
+                targetId: type.id,
+                details: { after: this.typeSnapshot(type) },
+                context,
+              },
+              transaction,
+            );
+            const generatedUnits = [];
+            if (dto.unitGeneration) {
+              for (
+                let sequence = 1;
+                sequence <= dto.unitGeneration.count;
+                sequence += 1
+              ) {
+                const unit = await transaction.accommodationUnit.create({
+                  data: {
+                    accommodationTypeId: type.id,
+                    code: `${dto.unitGeneration.codePrefix}-${String(sequence).padStart(2, '0')}`,
+                    name: `${dto.name} ${sequence}`,
+                    status: AccommodationUnitStatus.ACTIVE,
+                  },
+                  select: generatedUnitSelect,
+                });
+                generatedUnits.push({
+                  id: unit.id,
+                  code: unit.code,
+                  name: unit.name,
+                  status: unit.status,
+                });
+                await this.audit.record(
+                  {
+                    actorUserId: actor.sub,
+                    action: 'ACCOMMODATION_UNIT_CREATED',
+                    targetType: 'ACCOMMODATION_UNIT',
+                    targetId: unit.id,
+                    details: { after: this.unitSnapshot(unit) },
+                    context,
+                  },
+                  transaction,
+                );
+              }
             }
-          }
-          const after = dto.unitGeneration
-            ? await transaction.accommodationType.findUniqueOrThrow({
-                where: { id: type.id },
-                select: typeSelect,
-              })
-            : type;
-          return {
-            ...this.toTypeResponse(after),
-            generatedUnits,
-          };
-        }),
+            const after = dto.unitGeneration
+              ? await transaction.accommodationType.findUniqueOrThrow({
+                  where: { id: type.id },
+                  select: typeSelect,
+                })
+              : type;
+            return {
+              ...this.toTypeResponse(after),
+              generatedUnits,
+            };
+          },
+          { timeout: 30_000 },
+        ),
       );
     } catch (error: unknown) {
       if (
@@ -413,152 +430,159 @@ export class AccommodationsService {
   ): Promise<UpdateAccommodationTypeResponseDto> {
     try {
       return await this.cache.afterCommit(['accommodations', 'packages'], () =>
-        this.prisma.$transaction(async (transaction) => {
-          await transaction.$queryRaw(
-            Prisma.sql`SELECT id FROM accommodation_types WHERE id = ${id}::uuid FOR UPDATE`,
-          );
-          const before = await transaction.accommodationType.findUnique({
-            where: { id },
-            select: typeSelect,
-          });
-          if (!before)
-            throw new NotFoundException('Accommodation type not found');
-          const existingUnits = dto.unitProvisioning
-            ? await transaction.accommodationUnit.findMany({
-                where: { accommodationTypeId: id },
-                select: { code: true, name: true },
-                orderBy: [{ code: 'asc' }, { id: 'asc' }],
-              })
-            : [];
-          const currentUnitCount = dto.unitProvisioning
-            ? existingUnits.length
-            : before._count.units;
-          const unitsToCreate = dto.unitProvisioning
-            ? dto.unitProvisioning.targetCount - currentUnitCount
-            : 0;
-          if (unitsToCreate < 0) {
-            throw new ConflictException(
-              'Number of physical units cannot be reduced automatically. Deactivate excess units manually because they may have booking, availability, maintenance, or audit history.',
+        this.prisma.$transaction(
+          async (transaction) => {
+            await transaction.$queryRaw(
+              Prisma.sql`SELECT id FROM accommodation_types WHERE id = ${id}::uuid FOR UPDATE`,
             );
-          }
-          if (
-            dto.status === AccommodationTypeStatus.INACTIVE &&
-            before.status === AccommodationTypeStatus.ACTIVE
-          ) {
-            const activePackageCount = await transaction.package.count({
-              where: {
-                status: 'ACTIVE',
-                requirements: { some: { accommodationTypeId: id } },
-              },
+            const before = await transaction.accommodationType.findUnique({
+              where: { id },
+              select: typeSelect,
             });
-            if (activePackageCount > 0) {
+            if (!before)
+              throw new NotFoundException('Accommodation type not found');
+            const existingUnits = dto.unitProvisioning
+              ? await transaction.accommodationUnit.findMany({
+                  where: { accommodationTypeId: id },
+                  select: { code: true, name: true },
+                  orderBy: [{ code: 'asc' }, { id: 'asc' }],
+                })
+              : [];
+            const currentUnitCount = dto.unitProvisioning
+              ? existingUnits.length
+              : before._count.units;
+            const unitsToCreate = dto.unitProvisioning
+              ? dto.unitProvisioning.targetCount - currentUnitCount
+              : 0;
+            if (unitsToCreate < 0) {
+              throw new ConflictException(
+                'Number of physical units cannot be reduced automatically. Deactivate excess units manually because they may have booking, availability, maintenance, or audit history.',
+              );
+            }
+            if (
+              dto.status === AccommodationTypeStatus.INACTIVE &&
+              before.status === AccommodationTypeStatus.ACTIVE
+            ) {
+              const activePackageCount = await transaction.package.count({
+                where: {
+                  status: 'ACTIVE',
+                  requirements: { some: { accommodationTypeId: id } },
+                },
+              });
+              if (activePackageCount > 0) {
+                throw new BadRequestException(
+                  'Deactivate dependent packages before this accommodation type',
+                );
+              }
+            }
+            if (
+              dto.status === AccommodationTypeStatus.ACTIVE &&
+              before.units.length === 0 &&
+              unitsToCreate === 0
+            ) {
               throw new BadRequestException(
-                'Deactivate dependent packages before this accommodation type',
+                'An accommodation type requires an active unit before activation',
               );
             }
-          }
-          if (
-            dto.status === AccommodationTypeStatus.ACTIVE &&
-            before.units.length === 0 &&
-            unitsToCreate === 0
-          ) {
-            throw new BadRequestException(
-              'An accommodation type requires an active unit before activation',
-            );
-          }
-          if (dto.amenityIds) {
-            await this.assertActiveAmenities(transaction, dto.amenityIds);
-          }
-          await transaction.accommodationType.update({
-            where: { id },
-            data: {
-              name: dto.name,
-              description: dto.description,
-              maxGuests: dto.maxGuests,
-              status: dto.status,
-              amenities: dto.amenityIds
-                ? {
-                    deleteMany: {},
-                    create: dto.amenityIds.map((amenityId) => ({ amenityId })),
-                  }
-                : undefined,
-            },
-            select: typeSelect,
-          });
-          const generatedUnits = [];
-          if (dto.unitProvisioning && unitsToCreate > 0) {
-            const effectiveName = dto.name ?? before.name;
-            let sequence = this.nextGeneratedUnitSequence(
-              existingUnits,
-              effectiveName,
-              dto.unitProvisioning.codePrefix,
-            );
-            for (let offset = 0; offset < unitsToCreate; offset += 1) {
-              const code = `${dto.unitProvisioning.codePrefix}-${String(sequence).padStart(2, '0')}`;
-              const name = `${effectiveName} ${sequence}`;
-              if (code.length > 50) {
-                throw new BadRequestException(
-                  'Generated unit codes must be at most 50 characters',
-                );
-              }
-              if (name.length > 100) {
-                throw new BadRequestException(
-                  'Generated unit names must be at most 100 characters',
-                );
-              }
-              const unit = await transaction.accommodationUnit.create({
-                data: {
-                  accommodationTypeId: id,
-                  code,
-                  name,
-                  status: AccommodationUnitStatus.ACTIVE,
-                },
-                select: unitSelect,
-              });
-              generatedUnits.push({
-                id: unit.id,
-                code: unit.code,
-                name: unit.name,
-                status: unit.status,
-              });
-              await this.audit.record(
-                {
-                  actorUserId: actor.sub,
-                  action: 'ACCOMMODATION_UNIT_CREATED',
-                  targetType: 'ACCOMMODATION_UNIT',
-                  targetId: unit.id,
-                  details: { after: this.unitSnapshot(unit) },
-                  context,
-                },
-                transaction,
-              );
-              sequence += 1;
+            if (dto.amenityIds) {
+              await this.assertActiveAmenities(transaction, dto.amenityIds);
             }
-          }
-          const after = await transaction.accommodationType.findUniqueOrThrow({
-            where: { id },
-            select: typeSelect,
-          });
-          await this.audit.record(
-            {
-              actorUserId: actor.sub,
-              action: 'ACCOMMODATION_TYPE_UPDATED',
-              targetType: 'ACCOMMODATION_TYPE',
-              targetId: id,
-              details: {
-                before: this.typeSnapshot(before),
-                after: this.typeSnapshot(after),
-                ...(dto.status === 'INACTIVE' ? { reason: dto.reason } : {}),
+            await transaction.accommodationType.update({
+              where: { id },
+              data: {
+                name: dto.name,
+                description: dto.description,
+                maxGuests: dto.maxGuests,
+                status: dto.status,
+                amenities: dto.amenityIds
+                  ? {
+                      deleteMany: {},
+                      create: dto.amenityIds.map((amenityId) => ({
+                        amenityId,
+                      })),
+                    }
+                  : undefined,
               },
-              context,
-            },
-            transaction,
-          );
-          return {
-            ...this.toTypeResponse(after),
-            generatedUnits,
-          };
-        }),
+              select: typeSelect,
+            });
+            const generatedUnits = [];
+            if (dto.unitProvisioning && unitsToCreate > 0) {
+              const effectiveName = dto.name ?? before.name;
+              let sequence = this.nextGeneratedUnitSequence(
+                existingUnits,
+                effectiveName,
+                dto.unitProvisioning.codePrefix,
+              );
+              for (let offset = 0; offset < unitsToCreate; offset += 1) {
+                const code = `${dto.unitProvisioning.codePrefix}-${String(sequence).padStart(2, '0')}`;
+                const name = `${effectiveName} ${sequence}`;
+                if (code.length > 50) {
+                  throw new BadRequestException(
+                    'Generated unit codes must be at most 50 characters',
+                  );
+                }
+                if (name.length > 100) {
+                  throw new BadRequestException(
+                    'Generated unit names must be at most 100 characters',
+                  );
+                }
+                const unit = await transaction.accommodationUnit.create({
+                  data: {
+                    accommodationTypeId: id,
+                    code,
+                    name,
+                    status: AccommodationUnitStatus.ACTIVE,
+                  },
+                  select: generatedUnitSelect,
+                });
+                generatedUnits.push({
+                  id: unit.id,
+                  code: unit.code,
+                  name: unit.name,
+                  status: unit.status,
+                });
+                await this.audit.record(
+                  {
+                    actorUserId: actor.sub,
+                    action: 'ACCOMMODATION_UNIT_CREATED',
+                    targetType: 'ACCOMMODATION_UNIT',
+                    targetId: unit.id,
+                    details: { after: this.unitSnapshot(unit) },
+                    context,
+                  },
+                  transaction,
+                );
+                sequence += 1;
+              }
+            }
+            const after = await transaction.accommodationType.findUniqueOrThrow(
+              {
+                where: { id },
+                select: typeSelect,
+              },
+            );
+            await this.audit.record(
+              {
+                actorUserId: actor.sub,
+                action: 'ACCOMMODATION_TYPE_UPDATED',
+                targetType: 'ACCOMMODATION_TYPE',
+                targetId: id,
+                details: {
+                  before: this.typeSnapshot(before),
+                  after: this.typeSnapshot(after),
+                  ...(dto.status === 'INACTIVE' ? { reason: dto.reason } : {}),
+                },
+                context,
+              },
+              transaction,
+            );
+            return {
+              ...this.toTypeResponse(after),
+              generatedUnits,
+            };
+          },
+          { timeout: 30_000 },
+        ),
       );
     } catch (error: unknown) {
       if (
@@ -921,7 +945,7 @@ export class AccommodationsService {
   }
 
   private unitSnapshot(
-    record: AccommodationUnitRecord,
+    record: AccommodationUnitRecord | GeneratedAccommodationUnitRecord,
   ): Prisma.InputJsonObject {
     return {
       code: record.code,

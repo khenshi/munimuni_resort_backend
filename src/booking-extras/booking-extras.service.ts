@@ -48,6 +48,19 @@ type Configuration = {
   earlyCheckInTime?: string | null;
 };
 
+function slugFromName(name: string): string {
+  const slug = name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 160)
+    .replace(/-+$/g, '');
+
+  return slug || 'booking-extra';
+}
+
 @Injectable()
 export class BookingExtrasService {
   constructor(
@@ -65,8 +78,9 @@ export class BookingExtrasService {
       return await this.cache.afterCommit(['extras'], () =>
         this.prisma.$transaction(async (transaction) => {
           await this.assertConfiguration(transaction, dto);
+          const slug = await this.nextSlug(transaction, dto.name);
           const record = await transaction.bookingExtra.create({
-            data: dto,
+            data: { ...dto, slug },
             select,
           });
           await this.audit.record(
@@ -256,6 +270,27 @@ export class BookingExtrasService {
       throw new BadRequestException(
         'Only early check-in extras use an early check-in time',
       );
+  }
+
+  private async nextSlug(
+    transaction: Prisma.TransactionClient,
+    name: string,
+  ): Promise<string> {
+    const base = slugFromName(name);
+    const existing = await transaction.bookingExtra.findMany({
+      where: { slug: { startsWith: base } },
+      select: { slug: true },
+    });
+    const taken = new Set(existing.map(({ slug }) => slug));
+    if (!taken.has(base)) return base;
+
+    for (let suffix = 2; ; suffix += 1) {
+      const suffixText = `-${suffix}`;
+      const candidate = `${base
+        .slice(0, 160 - suffixText.length)
+        .replace(/-+$/g, '')}${suffixText}`;
+      if (!taken.has(candidate)) return candidate;
+    }
   }
 
   private toResponse(record: Record): BookingExtraResponseDto {

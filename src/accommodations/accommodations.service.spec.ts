@@ -207,7 +207,9 @@ describe('AccommodationsService', () => {
     });
     expect(database.accommodationUnit.create).toHaveBeenCalledTimes(3);
     expect(audit.record).toHaveBeenCalledTimes(4);
-    expect(database.$transaction).toHaveBeenCalled();
+    expect(database.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      timeout: 30_000,
+    });
   });
 
   it('requires an accommodation type to be created as inactive', async () => {
@@ -270,6 +272,9 @@ describe('AccommodationsService', () => {
     expect(database.accommodationUnit.create).toHaveBeenCalledTimes(2);
     expect(database.accommodationUnit.update).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledTimes(3);
+    expect(database.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      timeout: 30_000,
+    });
   });
 
   it('treats an already-reached target count as an idempotent no-op', async () => {

@@ -32,7 +32,10 @@ const fields = z.object({
   earlyCheckInTime: clock.nullable().optional(),
 });
 
-function validateRules(data: z.infer<typeof fields>, context: z.RefinementCtx) {
+function validateRules(
+  data: Omit<z.infer<typeof fields>, 'slug'>,
+  context: z.RefinementCtx,
+) {
   if (
     new Set(data.applicablePackageTypes).size !==
     data.applicablePackageTypes.length
@@ -89,6 +92,7 @@ export class BookingExtraIdParamsDto extends createZodDto(
 ) {}
 export class CreateBookingExtraDto extends createZodDto(
   fields
+    .omit({ slug: true })
     .extend({
       status: status.default('INACTIVE'),
       effect: effect.default('NONE'),
