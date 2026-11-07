@@ -2395,6 +2395,7 @@ export class HousekeepingService {
           id: requirement.material.id,
           sku: requirement.material.sku,
           name: requirement.material.name,
+          kind: requirement.material.kind,
           unit: requirement.material.unit,
           isActive: requirement.material.status === 'ACTIVE',
         },

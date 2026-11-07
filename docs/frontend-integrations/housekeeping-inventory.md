@@ -593,6 +593,7 @@ type HousekeepingTask = {
       id: string;
       sku: string;
       name: string;
+      kind: 'CONSUMABLE' | 'REUSABLE';
       unit: { id: string; code: string; symbol: string | null };
       isActive: boolean;
     };

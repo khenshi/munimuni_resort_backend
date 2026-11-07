@@ -1070,13 +1070,25 @@ describe('HousekeepingService', () => {
     db.housekeepingTask.findUnique.mockResolvedValueOnce(pending);
     db.housekeepingTask.update.mockResolvedValue({
       ...pending,
-      materialRequirements: [],
+      materialRequirements: [
+        {
+          quantity: new Prisma.Decimal('2'),
+          material: {
+            id: secondMaterialId,
+            sku: 'TEST-TOWEL',
+            name: 'Test towel',
+            kind: 'REUSABLE',
+            status: 'ACTIVE',
+            unit: { id: roleId, code: 'PIECE', symbol: null },
+          },
+        },
+      ],
     });
     db.housekeepingMaterial.findMany.mockResolvedValue([
       { id: secondMaterialId, status: 'ACTIVE' },
     ]);
 
-    await service.replaceMaterials(
+    const updated = await service.replaceMaterials(
       actor('HOUSEKEEPING', ['housekeeping:update']),
       taskId,
       { materials: [{ materialId: secondMaterialId, quantity: '2' }] },
@@ -1092,6 +1104,7 @@ describe('HousekeepingService', () => {
       data: [{ taskId, materialId: secondMaterialId, quantity: '2' }],
     });
     expect(db.housekeepingTaskTypeMaterial.deleteMany).not.toHaveBeenCalled();
+    expect(updated.materials[0]?.material.kind).toBe('REUSABLE');
     expect(
       audit.record.mock.calls.some(
         ([input]: [{ action: string }]) =>

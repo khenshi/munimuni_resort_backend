@@ -106,6 +106,7 @@ const taskMaterialRequirement = z.object({
     id,
     sku: z.string(),
     name: z.string(),
+    kind: z.enum(['CONSUMABLE', 'REUSABLE']),
     unit: z.object({
       id,
       code: z.string(),
