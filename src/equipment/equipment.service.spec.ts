@@ -26,6 +26,7 @@ describe('EquipmentService', () => {
     equipmentType: {
       create: jest.fn(),
       findUnique: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
       count: jest.fn(),
       update: jest.fn(),
     },
@@ -98,6 +99,138 @@ describe('EquipmentService', () => {
     };
     expect(createInput.data.totalQuantity).toBe(0);
     expect(createInput.data.unavailableQuantity).toBe(0);
+  });
+
+  it('stores initial quantity stock when creating a quantity-tracked type', async () => {
+    database.equipmentType.create.mockImplementation(
+      ({ data }: { data: Record<string, unknown> }) => ({
+        id: resourceId,
+        ...data,
+        description: null,
+        capacity: null,
+        rentalIntervalMinutes: null,
+        rentals: [],
+        rentalPrice: new Prisma.Decimal(data.rentalPrice as string),
+        _count: { assets: 0 },
+        assets: [],
+        images: [],
+        createdAt: new Date('2026-08-21T08:00:00.000Z'),
+        updatedAt: new Date('2026-08-21T08:00:00.000Z'),
+      }),
+    );
+
+    const result = await service.createType(
+      actor,
+      {
+        name: 'Life Vest',
+        trackingMode: 'QUANTITY',
+        rentalPrice: '50.00',
+        pricingMode: 'PER_USE',
+        initialStock: { totalQuantity: 10, unavailableQuantity: 2 },
+      },
+      context,
+    );
+
+    expect(result.stock).toEqual({
+      total: 10,
+      unavailable: 2,
+      rented: 0,
+      available: 8,
+    });
+    // Jest's generic mock call storage is `any`; only the create payload is read.
+    /* eslint-disable @typescript-eslint/no-unsafe-member-access */
+    const createInput = database.equipmentType.create.mock.calls[0][0] as {
+      data: {
+        initialStock?: unknown;
+        assetGeneration?: unknown;
+        totalQuantity: number;
+        unavailableQuantity: number;
+      };
+    };
+    /* eslint-enable @typescript-eslint/no-unsafe-member-access */
+    expect(createInput.data).not.toHaveProperty('initialStock');
+    expect(createInput.data).not.toHaveProperty('assetGeneration');
+    expect(createInput.data.totalQuantity).toBe(10);
+    expect(createInput.data.unavailableQuantity).toBe(2);
+  });
+
+  it('generates individual assets while creating an individual type', async () => {
+    const type = {
+      id: resourceId,
+      name: 'Kayak',
+      description: null,
+      trackingMode: 'INDIVIDUAL',
+      capacity: 1,
+      rentalIntervalMinutes: null,
+      rentalPrice: new Prisma.Decimal('350.00'),
+      pricingMode: 'PER_HOUR',
+      totalQuantity: null,
+      unavailableQuantity: null,
+      status: 'INACTIVE',
+      rentals: [],
+      _count: { assets: 2 },
+      assets: [{ id: 'asset-1' }, { id: 'asset-2' }],
+      images: [],
+      createdAt: new Date('2026-08-21T08:00:00.000Z'),
+      updatedAt: new Date('2026-08-21T08:00:00.000Z'),
+    };
+    database.equipmentType.create.mockResolvedValue({
+      ...type,
+      _count: { assets: 0 },
+      assets: [],
+    });
+    database.equipmentType.findUnique.mockResolvedValue(type);
+    database.equipmentType.findUniqueOrThrow.mockResolvedValue(type);
+    database.equipmentAsset.create.mockImplementation(
+      ({ data }: { data: Record<string, unknown> }) => ({
+        id: `asset-${data.code === 'KAYAK-01' ? '1' : '2'}`,
+        ...data,
+        notes: null,
+        equipmentType: {
+          id: resourceId,
+          name: 'Kayak',
+          trackingMode: 'INDIVIDUAL',
+          status: 'INACTIVE',
+          images: [],
+        },
+        createdAt: new Date('2026-08-21T08:00:00.000Z'),
+        updatedAt: new Date('2026-08-21T08:00:00.000Z'),
+      }),
+    );
+
+    const result = await service.createType(
+      actor,
+      {
+        name: 'Kayak',
+        trackingMode: 'INDIVIDUAL',
+        rentalPrice: '350.00',
+        pricingMode: 'PER_HOUR',
+        assetGeneration: { count: 2, codePrefix: 'KAYAK' },
+      },
+      context,
+    );
+
+    expect(result.generatedAssets).toEqual([
+      {
+        id: 'asset-1',
+        code: 'KAYAK-01',
+        condition: 'GOOD',
+        status: 'AVAILABLE',
+      },
+      {
+        id: 'asset-2',
+        code: 'KAYAK-02',
+        condition: 'GOOD',
+        status: 'AVAILABLE',
+      },
+    ]);
+    expect(result.stock).toEqual({
+      total: 2,
+      unavailable: 0,
+      rented: 0,
+      available: 2,
+    });
+    expect(database.equipmentAsset.create).toHaveBeenCalledTimes(2);
   });
 
   it('merges interval edits against the saved rate and rejects missing minutes', async () => {

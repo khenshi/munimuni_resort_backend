@@ -10,6 +10,14 @@ const assetCondition = z.enum(['NEW', 'GOOD', 'FAIR', 'POOR', 'DAMAGED']);
 const assetStatus = z.enum(['AVAILABLE', 'MAINTENANCE', 'RETIRED']);
 const nullableText = (max: number) =>
   z.string().trim().max(max).nullable().optional();
+const assetCodePrefix = z
+  .string()
+  .trim()
+  .min(1)
+  .transform((value) => value.toUpperCase())
+  .refine((value) => /^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(value), {
+    message: 'Code prefix must contain only letters, numbers, and hyphens',
+  });
 const money = z
   .string()
   .regex(/^\d{1,10}(\.\d{1,2})?$/, 'Use an amount with at most 2 decimals')
@@ -118,6 +126,32 @@ const rejectRemovedCatalogFields = (
   return value;
 };
 
+const initialStock = z
+  .object({
+    totalQuantity: z.number().int().nonnegative(),
+    unavailableQuantity: z.number().int().nonnegative().default(0),
+  })
+  .refine((data) => data.unavailableQuantity <= data.totalQuantity, {
+    message: 'Unavailable quantity cannot exceed total quantity',
+    path: ['unavailableQuantity'],
+  });
+
+const assetGeneration = z
+  .object({
+    count: z.number().int().min(1).max(100),
+    codePrefix: assetCodePrefix,
+  })
+  .superRefine((generation, context) => {
+    const finalCode = `${generation.codePrefix}-${String(generation.count).padStart(2, '0')}`;
+    if (finalCode.length > 50) {
+      context.addIssue({
+        code: 'custom',
+        path: ['codePrefix'],
+        message: 'Generated asset codes must be at most 50 characters',
+      });
+    }
+  });
+
 export class CreateEquipmentTypeDto extends createZodDto(
   z.preprocess(
     rejectRemovedCatalogFields,
@@ -136,8 +170,32 @@ export class CreateEquipmentTypeDto extends createZodDto(
           .optional(),
         rentalPrice: money,
         pricingMode,
+        initialStock: initialStock.optional(),
+        assetGeneration: assetGeneration.optional(),
       })
-      .superRefine(validateRentalPolicy),
+      .superRefine((data, context) => {
+        validateRentalPolicy(data, context);
+        if (
+          data.trackingMode === 'QUANTITY' &&
+          data.assetGeneration !== undefined
+        ) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Asset generation requires individual tracking',
+            path: ['assetGeneration'],
+          });
+        }
+        if (
+          data.trackingMode === 'INDIVIDUAL' &&
+          data.initialStock !== undefined
+        ) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Initial stock requires quantity tracking',
+            path: ['initialStock'],
+          });
+        }
+      }),
   ),
 ) {}
 
@@ -184,6 +242,18 @@ export class ListEquipmentTypesQueryDto extends createZodDto(
 
 export class EquipmentTypeResponseDto extends createZodDto(
   equipmentTypeResponse,
+) {}
+export class CreateEquipmentTypeResponseDto extends createZodDto(
+  equipmentTypeResponse.extend({
+    generatedAssets: z.array(
+      equipmentAssetResponse.pick({
+        id: true,
+        code: true,
+        condition: true,
+        status: true,
+      }),
+    ),
+  }),
 ) {}
 export class EquipmentTypeListResponseDto extends createZodDto(
   z.object({ data: z.array(equipmentTypeResponse), pagination }),

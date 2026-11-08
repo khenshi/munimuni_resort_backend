@@ -21,6 +21,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateEquipmentAssetDto,
   CreateEquipmentTypeDto,
+  CreateEquipmentTypeResponseDto,
   EquipmentAssetListResponseDto,
   EquipmentAssetResponseDto,
   EquipmentTypeListResponseDto,
@@ -114,19 +115,34 @@ export class EquipmentService {
     actor: AccessTokenPayload,
     dto: CreateEquipmentTypeDto,
     context: SessionContext,
-  ): Promise<EquipmentTypeResponseDto> {
+  ): Promise<CreateEquipmentTypeResponseDto> {
     try {
       return await this.prisma.$transaction(async (transaction) => {
         this.assertRentalPrice(dto.rentalPrice);
         const quantityTracked =
           dto.trackingMode === EquipmentTrackingMode.QUANTITY;
+        if (quantityTracked && dto.assetGeneration) {
+          throw new BadRequestException(
+            'Asset generation requires individual tracking',
+          );
+        }
+        if (!quantityTracked && dto.initialStock) {
+          throw new BadRequestException(
+            'Initial stock requires quantity tracking',
+          );
+        }
+        const { assetGeneration, initialStock, ...typeDto } = dto;
         const record = await transaction.equipmentType.create({
           data: {
-            ...dto,
+            ...typeDto,
             rentalIntervalMinutes: dto.rentalIntervalMinutes ?? null,
             rentalPrice: dto.rentalPrice,
-            totalQuantity: quantityTracked ? 0 : null,
-            unavailableQuantity: quantityTracked ? 0 : null,
+            totalQuantity: quantityTracked
+              ? (initialStock?.totalQuantity ?? 0)
+              : null,
+            unavailableQuantity: quantityTracked
+              ? (initialStock?.unavailableQuantity ?? 0)
+              : null,
             status: EquipmentTypeStatus.INACTIVE,
           },
           select: typeSelect,
@@ -142,9 +158,60 @@ export class EquipmentService {
           },
           transaction,
         );
-        return this.toTypeResponse(record);
+        const generatedAssets = [];
+        if (assetGeneration) {
+          for (
+            let sequence = 1;
+            sequence <= assetGeneration.count;
+            sequence += 1
+          ) {
+            const asset = await transaction.equipmentAsset.create({
+              data: {
+                equipmentTypeId: record.id,
+                code: `${assetGeneration.codePrefix}-${String(sequence).padStart(2, '0')}`,
+                condition: 'GOOD',
+                status: EquipmentAssetStatus.AVAILABLE,
+              },
+              select: assetSelect,
+            });
+            generatedAssets.push({
+              id: asset.id,
+              code: asset.code,
+              condition: asset.condition,
+              status: asset.status,
+            });
+            await this.audit.record(
+              {
+                actorUserId: actor.sub,
+                action: 'EQUIPMENT_ASSET_CREATED',
+                targetType: 'EQUIPMENT_ASSET',
+                targetId: asset.id,
+                details: { after: this.assetSnapshot(asset) },
+                context,
+              },
+              transaction,
+            );
+          }
+        }
+        const after = assetGeneration
+          ? await transaction.equipmentType.findUniqueOrThrow({
+              where: { id: record.id },
+              select: typeSelect,
+            })
+          : record;
+        return {
+          ...this.toTypeResponse(after),
+          generatedAssets,
+        };
       });
     } catch (error: unknown) {
+      if (
+        dto.assetGeneration &&
+        this.isUniqueConflict(error) &&
+        this.uniqueConflictMentions(error, 'code')
+      ) {
+        throw new ConflictException('Equipment asset code is already in use');
+      }
       this.throwIfUniqueConflict(
         error,
         'Equipment type name is already in use',
@@ -637,13 +704,33 @@ export class EquipmentService {
     };
   }
 
-  private throwIfUniqueConflict(error: unknown, message: string): void {
-    if (
+  private isUniqueConflict(
+    error: unknown,
+  ): error is { code: 'P2002'; meta?: unknown } {
+    return (
       typeof error === 'object' &&
       error !== null &&
       'code' in error &&
       error.code === 'P2002'
-    )
-      throw new ConflictException(message);
+    );
+  }
+
+  private uniqueConflictMentions(
+    error: { meta?: unknown },
+    field: string,
+  ): boolean {
+    if (
+      !error.meta ||
+      typeof error.meta !== 'object' ||
+      !('target' in error.meta)
+    ) {
+      return false;
+    }
+    const target = error.meta.target;
+    return Array.isArray(target) && target.some((value) => value === field);
+  }
+
+  private throwIfUniqueConflict(error: unknown, message: string): void {
+    if (this.isUniqueConflict(error)) throw new ConflictException(message);
   }
 }

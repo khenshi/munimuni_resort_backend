@@ -12,6 +12,7 @@ import { TokenService } from '../src/auth/services/token.service';
 import {
   EQUIPMENT_ASSET_EXAMPLE,
   EQUIPMENT_ASSET_LIST_EXAMPLE,
+  CREATE_EQUIPMENT_TYPE_EXAMPLE,
   EQUIPMENT_TYPE_EXAMPLE,
 } from '../src/common/http/swagger-success.examples';
 import { EquipmentService } from '../src/equipment/equipment.service';
@@ -60,7 +61,7 @@ describe('Equipment inventory routes (e2e)', () => {
     createdAssetDto = undefined;
     equipment.listAssets.mockResolvedValue(EQUIPMENT_ASSET_LIST_EXAMPLE);
     equipment.updateStock.mockResolvedValue(EQUIPMENT_TYPE_EXAMPLE);
-    equipment.createType.mockResolvedValue(EQUIPMENT_TYPE_EXAMPLE);
+    equipment.createType.mockResolvedValue(CREATE_EQUIPMENT_TYPE_EXAMPLE);
   });
 
   it('requires authentication and equipment read permission', async () => {
@@ -166,6 +167,82 @@ describe('Equipment inventory routes (e2e)', () => {
       );
     },
   );
+
+  it('passes initial stock and generated asset options through type creation', async () => {
+    const token = await accessToken(tokens, ['equipment:create']);
+    await request(app.getHttpServer())
+      .post('/api/v1/equipment-types')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Life Vest',
+        trackingMode: 'QUANTITY',
+        rentalPrice: '50.00',
+        pricingMode: 'PER_USE',
+        initialStock: { totalQuantity: 10, unavailableQuantity: 2 },
+      })
+      .expect(201);
+    expect(equipment.createType).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        name: 'Life Vest',
+        trackingMode: 'QUANTITY',
+        rentalPrice: '50.00',
+        pricingMode: 'PER_USE',
+        initialStock: { totalQuantity: 10, unavailableQuantity: 2 },
+      },
+      expect.anything(),
+    );
+
+    await request(app.getHttpServer())
+      .post('/api/v1/equipment-types')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Kayak',
+        trackingMode: 'INDIVIDUAL',
+        rentalPrice: '350.00',
+        pricingMode: 'PER_HOUR',
+        assetGeneration: { count: 2, codePrefix: ' kayak ' },
+      })
+      .expect(201);
+    expect(equipment.createType).toHaveBeenLastCalledWith(
+      expect.anything(),
+      {
+        name: 'Kayak',
+        trackingMode: 'INDIVIDUAL',
+        rentalPrice: '350.00',
+        pricingMode: 'PER_HOUR',
+        assetGeneration: { count: 2, codePrefix: 'KAYAK' },
+      },
+      expect.anything(),
+    );
+  });
+
+  it('rejects initial stock and asset generation on the wrong tracking mode', async () => {
+    const token = await accessToken(tokens, ['equipment:create']);
+    await request(app.getHttpServer())
+      .post('/api/v1/equipment-types')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Kayak',
+        trackingMode: 'INDIVIDUAL',
+        rentalPrice: '350.00',
+        pricingMode: 'PER_HOUR',
+        initialStock: { totalQuantity: 2 },
+      })
+      .expect(400);
+    await request(app.getHttpServer())
+      .post('/api/v1/equipment-types')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Life Vest',
+        trackingMode: 'QUANTITY',
+        rentalPrice: '50.00',
+        pricingMode: 'PER_USE',
+        assetGeneration: { count: 2, codePrefix: 'VEST' },
+      })
+      .expect(400);
+    expect(equipment.createType).not.toHaveBeenCalled();
+  });
 
   it.each([
     { name: 'missing price', fields: { pricingMode: 'PER_USE' } },

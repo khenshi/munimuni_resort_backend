@@ -27,12 +27,14 @@ import { ApiSuccessExample } from '../common/http/swagger-success.decorators';
 import {
   EQUIPMENT_ASSET_EXAMPLE,
   EQUIPMENT_ASSET_LIST_EXAMPLE,
+  CREATE_EQUIPMENT_TYPE_EXAMPLE,
   EQUIPMENT_TYPE_EXAMPLE,
   EQUIPMENT_TYPE_LIST_EXAMPLE,
 } from '../common/http/swagger-success.examples';
 import {
   CreateEquipmentAssetDto,
   CreateEquipmentTypeDto,
+  CreateEquipmentTypeResponseDto,
   EquipmentAssetListResponseDto,
   EquipmentAssetResponseDto,
   EquipmentResourceIdParamsDto,
@@ -154,11 +156,14 @@ export class EquipmentTypesController extends EquipmentControllerBase {
   @ApiValidationError()
   @ApiConflictError('Equipment type name is already in use')
   @ApiSuccessExample(
-    EquipmentTypeResponseDto,
-    EQUIPMENT_TYPE_EXAMPLE,
+    CreateEquipmentTypeResponseDto,
+    CREATE_EQUIPMENT_TYPE_EXAMPLE,
     HttpStatus.CREATED,
   )
-  @ZodResponse({ status: HttpStatus.CREATED, type: EquipmentTypeResponseDto })
+  @ZodResponse({
+    status: HttpStatus.CREATED,
+    type: CreateEquipmentTypeResponseDto,
+  })
   create(
     @CurrentUser() actor: AccessTokenPayload,
     @Body() dto: CreateEquipmentTypeDto,

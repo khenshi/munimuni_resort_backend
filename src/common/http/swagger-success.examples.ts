@@ -412,6 +412,11 @@ export const EQUIPMENT_TYPE_EXAMPLE = {
   updatedAt: '2026-08-21T08:00:00.000Z',
 };
 
+export const CREATE_EQUIPMENT_TYPE_EXAMPLE = {
+  ...EQUIPMENT_TYPE_EXAMPLE,
+  generatedAssets: [],
+};
+
 export const EQUIPMENT_TYPE_LIST_EXAMPLE = {
   data: [EQUIPMENT_TYPE_EXAMPLE],
   pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },

@@ -8,7 +8,7 @@ Start with the repository-wide [agent instructions](../AGENTS.md) and the
 - [Voucher remediation guide](./frontend-integrations/voucher-remediation.md) — public conflicts, payment-proof rejection, allocation evidence, staff state, and gross/discount revenue reporting
 - [Housekeeping and inventory frontend integration guide](./frontend-integrations/housekeeping-inventory.md) — units, materials, task types, room standards, tasks, movements, and completion dispositions
 - [Housekeeping and inventory end-to-end workflow](../workflows/housekeeping-inventory.md) — operational lifecycle, automatic/manual paths, edge cases, navigation, and affected database tables
-- [Finished rental equipment guide](./frontend-integrations/archived/rental-equipment.md) — rental-only catalog, required rates, and Admin migration checklist
+- [Rental equipment integration guide](./frontend-integrations/rental-equipment.md) — rental-only catalog, required rates, and create-time inventory provisioning
 
 - [Finished unified staff bookings guide](./frontend-integrations/archived/unified-bookings.md) —
   the unified reservation and customer-payment-review contract for the staff frontend

@@ -119,4 +119,47 @@ describe('Equipment interval pricing DTO', () => {
       UpdateEquipmentTypeDto.schema.parse({ rentalIntervalMinutes: 10 }),
     ).toEqual({ rentalIntervalMinutes: 10 });
   });
+
+  it('accepts initial quantity stock and normalizes generated asset prefixes', () => {
+    expect(
+      CreateEquipmentTypeDto.schema.parse({
+        name: 'Life Vest',
+        trackingMode: 'QUANTITY',
+        rentalPrice: '50.00',
+        pricingMode: 'PER_USE',
+        initialStock: { totalQuantity: 10 },
+      }),
+    ).toMatchObject({
+      initialStock: { totalQuantity: 10, unavailableQuantity: 0 },
+    });
+    expect(
+      CreateEquipmentTypeDto.schema.parse({
+        ...base,
+        pricingMode: 'PER_USE',
+        rentalPrice: '50.00',
+        assetGeneration: { count: 2, codePrefix: ' kayak ' },
+      }),
+    ).toMatchObject({
+      assetGeneration: { count: 2, codePrefix: 'KAYAK' },
+    });
+  });
+
+  it('rejects provisioning that does not match the tracking mode', () => {
+    expect(
+      CreateEquipmentTypeDto.schema.safeParse({
+        ...base,
+        rentalPrice: '50.00',
+        initialStock: { totalQuantity: 2 },
+      }).success,
+    ).toBe(false);
+    expect(
+      CreateEquipmentTypeDto.schema.safeParse({
+        name: 'Life Vest',
+        trackingMode: 'QUANTITY',
+        rentalPrice: '50.00',
+        pricingMode: 'PER_USE',
+        assetGeneration: { count: 2, codePrefix: 'VEST' },
+      }).success,
+    ).toBe(false);
+  });
 });
