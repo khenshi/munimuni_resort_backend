@@ -80,20 +80,33 @@ describe('Paid on-site issuance (mocked persistence)', () => {
       findMany: jest.fn(),
       create: jest.fn(),
     },
+    equipmentRentalPayment: { create: jest.fn() },
+    payment: { create: jest.fn() },
     equipmentRentalAssetOccupancy: { createMany: jest.fn() },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
   };
   const settings = { get: jest.fn() },
-    audit = { record: jest.fn() };
+    audit = { record: jest.fn() },
+    accounts = {
+      resolveForPayment: jest.fn().mockResolvedValue({
+        receivingAccountId: null,
+        receivingAccountSnapshot: null,
+      }),
+    };
   const service = new EquipmentRentalsService(
     db as unknown as PrismaService,
     audit as unknown as AuditService,
     settings as unknown as SettingsService,
+    accounts as never,
   );
   beforeEach(() => {
     jest.useFakeTimers({ now: new Date(RENTAL_EXAMPLE.issuedAt) });
     jest.resetAllMocks();
+    accounts.resolveForPayment.mockResolvedValue({
+      receivingAccountId: null,
+      receivingAccountSnapshot: null,
+    });
     type = typeFixture();
     rentals = [];
     occupied = false;
@@ -110,6 +123,10 @@ describe('Paid on-site issuance (mocked persistence)', () => {
       ),
     );
     db.equipmentAsset.count.mockResolvedValue(1);
+    db.payment.create.mockResolvedValue({ id: 'ledger-payment-id' });
+    db.equipmentRentalPayment.create.mockResolvedValue({
+      id: 'rental-payment-id',
+    });
     db.equipmentRental.findUnique.mockImplementation(
       ({ where }: { where: { idempotencyKey?: string; id?: string } }) =>
         Promise.resolve(
@@ -149,7 +166,10 @@ describe('Paid on-site issuance (mocked persistence)', () => {
           charges: rentalFixture().charges.map((charge) => ({
             ...charge,
             amount: new Prisma.Decimal(rate.amount),
-            rateSnapshot: rate,
+            rateSnapshot: {
+              ...rate,
+              intervalMinutes: rate.intervalMinutes ?? 0,
+            },
           })),
           payments: rentalFixture().payments.map((payment) => ({
             ...payment,
@@ -200,10 +220,61 @@ describe('Paid on-site issuance (mocked persistence)', () => {
     expect(db.equipmentRentalAssetOccupancy.createMany).toHaveBeenCalledTimes(
       1,
     );
+    type PaymentCreateArgs = {
+      data: { equipmentRentalId: string; purpose: string };
+    };
+    const paymentCall = db.payment.create.mock.calls[0] as unknown as [
+      PaymentCreateArgs,
+    ];
+    expect(paymentCall[0].data).toMatchObject({
+      equipmentRentalId: RENTAL_EXAMPLE.id,
+      purpose: 'EQUIPMENT_RENTAL',
+    });
+    type RentalPaymentCreateArgs = {
+      data: { rentalId: string; ledgerPaymentId: string };
+    };
+    const rentalPaymentCall = db.equipmentRentalPayment.create.mock
+      .calls[0] as unknown as [RentalPaymentCreateArgs];
+    expect(rentalPaymentCall[0].data).toMatchObject({
+      rentalId: RENTAL_EXAMPLE.id,
+      ledgerPaymentId: 'ledger-payment-id',
+    });
     expect(audit.record).toHaveBeenCalledTimes(1);
     expect(db.$queryRaw).toHaveBeenCalled();
     const calls = audit.record.mock.calls as unknown[][];
     expect(JSON.stringify(calls)).not.toContain('externalReference');
+  });
+  it('stores the selected account snapshot for an online rental payment', async () => {
+    accounts.resolveForPayment.mockResolvedValueOnce({
+      receivingAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+      receivingAccountSnapshot: {
+        institution: 'Example Wallet',
+        method: 'E_WALLET',
+        accountName: 'Example Resort',
+        accountNumber: 'EXAMPLE-ONLY',
+      },
+    });
+    const dto = input();
+    const online = {
+      ...dto,
+      payment: {
+        ...dto.payment,
+        method: 'E_WALLET' as const,
+        paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+        externalReference: 'RENT-ONLINE-1',
+      },
+    };
+    await service.issue(actor, online, {});
+    expect(db.payment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          receivingAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+          receivingAccountSnapshot: expect.objectContaining({
+            method: 'E_WALLET',
+          }) as unknown,
+        }) as unknown,
+      }),
+    );
   });
   it('preserves the original issuance on retries even after closing/catalog edits', async () => {
     const first = await service.issue(actor, input(), {});
@@ -376,6 +447,7 @@ describe('Rental staff queues', () => {
         { $transaction: transaction } as unknown as PrismaService,
         {} as AuditService,
         {} as SettingsService,
+        {} as never,
       );
       const query = ListEquipmentRentalsQueryDto.schema.parse({
         overdue,
@@ -455,6 +527,7 @@ describe('Rental staff queues', () => {
       } as unknown as PrismaService,
       {} as AuditService,
       {} as SettingsService,
+      {} as never,
     );
     expect(
       await service.findAll(

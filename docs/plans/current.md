@@ -1,5 +1,18 @@
 # Active Plan
 
+## Payment method and account handling
+
+**Status:** Implemented in the backend on 2026-11-08. Staff advance bookings,
+walk-ins, reservation payments, equipment rental payments, and refunds now use
+the shared cash/non-cash reference rules. Bank-transfer and e-wallet payments
+capture an active matching account snapshot; refunds persist the resort payout
+account snapshot. Prisma migration, DTOs, Swagger, frontend guidance, and
+focused regression tests were updated. Lint, formatting, production
+type-check, and focused route E2E verification pass. The full unit run has two
+unrelated Windows symlink-permission failures in the existing local-media
+provider tests, and the Nest build is blocked by its existing Windows
+`dist/hris` cleanup error.
+
 ## Unified Housekeeping and Room Inventory
 
 **Status:** Implementation in progress; catalog, room-standard, stacking, and

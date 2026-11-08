@@ -7,6 +7,10 @@ import {
 import { stayScheduleSchema } from '../../reservations/stay-schedule';
 import { bookingPaymentPublicSnapshotSchema } from '../../reservations/booking-payment-snapshot';
 import { PaymentMutationResponseDto } from './payments.dto';
+import {
+  paymentMethodSchema,
+  usesPaymentAccount,
+} from '../../common/payment-methods';
 
 const holdReference = z
   .string()
@@ -73,11 +77,31 @@ export class StaffCheckoutHoldCompletionDto extends createZodDto(
   z
     .object({
       amount: positiveMoney,
-      paymentAccountId: z.uuid(),
-      externalReference: z.string().trim().min(1).max(150),
+      method: paymentMethodSchema,
+      paymentAccountId: z.uuid().optional(),
+      externalReference: z.string().trim().min(1).max(150).optional(),
       idempotencyKey: z.uuid(),
     })
-    .strict(),
+    .strict()
+    .refine(
+      ({ method, externalReference }) =>
+        method === 'CASH' || Boolean(externalReference),
+      {
+        path: ['externalReference'],
+        message: 'Online payments require a reference',
+      },
+    )
+    .refine(
+      ({ method, paymentAccountId }) =>
+        usesPaymentAccount(method)
+          ? Boolean(paymentAccountId)
+          : !paymentAccountId,
+      {
+        path: ['paymentAccountId'],
+        message:
+          'Only bank transfers and e-wallets may specify a payment account, and both require one',
+      },
+    ),
 ) {}
 
 export class StaffCheckoutHoldCompletionResponseDto extends createZodDto(

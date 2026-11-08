@@ -18,6 +18,8 @@ import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import { ReservationStatus } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
+import { PaymentAccountsService } from '../settings/payment-accounts.service';
+import { assertExternalReference } from '../common/payment-methods';
 import {
   PaymentHistoryResponseDto,
   PaymentMutationResponseDto,
@@ -46,6 +48,8 @@ const refundSelect = {
   reference: true,
   amount: true,
   method: true,
+  payoutAccountId: true,
+  payoutAccountSnapshot: true,
   externalReference: true,
   reason: true,
   refundedAt: true,
@@ -126,6 +130,7 @@ export class PaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly accounts: PaymentAccountsService,
     @Optional() private readonly notifications?: NotificationPublisherService,
     @Optional() private readonly media?: MediaService,
     @Optional() private readonly imageValidator?: ImageFileValidator,
@@ -185,11 +190,12 @@ export class PaymentsService {
           const before = calculatePaymentSummary(reservation);
           const amount = new Prisma.Decimal(dto.amount);
           const purpose = dto.purpose ?? 'RESERVATION_BALANCE';
-          if (dto.method !== 'CASH' && !dto.externalReference) {
-            throw new BadRequestException(
-              'Online payments require an external reference',
-            );
-          }
+          assertExternalReference(dto.method, dto.externalReference);
+          const classification = await this.accounts.resolveForPayment(
+            transaction,
+            dto.method,
+            dto.paymentAccountId,
+          );
           if (purpose === 'RESERVATION_ADDITIONAL') {
             if (!dto.additionalChargeId) {
               throw new BadRequestException(
@@ -236,6 +242,7 @@ export class PaymentsService {
               purpose,
               additionalChargeId: dto.additionalChargeId ?? null,
               method: dto.method,
+              ...(classification.receivingAccountId ? classification : {}),
               externalReference: dto.externalReference ?? null,
               note: dto.note ?? null,
               receivedAt: new Date(dto.receivedAt),
@@ -404,8 +411,11 @@ export class PaymentsService {
     });
     if (!owner) throw new NotFoundException('Payment not found');
     const reservationId = this.requireReservationId(owner.reservationId);
-    if (dto.method !== 'CASH' && !dto.externalReference)
-      throw new BadRequestException('Online refunds require a reference');
+    assertExternalReference(
+      dto.method,
+      dto.externalReference,
+      'Online refunds require a reference',
+    );
     if (file && !dto.idempotencyKey)
       throw new BadRequestException(
         'Evidence uploads require an idempotency key',
@@ -514,6 +524,11 @@ export class PaymentsService {
               'Refund exceeds the payment refundable amount',
             );
           }
+          const payout = await this.accounts.resolveForPayment(
+            transaction,
+            dto.method,
+            dto.paymentAccountId,
+          );
 
           const refund = await transaction.paymentRefund.create({
             data: {
@@ -537,6 +552,12 @@ export class PaymentsService {
                 : {}),
               amount,
               method: dto.method,
+              ...(payout.receivingAccountId
+                ? {
+                    payoutAccountId: payout.receivingAccountId,
+                    payoutAccountSnapshot: payout.receivingAccountSnapshot,
+                  }
+                : {}),
               externalReference: dto.externalReference ?? null,
               reason: dto.reason,
               refundedAt: new Date(dto.refundedAt),
@@ -917,6 +938,10 @@ export class PaymentsService {
         reference: refund.reference,
         amount: refund.amount.toFixed(2),
         method: refund.method,
+        payoutAccountId: refund.payoutAccountId ?? null,
+        payoutAccountSnapshot: refund.payoutAccountSnapshot
+          ? receivingAccountSnapshotSchema.parse(refund.payoutAccountSnapshot)
+          : null,
         externalReference: refund.externalReference,
         reason: refund.reason,
         settlementId: refund.settlementId ?? null,
@@ -957,6 +982,7 @@ export class PaymentsService {
           purpose: dto.purpose ?? 'RESERVATION_BALANCE',
           additionalChargeId: dto.additionalChargeId ?? null,
           method: dto.method,
+          paymentAccountId: dto.paymentAccountId ?? null,
           externalReference: dto.externalReference ?? null,
           note: dto.note ?? null,
           receivedAt: dto.receivedAt,
@@ -980,6 +1006,7 @@ export class PaymentsService {
             : null,
           amount: dto.amount,
           method: dto.method,
+          paymentAccountId: dto.paymentAccountId ?? null,
           externalReference: dto.externalReference ?? null,
           reason: dto.reason,
           refundedAt: dto.refundedAt,

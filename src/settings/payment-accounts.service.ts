@@ -14,6 +14,8 @@ import {
   type MediaUploadResult,
 } from '../media/media.types';
 import { PrismaService } from '../prisma/prisma.service';
+import { PaymentMethod } from '../generated/prisma/enums';
+import { usesPaymentAccount } from '../common/payment-methods';
 import {
   CreatePaymentAccountDto,
   PaymentAccountListResponseDto,
@@ -106,6 +108,41 @@ export class PaymentAccountsService {
     const snapshot = receivingAccountSnapshotSchema.parse(account);
     return {
       method: snapshot.method,
+      receivingAccountId: account.id,
+      receivingAccountSnapshot: snapshot,
+    };
+  }
+
+  async resolveForPayment(
+    tx: Prisma.TransactionClient,
+    method: PaymentMethod,
+    id?: string | null,
+  ) {
+    if (!usesPaymentAccount(method)) {
+      if (id !== undefined && id !== null)
+        throw new ConflictException(
+          'Payment accounts are only supported for bank transfers and e-wallets',
+        );
+      return {
+        receivingAccountId: null,
+        receivingAccountSnapshot: null,
+      };
+    }
+    if (!id)
+      throw new ConflictException(
+        'An active payment account is required for bank transfers and e-wallets',
+      );
+    const account = await this.lock(tx, id);
+    if (!account.isActive)
+      throw new ConflictException(
+        'Receiving account is inactive; select an active account',
+      );
+    if (account.method !== method)
+      throw new ConflictException(
+        'Payment account method does not match the payment method',
+      );
+    const snapshot = receivingAccountSnapshotSchema.parse(account);
+    return {
       receivingAccountId: account.id,
       receivingAccountSnapshot: snapshot,
     };

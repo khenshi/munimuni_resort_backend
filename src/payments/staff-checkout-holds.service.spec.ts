@@ -14,6 +14,7 @@ describe('StaffCheckoutHoldsService', () => {
   };
   const dto = {
     amount: '1200.00',
+    method: 'E_WALLET' as const,
     paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
     externalReference: 'GCASH-123456789',
     idempotencyKey: '7df3616b-17ce-453b-8754-405011f62f5e',
@@ -145,16 +146,27 @@ describe('StaffCheckoutHoldsService', () => {
       })),
     };
     const accounts = {
-      resolveForApproval: jest.fn().mockResolvedValue({
-        method: 'E_WALLET',
-        receivingAccountId: dto.paymentAccountId,
-        receivingAccountSnapshot: {
-          institution: 'GCash',
-          method: 'E_WALLET',
-          accountName: 'MuniMuni Resort',
-          accountNumber: '09171234567',
-        },
-      }),
+      resolveForPayment: jest
+        .fn()
+        .mockImplementation(
+          (_tx: unknown, method: string, accountId?: string) =>
+            Promise.resolve(
+              method === 'CASH'
+                ? {
+                    receivingAccountId: null,
+                    receivingAccountSnapshot: null,
+                  }
+                : {
+                    receivingAccountId: accountId,
+                    receivingAccountSnapshot: {
+                      institution: 'GCash',
+                      method: 'E_WALLET',
+                      accountName: 'MuniMuni Resort',
+                      accountNumber: '09171234567',
+                    },
+                  },
+            ),
+        ),
     };
     const media = {
       uploadAuthenticatedImage: jest.fn().mockResolvedValue(upload),
@@ -209,8 +221,9 @@ describe('StaffCheckoutHoldsService', () => {
       actor,
       { ipAddress: '127.0.0.1' },
     );
-    expect(accounts.resolveForApproval).toHaveBeenCalledWith(
+    expect(accounts.resolveForPayment).toHaveBeenCalledWith(
       transaction,
+      dto.method,
       dto.paymentAccountId,
     );
     const paymentCall = transaction.payment.create.mock.calls[0] as unknown as [
@@ -253,6 +266,31 @@ describe('StaffCheckoutHoldsService', () => {
       reservation: { id: 'reservation-id' },
       payment: { payment: { reference: 'PAY-A1B2C3D4E5F60708' } },
     });
+  });
+
+  it('completes a cash staff hold without proof or account data', async () => {
+    const { service, transaction, media } = setup();
+    await service.complete(
+      actor,
+      hold.reference,
+      {
+        ...dto,
+        method: 'CASH',
+        paymentAccountId: undefined,
+        externalReference: undefined,
+      },
+      undefined,
+      { ipAddress: '127.0.0.1' },
+    );
+    const paymentCall = transaction.payment.create.mock.calls[0] as unknown as [
+      { data: Record<string, unknown> },
+    ];
+    expect(paymentCall[0].data).toMatchObject({
+      method: 'CASH',
+      externalReference: null,
+    });
+    expect(paymentCall[0].data.evidence).toBeUndefined();
+    expect(media.uploadAuthenticatedImage).not.toHaveBeenCalled();
   });
 
   it('rejects a changed retry for an existing completion idempotency key', async () => {

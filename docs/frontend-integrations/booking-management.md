@@ -443,8 +443,11 @@ Content-Type: application/json
 ```
 
 Required fields are `amount`, `method`, `reason`, and `refundedAt`.
-Non-cash refunds also require `externalReference`. When the booking has an
-outstanding settlement, include its `settlementId`. Use a UUID
+Non-cash refunds also require `externalReference`. `BANK_TRANSFER` and
+`E_WALLET` additionally require an active matching `paymentAccountId`; cash,
+card, and other refunds omit it. The selected account is the resort payout
+account and may differ from the original payment account. When the booking has
+an outstanding settlement, include its `settlementId`. Use a UUID
 `idempotencyKey`; evidence uploads use `multipart/form-data` and require that
 key.
 

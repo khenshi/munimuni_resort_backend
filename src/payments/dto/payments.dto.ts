@@ -1,19 +1,17 @@
 import { receivingAccountSnapshotSchema } from '../../settings/dto/payment-accounts.dto';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import {
+  paymentMethodSchema,
+  usesPaymentAccount,
+} from '../../common/payment-methods';
 
 const id = z.uuid();
 const money = z.string().regex(/^(?:0|[1-9]\d{0,9})\.\d{2}$/);
 const positiveMoney = money.refine((value) => value !== '0.00', {
   message: 'Amount must be greater than zero',
 });
-const paymentMethod = z.enum([
-  'CASH',
-  'BANK_TRANSFER',
-  'E_WALLET',
-  'CARD',
-  'OTHER',
-]);
+const paymentMethod = paymentMethodSchema;
 const refundTiming = z.enum(['NOW', 'CHECK_IN_DAY']);
 const optionalText = (max: number) =>
   z
@@ -57,6 +55,8 @@ const refundResponse = z
     additionalChargeId: id.nullable().optional(),
     equipmentRentalId: id.nullable().optional(),
     method: paymentMethod,
+    payoutAccountId: id.nullable(),
+    payoutAccountSnapshot: receivingAccountSnapshotSchema.nullable(),
     externalReference: z.string().nullable(),
     reason: z.string(),
     settlementId: id.nullable().optional(),
@@ -112,6 +112,7 @@ export class RecordPaymentDto extends createZodDto(
         ])
         .optional(),
       additionalChargeId: id.optional(),
+      paymentAccountId: id.optional(),
       externalReference: optionalText(150),
       note: optionalText(500),
       receivedAt: transactionTime,
@@ -123,6 +124,17 @@ export class RecordPaymentDto extends createZodDto(
       {
         path: ['externalReference'],
         message: 'Online payments require a reference',
+      },
+    )
+    .refine(
+      ({ method, paymentAccountId }) =>
+        usesPaymentAccount(method)
+          ? Boolean(paymentAccountId)
+          : !paymentAccountId,
+      {
+        path: ['paymentAccountId'],
+        message:
+          'Only bank transfers and e-wallets may specify a payment account, and both require one',
       },
     ),
 ) {}
@@ -141,6 +153,7 @@ export class RecordRefundDto extends createZodDto(
       settlementId: id.optional(),
       amount: positiveMoney,
       method: paymentMethod,
+      paymentAccountId: id.optional(),
       externalReference: optionalText(150),
       reason: z.string().trim().min(1).max(500),
       refundedAt: transactionTime,
@@ -150,7 +163,18 @@ export class RecordRefundDto extends createZodDto(
     .refine((v) => v.method === 'CASH' || Boolean(v.externalReference), {
       path: ['externalReference'],
       message: 'Online refunds require a reference',
-    }),
+    })
+    .refine(
+      ({ method, paymentAccountId }) =>
+        usesPaymentAccount(method)
+          ? Boolean(paymentAccountId)
+          : !paymentAccountId,
+      {
+        path: ['paymentAccountId'],
+        message:
+          'Only bank transfers and e-wallets may specify a payment account, and both require one',
+      },
+    ),
 ) {}
 
 export class PaymentHistoryResponseDto extends createZodDto(

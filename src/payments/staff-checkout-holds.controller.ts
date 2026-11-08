@@ -4,7 +4,6 @@ import {
   Get,
   HttpStatus,
   Param,
-  ParseFilePipe,
   Post,
   Req,
   UploadedFile,
@@ -105,25 +104,24 @@ export class StaffCheckoutHoldsController {
   @ApiOperation({
     summary: 'Complete a staff advance-booking checkout hold',
     description:
-      'Verifies the active hold, exact amount, selected receiving account, and payment proof, then creates one confirmed reservation and one initial payment in the same transaction. This route does not create a payment-review request.',
+      'Verifies the active hold and exact amount, then creates one confirmed reservation and one initial payment in the same transaction. Cash requires no account, reference, or proof; bank transfers and e-wallets require a matching account, reference, and proof; card and other require a reference and proof. This route does not create a payment-review request.',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
       type: 'object',
       additionalProperties: false,
-      required: [
-        'amount',
-        'paymentAccountId',
-        'externalReference',
-        'idempotencyKey',
-        'file',
-      ],
+      required: ['amount', 'method', 'idempotencyKey'],
       properties: {
         amount: {
           type: 'string',
           pattern: '^(?:0|[1-9]\\d{0,9})\\.\\d{2}$',
           example: '1200.00',
+        },
+        method: {
+          type: 'string',
+          enum: ['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER'],
+          description: 'Cash omits account, reference, and proof file.',
         },
         paymentAccountId: { type: 'string', format: 'uuid' },
         externalReference: { type: 'string', minLength: 1, maxLength: 150 },
@@ -131,7 +129,8 @@ export class StaffCheckoutHoldsController {
         file: {
           type: 'string',
           format: 'binary',
-          description: 'One JPEG, PNG, or WebP proof image, at most 5 MB.',
+          description:
+            'Required for non-cash payments; JPEG, PNG, or WebP, at most 5 MB.',
         },
       },
     },
@@ -154,8 +153,7 @@ export class StaffCheckoutHoldsController {
     @CurrentUser() actor: AccessTokenPayload,
     @Param() params: StaffCheckoutHoldReferenceDto,
     @Body() dto: StaffCheckoutHoldCompletionDto,
-    @UploadedFile(new ParseFilePipe({ fileIsRequired: true }))
-    file: Express.Multer.File,
+    @UploadedFile() file: Express.Multer.File | undefined,
     @Req() request: Request,
   ): Promise<StaffCheckoutHoldCompletionResponseDto> {
     return this.holds.complete(

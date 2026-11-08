@@ -1,5 +1,9 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import {
+  paymentMethodSchema,
+  usesPaymentAccount,
+} from '../../common/payment-methods';
 import { CreatePublicReservationDto } from './reservations.dto';
 
 const positiveMoney = z
@@ -22,7 +26,8 @@ export class CreateWalkInDto extends createZodDto(
       ),
       amount: positiveMoney,
       quotedTotalAmount: positiveMoney,
-      method: z.enum(['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER']),
+      method: paymentMethodSchema,
+      paymentAccountId: z.uuid().optional(),
       externalReference: z
         .string()
         .trim()
@@ -43,6 +48,17 @@ export class CreateWalkInDto extends createZodDto(
       {
         path: ['externalReference'],
         message: 'Online payments require a reference',
+      },
+    )
+    .refine(
+      ({ method, paymentAccountId }) =>
+        usesPaymentAccount(method)
+          ? Boolean(paymentAccountId)
+          : !paymentAccountId,
+      {
+        path: ['paymentAccountId'],
+        message:
+          'Only bank transfers and e-wallets may specify a payment account, and both require one',
       },
     ),
 ) {}

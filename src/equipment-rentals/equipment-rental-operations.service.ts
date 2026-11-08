@@ -13,6 +13,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { AuditAction } from '../audit/audit.constants';
 import { SettingsService } from '../settings/settings.service';
+import { PaymentAccountsService } from '../settings/payment-accounts.service';
+import { assertExternalReference } from '../common/payment-methods';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import { EquipmentRentalsService } from './equipment-rentals.service';
 import {
@@ -43,6 +45,7 @@ export class EquipmentRentalOperationsService {
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
     private readonly rentals: EquipmentRentalsService,
+    private readonly accounts: PaymentAccountsService,
     @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
 
@@ -272,6 +275,7 @@ export class EquipmentRentalOperationsService {
       {
         amount: dto.amount,
         method: dto.method,
+        paymentAccountId: dto.paymentAccountId ?? null,
         externalReference: dto.externalReference ?? null,
       },
       async (tx, row, fingerprint) => {
@@ -662,12 +666,19 @@ export class EquipmentRentalOperationsService {
     payment: {
       amount: string;
       method: 'CASH' | 'BANK_TRANSFER' | 'E_WALLET' | 'CARD' | 'OTHER';
+      paymentAccountId?: string;
       externalReference?: string | null;
     },
     key: string,
     fingerprint: string,
     now: Date,
   ) {
+    assertExternalReference(payment.method, payment.externalReference);
+    const classification = await this.accounts.resolveForPayment(
+      tx,
+      payment.method,
+      payment.paymentAccountId,
+    );
     let ledgerPaymentId: string | null = null;
     const paymentDelegate = tx.payment as
       { create?: (args: unknown) => Promise<{ id: string }> } | undefined;
@@ -680,6 +691,7 @@ export class EquipmentRentalOperationsService {
           amount: payment.amount,
           purpose: 'EQUIPMENT_RENTAL',
           method: payment.method,
+          ...(classification.receivingAccountId ? classification : {}),
           externalReference: payment.externalReference ?? null,
           note: 'Equipment rental payment',
           receivedAt: now,

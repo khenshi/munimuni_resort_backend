@@ -12,6 +12,9 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SettingsService } from '../settings/settings.service';
+import { PaymentAccountsService } from '../settings/payment-accounts.service';
+import { receivingAccountSnapshotSchema } from '../settings/dto/payment-accounts.dto';
+import { assertExternalReference } from '../common/payment-methods';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import {
   ListEquipmentRentalsQueryDto,
@@ -34,7 +37,17 @@ import { rentalPaymentSummary } from './rental-summary';
 const rentalInclude = {
   assets: true,
   charges: { orderBy: { createdAt: 'asc' as const } },
-  payments: { orderBy: { createdAt: 'asc' as const } },
+  payments: {
+    orderBy: { createdAt: 'asc' as const },
+    include: {
+      ledgerPayment: {
+        select: {
+          receivingAccountId: true,
+          receivingAccountSnapshot: true,
+        },
+      },
+    },
+  },
 } satisfies Prisma.EquipmentRentalInclude;
 type RentalRecord = Prisma.EquipmentRentalGetPayload<{
   include: typeof rentalInclude;
@@ -47,6 +60,7 @@ export class EquipmentRentalsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly settings: SettingsService,
+    private readonly accounts: PaymentAccountsService,
     @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
   async availability(id: string): Promise<EquipmentRentalAvailabilityDto> {
@@ -289,6 +303,15 @@ export class EquipmentRentalsService {
             throw new ConflictException(
               'Exact full rental payment is required',
             );
+          assertExternalReference(
+            dto.payment.method,
+            dto.payment.externalReference,
+          );
+          const classification = await this.accounts.resolveForPayment(
+            tx,
+            dto.payment.method,
+            dto.payment.paymentAccountId,
+          );
           const rental = await tx.equipmentRental.create({
             data: {
               reference: reference('RENT'),
@@ -320,21 +343,47 @@ export class EquipmentRentalsService {
                   idempotencyFingerprint: fingerprint,
                 },
               },
-              payments: {
-                create: {
-                  reference: reference('RPay'),
-                  amount: dto.payment.amount,
-                  method: dto.payment.method,
-                  externalReference: dto.payment.externalReference ?? null,
-                  receivedAt: now,
-                  recordedByUserId: actor.sub,
-                  idempotencyKey: randomUUID(),
-                  idempotencyFingerprint: fingerprint,
-                },
-              },
             },
             include: rentalInclude,
           });
+          const ledgerPayment = await tx.payment.create({
+            data: {
+              reference: reference('PAY'),
+              reservationId: null,
+              equipmentRentalId: rental.id,
+              amount: dto.payment.amount,
+              purpose: 'EQUIPMENT_RENTAL',
+              method: dto.payment.method,
+              ...(classification.receivingAccountId ? classification : {}),
+              externalReference: dto.payment.externalReference ?? null,
+              note: 'Equipment rental payment',
+              receivedAt: now,
+              recordedByUserId: actor.sub,
+              idempotencyKey: dto.idempotencyKey,
+              idempotencyFingerprint: fingerprint,
+            },
+            select: { id: true },
+          });
+          await tx.equipmentRentalPayment.create({
+            data: {
+              reference: reference('RPay'),
+              ledgerPaymentId: ledgerPayment.id,
+              rentalId: rental.id,
+              amount: dto.payment.amount,
+              method: dto.payment.method,
+              externalReference: dto.payment.externalReference ?? null,
+              receivedAt: now,
+              recordedByUserId: actor.sub,
+              idempotencyKey: dto.idempotencyKey,
+              idempotencyFingerprint: fingerprint,
+            },
+          });
+          const rentalWithPayment = await tx.equipmentRental.findUnique({
+            where: { id: rental.id },
+            include: rentalInclude,
+          });
+          if (!rentalWithPayment)
+            throw new ConflictException('Issued rental could not be reloaded');
           if (ids.length)
             await tx.equipmentRentalAssetOccupancy.createMany({
               data: ids.map((equipmentAssetId) => ({
@@ -366,7 +415,7 @@ export class EquipmentRentalsService {
             targetType: 'EQUIPMENT_RENTAL',
             targetId: rental.id,
           });
-          return rental;
+          return rentalWithPayment;
         },
         { timeout: 10000 },
       );
@@ -425,6 +474,13 @@ export class EquipmentRentalsService {
         reference: payment.reference,
         amount: payment.amount.toFixed(2),
         method: payment.method,
+        receivingAccountId: payment.ledgerPayment?.receivingAccountId ?? null,
+        receivingAccountSnapshot: payment.ledgerPayment
+          ?.receivingAccountSnapshot
+          ? receivingAccountSnapshotSchema.parse(
+              payment.ledgerPayment.receivingAccountSnapshot,
+            )
+          : null,
         externalReference: payment.externalReference,
         receivedAt: payment.receivedAt.toISOString(),
         voidedAt: payment.voidedAt?.toISOString() ?? null,

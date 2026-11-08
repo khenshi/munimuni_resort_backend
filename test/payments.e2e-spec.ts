@@ -115,6 +115,7 @@ describe('Payment routes (e2e)', () => {
       .send({
         amount: '2000.00',
         method: 'E_WALLET',
+        paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
         externalReference: ' GCASH-123456789 ',
         note: '  ',
         receivedAt: '2026-01-02T09:30:00+08:00',
@@ -167,6 +168,7 @@ describe('Payment routes (e2e)', () => {
       .send({
         amount: '500.00',
         method: 'E_WALLET',
+        paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
         externalReference: ' REF-123 ',
         reason: ' Guest-count adjustment ',
         refundedAt: '2026-01-03T09:30:00+08:00',

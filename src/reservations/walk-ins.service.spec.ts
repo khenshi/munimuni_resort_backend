@@ -43,6 +43,12 @@ describe('Walk-in booking transaction', () => {
   };
   const validator = { validate: jest.fn() };
   const audit = { record: jest.fn() };
+  const accounts = {
+    resolveForPayment: jest.fn().mockResolvedValue({
+      receivingAccountId: null,
+      receivingAccountSnapshot: null,
+    }),
+  };
   const logger = { error: jest.fn() };
   const service = new WalkInsService(
     db as unknown as PrismaService,
@@ -52,11 +58,16 @@ describe('Walk-in booking transaction', () => {
     media as unknown as MediaService,
     validator as unknown as ImageFileValidator,
     audit as unknown as AuditService,
+    accounts as never,
     logger as unknown as PinoLogger,
   );
   let dto: CreateWalkInDto;
   beforeEach(() => {
     jest.resetAllMocks();
+    accounts.resolveForPayment.mockResolvedValue({
+      receivingAccountId: null,
+      receivingAccountSnapshot: null,
+    });
     jest.useFakeTimers().setSystemTime(new Date('2026-10-02T16:05:00Z'));
     dto = CreateWalkInDto.schema.parse({
       packageId: '582bfa67-6746-4fda-bc04-ae453ebdaec4',
@@ -141,12 +152,32 @@ describe('Walk-in booking transaction', () => {
   it.each([undefined, file])(
     'accepts staff-verified online payment with optional evidence %p',
     async (evidence) => {
-      dto = { ...dto, method: 'E_WALLET', externalReference: 'TX-123' };
+      dto = {
+        ...dto,
+        method: 'E_WALLET',
+        paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+        externalReference: 'TX-123',
+      };
+      accounts.resolveForPayment.mockResolvedValue({
+        receivingAccountId: dto.paymentAccountId,
+        receivingAccountSnapshot: {
+          institution: 'Example Wallet',
+          method: 'E_WALLET',
+          accountName: 'Example Resort',
+          accountNumber: 'EXAMPLE-ONLY',
+        },
+      });
       await service.create(actor, dto, evidence, {});
       const data = (
         db.payment.create.mock.calls[0] as [{ data: { evidence: unknown } }]
       )[0].data;
       expect(Boolean(data.evidence)).toBe(Boolean(evidence));
+      expect(data).toMatchObject({
+        receivingAccountId: dto.paymentAccountId,
+        receivingAccountSnapshot: expect.objectContaining({
+          method: 'E_WALLET',
+        }) as unknown,
+      });
       expect(media.uploadAuthenticatedImage).toHaveBeenCalledTimes(
         evidence ? 1 : 0,
       );

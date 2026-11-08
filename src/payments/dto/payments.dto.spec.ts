@@ -10,6 +10,7 @@ describe('payment DTOs', () => {
       RecordPaymentDto.schema.parse({
         amount: '2000.00',
         method: 'E_WALLET',
+        paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
         externalReference: ' GCASH-123 ',
         note: '   ',
         receivedAt: '2026-01-02T09:30:00+08:00',
@@ -17,6 +18,7 @@ describe('payment DTOs', () => {
     ).toEqual({
       amount: '2000.00',
       method: 'E_WALLET',
+      paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
       externalReference: 'GCASH-123',
       note: null,
       receivedAt: '2026-01-02T01:30:00.000Z',
@@ -67,5 +69,83 @@ describe('payment DTOs', () => {
     expect(() =>
       VoidFinancialRecordDto.schema.parse({ reason: '   ' }),
     ).toThrow();
+  });
+
+  it('enforces the payment account and reference matrix', () => {
+    const paymentBase = {
+      amount: '100.00',
+      receivedAt: '2026-01-02T01:30:00.000Z',
+    };
+    expect(
+      RecordPaymentDto.schema.safeParse({ ...paymentBase, method: 'CASH' })
+        .success,
+    ).toBe(true);
+    for (const method of ['BANK_TRANSFER', 'E_WALLET'] as const) {
+      expect(
+        RecordPaymentDto.schema.safeParse({ ...paymentBase, method }).success,
+      ).toBe(false);
+      expect(
+        RecordPaymentDto.schema.safeParse({
+          ...paymentBase,
+          method,
+          externalReference: 'TX-1',
+        }).success,
+      ).toBe(false);
+      expect(
+        RecordPaymentDto.schema.safeParse({
+          ...paymentBase,
+          method,
+          paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+          externalReference: 'TX-1',
+        }).success,
+      ).toBe(true);
+    }
+    for (const method of ['CARD', 'OTHER'] as const) {
+      expect(
+        RecordPaymentDto.schema.safeParse({ ...paymentBase, method }).success,
+      ).toBe(false);
+      expect(
+        RecordPaymentDto.schema.safeParse({
+          ...paymentBase,
+          method,
+          externalReference: 'TX-1',
+        }).success,
+      ).toBe(true);
+    }
+  });
+
+  it('applies the same account matrix to refunds', () => {
+    const refundBase = {
+      amount: '100.00',
+      reason: 'Correction',
+      refundedAt: '2026-01-03T01:30:00.000Z',
+    };
+    expect(
+      RecordRefundDto.schema.safeParse({ ...refundBase, method: 'CASH' })
+        .success,
+    ).toBe(true);
+    expect(
+      RecordRefundDto.schema.safeParse({
+        ...refundBase,
+        method: 'E_WALLET',
+        externalReference: 'REF-1',
+      }).success,
+    ).toBe(false);
+    expect(
+      RecordRefundDto.schema.safeParse({
+        ...refundBase,
+        method: 'E_WALLET',
+        paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+        externalReference: 'REF-1',
+      }).success,
+    ).toBe(true);
+    expect(
+      RecordRefundDto.schema.safeParse({
+        ...refundBase,
+        method: 'CARD',
+        externalReference: 'REF-1',
+        paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+      }).success,
+    ).toBe(false);
   });
 });

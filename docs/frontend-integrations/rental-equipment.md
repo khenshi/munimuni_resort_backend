@@ -54,3 +54,11 @@ each generated asset's `id`, `code`, `condition`, and `status`.
 type return `400`. Both options are optional, so existing create requests
 remain valid. A generated asset-code collision returns `409` and rolls back
 the type and all generated assets atomically.
+
+## Rental payment fields
+
+Initial issuance, balance payment, and timed extension requests use the shared
+payment rules documented in [Payment methods and accounts](./payment-methods.md).
+Cash omits the account and reference. Bank transfers and e-wallets require an
+active matching `paymentAccountId` plus an external reference. Card and other
+methods require a reference but do not use a configured account.

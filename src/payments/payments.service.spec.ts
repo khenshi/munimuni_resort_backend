@@ -86,9 +86,16 @@ describe('PaymentsService', () => {
     $transaction: jest.fn(),
   };
   const audit = { record: jest.fn() };
+  const accounts = {
+    resolveForPayment: jest.fn().mockResolvedValue({
+      receivingAccountId: null,
+      receivingAccountSnapshot: null,
+    }),
+  };
   const service = new PaymentsService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
+    accounts as never,
   );
   const media = {
     uploadAuthenticatedImage: jest.fn(),
@@ -99,6 +106,7 @@ describe('PaymentsService', () => {
   const evidenceService = new PaymentsService(
     database as unknown as PrismaService,
     audit as unknown as AuditService,
+    accounts as never,
     undefined,
     media as unknown as MediaService,
     validator as unknown as ImageFileValidator,
@@ -107,6 +115,7 @@ describe('PaymentsService', () => {
     amount: '2000.00',
     method: 'E_WALLET' as const,
     externalReference: 'GCASH-123456789',
+    paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
     note: null,
     receivedAt: '2026-01-02T01:30:00.000Z',
     idempotencyKey: '260dd52d-3c2c-46de-86f7-44b40ccaf94d',
@@ -161,6 +170,15 @@ describe('PaymentsService', () => {
     database.payment.findUnique.mockResolvedValue(null);
     database.reservation.findUnique.mockResolvedValue(reservationRecord());
     database.payment.create.mockResolvedValue(paymentRecord());
+    accounts.resolveForPayment.mockResolvedValueOnce({
+      receivingAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+      receivingAccountSnapshot: {
+        institution: 'Example Wallet',
+        method: 'E_WALLET',
+        accountName: 'Example Resort',
+        accountNumber: 'EXAMPLE-ONLY',
+      },
+    });
 
     const result = await service.record(actor, reservationId, dto, {
       ipAddress: '127.0.0.1',
@@ -179,6 +197,12 @@ describe('PaymentsService', () => {
     >;
     const createInput = createCalls[0][0];
     expect(createInput.data.idempotencyFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(createInput.data).toMatchObject({
+      receivingAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+      receivingAccountSnapshot: expect.objectContaining({
+        method: 'E_WALLET',
+      }) as unknown,
+    });
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'payment.recorded',
@@ -386,6 +410,15 @@ describe('PaymentsService', () => {
       reservationRecord({ payments: [payment] }),
     );
     database.paymentRefund.create.mockResolvedValue(refund);
+    accounts.resolveForPayment.mockResolvedValueOnce({
+      receivingAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+      receivingAccountSnapshot: {
+        institution: 'Example Wallet',
+        method: 'E_WALLET',
+        accountName: 'Example Resort',
+        accountNumber: 'EXAMPLE-ONLY',
+      },
+    });
 
     const result = await service.recordRefund(
       actor,
@@ -393,6 +426,7 @@ describe('PaymentsService', () => {
       {
         amount: '500.00',
         method: 'E_WALLET',
+        paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
         externalReference: 'GCASH-REFUND-123456789',
         reason: 'Guest-count adjustment',
         refundedAt: '2026-01-03T01:30:00.000Z',
@@ -406,6 +440,16 @@ describe('PaymentsService', () => {
         refundedAmount: '500.00',
         netPaidAmount: '1500.00',
         balanceDue: '4100.00',
+      }),
+    );
+    expect(database.paymentRefund.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          payoutAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+          payoutAccountSnapshot: expect.objectContaining({
+            method: 'E_WALLET',
+          }) as unknown,
+        }) as unknown,
       }),
     );
     expect(audit.record).toHaveBeenCalledWith(

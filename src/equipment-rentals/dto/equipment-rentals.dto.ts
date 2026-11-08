@@ -1,6 +1,11 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { rentalRateSnapshotSchema } from '../rental-rate';
+import { receivingAccountSnapshotSchema } from '../../settings/dto/payment-accounts.dto';
+import {
+  paymentMethodSchema,
+  usesPaymentAccount,
+} from '../../common/payment-methods';
 const money = z.string().regex(/^(?:0|[1-9]\d{0,9})\.\d{2}$/);
 export const rentalCatalogRateSchema = z
   .object({
@@ -31,13 +36,8 @@ export class IssueEquipmentRentalDto extends createZodDto(
             (value) => value !== '0.00',
             'Full payment is required',
           ),
-          method: z.enum([
-            'CASH',
-            'BANK_TRANSFER',
-            'E_WALLET',
-            'CARD',
-            'OTHER',
-          ]),
+          method: paymentMethodSchema,
+          paymentAccountId: z.uuid().optional(),
           externalReference: z
             .string()
             .trim()
@@ -46,7 +46,26 @@ export class IssueEquipmentRentalDto extends createZodDto(
             .nullable()
             .optional(),
         })
-        .strict(),
+        .strict()
+        .refine(
+          ({ method, externalReference }) =>
+            method === 'CASH' || Boolean(externalReference),
+          {
+            path: ['externalReference'],
+            message: 'Online payments require a reference',
+          },
+        )
+        .refine(
+          ({ method, paymentAccountId }) =>
+            usesPaymentAccount(method)
+              ? Boolean(paymentAccountId)
+              : !paymentAccountId,
+          {
+            path: ['paymentAccountId'],
+            message:
+              'Only bank transfers and e-wallets may specify a payment account, and both require one',
+          },
+        ),
       idempotencyKey: z.uuid(),
     })
     .strict(),
@@ -119,7 +138,9 @@ export class EquipmentRentalResponseDto extends createZodDto(
         id: z.uuid(),
         reference: z.string(),
         amount: money,
-        method: z.enum(['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER']),
+        method: paymentMethodSchema,
+        receivingAccountId: z.uuid().nullable(),
+        receivingAccountSnapshot: receivingAccountSnapshotSchema.nullable(),
         externalReference: z.string().nullable(),
         receivedAt: z.iso.datetime(),
         voidedAt: z.iso.datetime().nullable(),
@@ -135,11 +156,35 @@ export class EquipmentRentalResponseDto extends createZodDto(
   }),
 ) {}
 
-const paymentFields = z.object({
-  amount: money.refine((value) => value !== '0.00', 'Amount must be positive'),
-  method: z.enum(['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER']),
-  externalReference: z.string().trim().min(1).max(150).nullable().optional(),
-});
+const paymentFields = z
+  .object({
+    amount: money.refine(
+      (value) => value !== '0.00',
+      'Amount must be positive',
+    ),
+    method: paymentMethodSchema,
+    paymentAccountId: z.uuid().optional(),
+    externalReference: z.string().trim().min(1).max(150).nullable().optional(),
+  })
+  .refine(
+    ({ method, externalReference }) =>
+      method === 'CASH' || Boolean(externalReference),
+    {
+      path: ['externalReference'],
+      message: 'Online payments require a reference',
+    },
+  )
+  .refine(
+    ({ method, paymentAccountId }) =>
+      usesPaymentAccount(method)
+        ? Boolean(paymentAccountId)
+        : !paymentAccountId,
+    {
+      path: ['paymentAccountId'],
+      message:
+        'Only bank transfers and e-wallets may specify a payment account, and both require one',
+    },
+  );
 export class ReturnEquipmentRentalDto extends createZodDto(
   z
     .object({

@@ -128,16 +128,27 @@ describe('Rental returns and financial operations (mocked persistence)', () => {
   };
   const settings = { get: jest.fn() },
     audit = { record: jest.fn() },
-    rentals = { findOne: jest.fn() };
+    rentals = { findOne: jest.fn() },
+    accounts = {
+      resolveForPayment: jest.fn().mockResolvedValue({
+        receivingAccountId: null,
+        receivingAccountSnapshot: null,
+      }),
+    };
   const service = new EquipmentRentalOperationsService(
     db as unknown as PrismaService,
     audit as unknown as AuditService,
     settings as unknown as SettingsService,
     rentals as unknown as EquipmentRentalsService,
+    accounts as never,
   );
   beforeEach(() => {
     jest.useFakeTimers({ now: new Date('2026-09-13T08:01:00Z') });
     jest.resetAllMocks();
+    accounts.resolveForPayment.mockResolvedValue({
+      receivingAccountId: null,
+      receivingAccountSnapshot: null,
+    });
     row = fixture();
     type = typeFixture();
     assets = [{ id: assetId, condition: 'GOOD', status: 'AVAILABLE' }];
@@ -450,8 +461,18 @@ describe('Rental returns and financial operations (mocked persistence)', () => {
       const payment = RecordEquipmentRentalPaymentDto.schema.parse({
         amount: '20.00',
         method: 'E_WALLET',
+        paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
         externalReference: 'GCASH-RENTAL-123',
         idempotencyKey: key,
+      });
+      accounts.resolveForPayment.mockResolvedValueOnce({
+        receivingAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+        receivingAccountSnapshot: {
+          institution: 'Example Wallet',
+          method: 'E_WALLET',
+          accountName: 'Example Resort',
+          accountNumber: 'EXAMPLE-ONLY',
+        },
       });
 
       await service.recordPayment(actor, id, payment, {});
@@ -464,6 +485,10 @@ describe('Rental returns and financial operations (mocked persistence)', () => {
             amount: '20.00',
             purpose: 'EQUIPMENT_RENTAL',
             externalReference: 'GCASH-RENTAL-123',
+            receivingAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+            receivingAccountSnapshot: expect.objectContaining({
+              method: 'E_WALLET',
+            }) as unknown,
           }) as unknown,
         }),
       );

@@ -99,6 +99,12 @@ export class PaymentActionsController {
           type: 'string',
           enum: ['CASH', 'BANK_TRANSFER', 'E_WALLET', 'CARD', 'OTHER'],
         },
+        paymentAccountId: {
+          type: 'string',
+          format: 'uuid',
+          description:
+            'Required for BANK_TRANSFER and E_WALLET; omit for CASH, CARD, and OTHER',
+        },
         externalReference: {
           type: 'string',
           description: 'Required for every non-cash refund',

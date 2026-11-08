@@ -16,6 +16,8 @@ import { MediaService } from '../media/media.service';
 import { ImageFileValidator } from '../media/image-file.validator';
 import { MediaProviderError, MediaUploadResult } from '../media/media.types';
 import { PrismaService } from '../prisma/prisma.service';
+import { PaymentAccountsService } from '../settings/payment-accounts.service';
+import { assertExternalReference } from '../common/payment-methods';
 import { CreateWalkInDto, WalkInEvidenceResponseDto } from './dto/walk-ins.dto';
 import { ReservationsService } from './reservations.service';
 import { ReservationManagementService } from './reservation-management.service';
@@ -38,6 +40,7 @@ export class WalkInsService {
     private readonly media: MediaService,
     private readonly validator: ImageFileValidator,
     private readonly audit: AuditService,
+    private readonly accounts: PaymentAccountsService,
     @InjectPinoLogger(WalkInsService.name) private readonly logger: PinoLogger,
     @Optional() private readonly notifications?: NotificationPublisherService,
   ) {}
@@ -48,6 +51,7 @@ export class WalkInsService {
     file: Express.Multer.File | undefined,
     context: SessionContext,
   ) {
+    assertExternalReference(dto.method, dto.externalReference);
     if (file) {
       if (dto.method === 'CASH')
         throw new BadRequestException(
@@ -113,6 +117,11 @@ export class WalkInsService {
             );
           if (!total.equals(dto.amount))
             throw new ConflictException('Walk-ins require exact full payment');
+          const classification = await this.accounts.resolveForPayment(
+            tx,
+            dto.method,
+            dto.paymentAccountId,
+          );
           const reservation = await this.reservations.createSnapshotReservation(
             tx,
             snapshot,
@@ -127,6 +136,7 @@ export class WalkInsService {
               amount: total,
               purpose: 'RESERVATION_INITIAL',
               method: dto.method,
+              ...(classification.receivingAccountId ? classification : {}),
               externalReference: dto.externalReference ?? null,
               receivedAt: new Date(),
               recordedByUserId: actor.sub,
@@ -313,6 +323,7 @@ export class WalkInsService {
           dto.quotedTotalAmount,
           dto.amount,
           dto.method,
+          dto.paymentAccountId ?? null,
           dto.externalReference ?? null,
         ]),
       )

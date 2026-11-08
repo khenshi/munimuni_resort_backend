@@ -18,6 +18,7 @@ import { MediaProviderError, MediaUploadResult } from '../media/media.types';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaymentAccountsService } from '../settings/payment-accounts.service';
+import { assertExternalReference } from '../common/payment-methods';
 import { ReservationsService } from '../reservations/reservations.service';
 import { ReservationManagementService } from '../reservations/reservation-management.service';
 import { bookingPaymentSnapshotSchema } from '../reservations/booking-payment-snapshot';
@@ -75,10 +76,18 @@ export class StaffCheckoutHoldsService {
     context: SessionContext,
   ): Promise<StaffCheckoutHoldCompletionResponseDto> {
     const startedAt = performance.now();
-    if (!file?.buffer?.length)
-      throw new BadRequestException('One payment proof file is required');
-    this.validator.validate(file);
-    const fingerprint = this.fingerprint(reference, dto, file.buffer);
+    assertExternalReference(dto.method, dto.externalReference);
+    if (dto.method === 'CASH') {
+      if (file)
+        throw new BadRequestException(
+          'Screenshots are only supported for online payments',
+        );
+    } else {
+      if (!file?.buffer?.length)
+        throw new BadRequestException('One payment proof file is required');
+      this.validator.validate(file);
+    }
+    const fingerprint = this.fingerprint(reference, dto, file?.buffer);
     const existing = await this.prisma.payment.findUnique({
       where: { idempotencyKey: dto.idempotencyKey },
       select: replaySelect,
@@ -98,20 +107,23 @@ export class StaffCheckoutHoldsService {
 
     const paymentId = randomUUID();
     let uploaded: MediaUploadResult | undefined;
-    try {
-      uploaded = await this.media.uploadAuthenticatedImage({
-        file,
-        target: {
-          resourceType: 'staff-checkout-payment-evidence',
-          resourceId: paymentId,
-        },
-      });
-    } catch (error: unknown) {
-      if (error instanceof MediaProviderError)
-        throw new BadGatewayException('Private media storage upload failed');
-      throw error;
+    if (file) {
+      try {
+        uploaded = await this.media.uploadAuthenticatedImage({
+          file,
+          target: {
+            resourceType: 'staff-checkout-payment-evidence',
+            resourceId: paymentId,
+          },
+        });
+      } catch (error: unknown) {
+        if (error instanceof MediaProviderError)
+          throw new BadGatewayException('Private media storage upload failed');
+        throw error;
+      }
     }
-    if (!uploaded) throw new BadGatewayException('Payment proof upload failed');
+    if (file && !uploaded)
+      throw new BadGatewayException('Payment proof upload failed');
     const proof = uploaded;
     const uploadDoneAt = performance.now();
 
@@ -211,8 +223,9 @@ export class StaffCheckoutHoldsService {
             lockedHold.bookingSnapshot,
           );
           this.assertSnapshotIntegrity(lockedHold, snapshot);
-          const classification = await this.accounts.resolveForApproval(
+          const classification = await this.accounts.resolveForPayment(
             transaction,
+            dto.method,
             dto.paymentAccountId,
           );
           const reservation = await this.reservations.createFromCheckoutHold(
@@ -229,24 +242,27 @@ export class StaffCheckoutHoldsService {
               reservationId: reservation.id,
               amount,
               purpose: 'RESERVATION_INITIAL',
-              ...classification,
-              externalReference: dto.externalReference,
+              method: dto.method,
+              ...(classification.receivingAccountId ? classification : {}),
+              externalReference: dto.externalReference ?? null,
               note: 'Staff advance booking payment',
               receivedAt: new Date(),
               recordedByUserId: actor.sub,
               idempotencyKey: dto.idempotencyKey,
               idempotencyFingerprint: fingerprint,
-              evidence: {
-                create: {
-                  providerAssetId: proof.providerAssetId,
-                  publicId: proof.publicId,
-                  format: proof.format,
-                  mimeType: proof.mimeType,
-                  width: proof.width,
-                  height: proof.height,
-                  sizeBytes: proof.sizeBytes,
-                },
-              },
+              evidence: proof
+                ? {
+                    create: {
+                      providerAssetId: proof.providerAssetId,
+                      publicId: proof.publicId,
+                      format: proof.format,
+                      mimeType: proof.mimeType,
+                      width: proof.width,
+                      height: proof.height,
+                      sizeBytes: proof.sizeBytes,
+                    },
+                  }
+                : undefined,
             },
           });
           await transaction.checkoutHold.update({
@@ -281,7 +297,7 @@ export class StaffCheckoutHoldsService {
                 paymentId,
                 amount: amount.toFixed(2),
                 receivingAccountId: classification.receivingAccountId,
-                method: classification.method,
+                method: dto.method,
               },
               context,
             },
@@ -296,9 +312,9 @@ export class StaffCheckoutHoldsService {
               details: {
                 reservationId: reservation.id,
                 amount: amount.toFixed(2),
-                method: classification.method,
+                method: dto.method,
                 receivingAccountId: classification.receivingAccountId,
-                evidenceAttached: true,
+                evidenceAttached: Boolean(proof),
               },
               context,
             },
@@ -312,8 +328,8 @@ export class StaffCheckoutHoldsService {
             details: {
               reservationId: reservation.id,
               amount: amount.toFixed(2),
-              method: classification.method,
-              evidenceAttached: true,
+              method: dto.method,
+              evidenceAttached: Boolean(proof),
             },
           });
           return { reservationId: reservation.id, paymentId, reused: false };
@@ -406,7 +422,7 @@ export class StaffCheckoutHoldsService {
   private fingerprint(
     reference: string,
     dto: StaffCheckoutHoldCompletionDto,
-    file: Buffer,
+    file?: Buffer,
   ) {
     return createHash('sha256')
       .update(
@@ -414,11 +430,12 @@ export class StaffCheckoutHoldsService {
           'STAFF_CHECKOUT_COMPLETION',
           reference,
           dto.amount,
+          dto.method,
           dto.paymentAccountId,
           dto.externalReference,
         ]),
       )
-      .update(file)
+      .update(file ?? Buffer.alloc(0))
       .digest('hex');
   }
 

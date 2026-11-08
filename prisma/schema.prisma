@@ -1276,6 +1276,9 @@ model PaymentRefund {
   payment                Payment            @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   amount                 Decimal            @db.Decimal(12, 2)
   method                 PaymentMethod
+  payoutAccountId        String?            @map("payout_account_id") @db.Uuid
+  payoutAccount          ResortPaymentAccount? @relation("PaymentRefundPayoutAccount", fields: [payoutAccountId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  payoutAccountSnapshot  Json?              @map("payout_account_snapshot")
   externalReference      String?            @map("external_reference") @db.VarChar(150)
   reason                 String             @db.VarChar(500)
   refundedAt             DateTime           @map("refunded_at") @db.Timestamptz(3)
@@ -1290,6 +1293,7 @@ model PaymentRefund {
   createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([paymentId, refundedAt])
+  @@index([payoutAccountId])
   @@index([recordedByUserId, createdAt])
   @@index([voidedByUserId])
   @@map("payment_refunds")
@@ -2013,6 +2017,7 @@ model ResortPaymentAccount {
   isActive      Boolean                 @default(true) @map("is_active")
   qr            ResortPaymentAccountQr?
   payments      Payment[]
+  refunds       PaymentRefund[]          @relation("PaymentRefundPayoutAccount")
   createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
 

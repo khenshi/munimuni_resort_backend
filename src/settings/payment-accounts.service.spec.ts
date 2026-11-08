@@ -148,6 +148,31 @@ describe('PaymentAccountsService', () => {
     expect(media.uploadImage).not.toHaveBeenCalled();
   });
 
+  it('requires an active matching account only for bank and wallet payments', async () => {
+    await expect(
+      service.resolveForPayment(database as never, 'BANK_TRANSFER'),
+    ).rejects.toBeInstanceOf(ConflictException);
+    database.resortPaymentAccount.findUnique.mockResolvedValueOnce({
+      ...original,
+      isActive: false,
+    });
+    await expect(
+      service.resolveForPayment(database as never, 'BANK_TRANSFER', id),
+    ).rejects.toThrow('inactive');
+    await expect(
+      service.resolveForPayment(database as never, 'E_WALLET', id),
+    ).rejects.toThrow('does not match');
+    await expect(
+      service.resolveForPayment(database as never, 'CASH'),
+    ).resolves.toEqual({
+      receivingAccountId: null,
+      receivingAccountSnapshot: null,
+    });
+    await expect(
+      service.resolveForPayment(database as never, 'CARD', id),
+    ).rejects.toThrow('only supported');
+  });
+
   it('audits creation and deactivation without copying account numbers', async () => {
     await service.create(
       actor,

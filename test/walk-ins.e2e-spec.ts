@@ -103,12 +103,22 @@ describe('Walk-in HTTP contract', () => {
     await request(app.getHttpServer())
       .post('/api/v1/reservations/walk-ins')
       .set('Authorization', `Bearer ${token}`)
-      .field({ ...input, method: 'E_WALLET', externalReference: 'TX-123' })
+      .field({
+        ...input,
+        method: 'E_WALLET',
+        paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+        externalReference: 'TX-123',
+      })
       .expect(201);
     await request(app.getHttpServer())
       .post('/api/v1/reservations/walk-ins')
       .set('Authorization', `Bearer ${token}`)
-      .field({ ...input, method: 'E_WALLET', externalReference: 'TX-123' })
+      .field({
+        ...input,
+        method: 'E_WALLET',
+        paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+        externalReference: 'TX-123',
+      })
       .attach('file', Buffer.from('image-bytes'), {
         filename: 'proof.png',
         contentType: 'image/png',

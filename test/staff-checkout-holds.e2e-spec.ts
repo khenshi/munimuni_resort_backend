@@ -126,6 +126,7 @@ describe('Staff checkout hold routes (e2e)', () => {
       .set('Authorization', `Bearer ${createAndPay}`)
       .field({
         amount: '1200.00',
+        method: 'E_WALLET',
         paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
         externalReference: 'GCASH-123456789',
         idempotencyKey: '8ef47272-28f4-564c-9865-516122a73a6f',
@@ -161,10 +162,8 @@ describe('Staff checkout hold routes (e2e)', () => {
           schema: {
             required: expect.arrayContaining([
               'amount',
-              'paymentAccountId',
-              'externalReference',
+              'method',
               'idempotencyKey',
-              'file',
             ]) as unknown,
           },
         },

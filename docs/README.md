@@ -32,3 +32,5 @@ Start with the repository-wide [agent instructions](../AGENTS.md) and the
 The current-plan page states when no plan is active. Frontend guides document
 the current API contract. Archived documents are historical context and must
 not override runtime behavior or current Swagger.
+
+Current payment contract: [Payment methods and accounts](./frontend-integrations/payment-methods.md).
