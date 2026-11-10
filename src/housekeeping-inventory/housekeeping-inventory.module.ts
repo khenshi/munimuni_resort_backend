@@ -1,9 +1,10 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
 import {
+  HousekeepingInventoryLocationsController,
   HousekeepingMaterialUnitsController,
   HousekeepingMaterialMovementsController,
-  HousekeepingMaterialHoldingsController,
+  HousekeepingMaterialBalancesController,
   HousekeepingMaterialsController,
 } from './housekeeping-inventory.controller';
 import { HousekeepingInventoryService } from './housekeeping-inventory.service';
@@ -11,10 +12,11 @@ import { HousekeepingInventoryService } from './housekeeping-inventory.service';
 @Module({
   imports: [AuditModule],
   controllers: [
+    HousekeepingInventoryLocationsController,
     HousekeepingMaterialUnitsController,
     HousekeepingMaterialsController,
     HousekeepingMaterialMovementsController,
-    HousekeepingMaterialHoldingsController,
+    HousekeepingMaterialBalancesController,
   ],
   providers: [HousekeepingInventoryService],
   exports: [HousekeepingInventoryService],

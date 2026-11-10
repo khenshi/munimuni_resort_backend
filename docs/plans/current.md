@@ -15,8 +15,19 @@ provider tests, and the Nest build is blocked by its existing Windows
 
 ## Unified Housekeeping and Room Inventory
 
-**Status:** Implementation in progress; catalog, room-standard, stacking, and
-completion-settlement foundations are implemented. **Implementation:**
+**Location inventory replacement (2026-11-10):** The active stock model is now
+`HousekeepingMaterialBalance`, unique by material and physical location. Movement
+history remains immutable, while housekeeping task accountability is stored in
+`HousekeepingTaskMaterialAllocation` and split dispositions reference allocation
+IDs. The former `HousekeepingMaterialHolding` table and holding foreign keys are
+removed by migration `20261109000000_location_inventory`; no legacy data adapter
+or backfill is provided because the approved development reset cleared the old
+schema. The admin frontend uses the matching location-balance and allocation
+contract. The development fixtures and isolated verifier now pass.
+
+**Status:** Location-based inventory replacement is complete; catalog,
+room-standard, stacking, and completion-settlement foundations are implemented.
+**Implementation:**
 Milestones 1–2 and the task-level snapshot slice of milestone 3 are implemented
 in the backend. This includes task-type wiring, stacked checkout creation,
 one-in-progress room enforcement, creation-time material snapshots, pending

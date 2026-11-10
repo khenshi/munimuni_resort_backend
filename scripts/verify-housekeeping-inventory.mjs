@@ -164,11 +164,14 @@ try {
       }),
       {},
     );
-  const line = (materialId, quantity, sourceHoldingId) => ({
-    materialId,
-    quantity,
-    ...(sourceHoldingId ? { sourceHoldingId } : {}),
-  });
+  const locations = await inventory.listLocations({ page: 1, limit: 100 });
+  const loc = (type) =>
+    locations.data.find(
+      (entry) =>
+        entry.type === type &&
+        (type !== 'ROOM' || entry.accommodationUnitId === room.id),
+    ).id;
+  const line = (materialId, quantity) => ({ materialId, quantity });
   async function material(kind) {
     const unit = await db.housekeepingMaterialUnit.upsert({
       where: { code: 'PIECE' },
@@ -190,18 +193,24 @@ try {
   const issue = (id, quantity, extra = {}) =>
     post({
       type: 'ISSUE',
-      destination: { location: 'GENERAL_USE' },
+      destinationLocationId: loc('GENERAL_USE'),
       lines: [line(id, quantity)],
       ...extra,
     });
+  const balance = async (materialId, locationId) =>
+    (
+      await db.housekeepingMaterialBalance.findUnique({
+        where: { materialId_locationId: { materialId, locationId } },
+      })
+    )?.quantity.toString() ?? '0';
   const reconcile = async () => {
-    const mismatch = await db.$queryRawUnsafe(
-      'SELECT m.id FROM housekeeping_materials m LEFT JOIN housekeeping_material_holdings h ON h.material_id=m.id GROUP BY m.id HAVING m.in_use_quantity <> COALESCE(SUM(h.quantity),0) OR m.in_use_quantity < 0 OR m.on_hand_quantity < 0',
+    const invalid = await db.$queryRawUnsafe(
+      'SELECT b.id FROM housekeeping_material_balances b WHERE b.quantity < 0 OR b.quantity < (SELECT COALESCE(SUM(a.quantity),0) FROM housekeeping_task_material_allocations a WHERE a.material_id=b.material_id AND a.location_id=b.location_id)',
     );
     assert.equal(
-      mismatch.length,
+      invalid.length,
       0,
-      'Material aggregate must match current holdings',
+      'Allocations cannot exceed physical balances',
     );
   };
   function singleWinner(race) {
@@ -217,16 +226,16 @@ try {
   }
   const supply = await material('CONSUMABLE');
   await post({ type: 'STOCK_IN', lines: [line(supply.id, '10')] });
-  const winner = singleWinner(
+  singleWinner(
     await Promise.allSettled([issue(supply.id, '7'), issue(supply.id, '7')]),
   );
   await reconcile();
-  assert.equal((await inventory.getMaterial(supply.id)).onHandQuantity, '3');
+  assert.equal(await balance(supply.id, loc('STOCKROOM')), '3');
   results.push('Concurrent issues cannot overspend available stock');
   const retryDto = {
     type: 'ISSUE',
     idempotencyKey: randomUUID(),
-    destination: { location: 'GENERAL_USE' },
+    destinationLocationId: loc('GENERAL_USE'),
     lines: [line(supply.id, '3')],
   };
   const retries = await Promise.all([post(retryDto), post(retryDto)]);
@@ -241,89 +250,117 @@ try {
     post({ ...retryDto, lines: [line(supply.id, '2')] }),
     (error) => error.getStatus() === 409,
   );
-  await reconcile();
-  results.push(
-    'Concurrent identical retries create one movement and changed intent conflicts',
+  assert.equal(
+    await db.housekeepingMaterialBalance.count({
+      where: { materialId: supply.id, locationId: loc('GENERAL_USE') },
+    }),
+    1,
   );
-  const source = winner.lines[0].destinationHolding.id;
+  assert.equal(await balance(supply.id, loc('GENERAL_USE')), '10');
+  results.push(
+    'Repeated issues merge into one balance; identical retries create one immutable history record',
+  );
   singleWinner(
     await Promise.allSettled([
-      post({ type: 'CONSUME', lines: [line(supply.id, '5', source)] }),
-      post({ type: 'RETURN_TO_STOCK', lines: [line(supply.id, '5', source)] }),
+      post({
+        type: 'CONSUME',
+        sourceLocationId: loc('GENERAL_USE'),
+        lines: [line(supply.id, '6')],
+      }),
+      post({
+        type: 'RETURN_TO_STOCK',
+        sourceLocationId: loc('GENERAL_USE'),
+        lines: [line(supply.id, '6')],
+      }),
     ]),
   );
-  assert.equal(
-    (
-      await db.housekeepingMaterialHolding.findUniqueOrThrow({
-        where: { id: source },
-      })
-    ).quantity.toString(),
-    '2',
-  );
+  assert.equal(await balance(supply.id, loc('GENERAL_USE')), '4');
   await reconcile();
   results.push(
-    'Concurrent consume and return cannot close the same quantity twice',
+    'Concurrent consumption and return cannot spend the same quantity twice',
   );
   const towel = await material('REUSABLE');
   await post({ type: 'STOCK_IN', lines: [line(towel.id, '10')] });
-  const roomIssue = await issue(towel.id, '7', {
-    destination: { location: 'ROOM' },
+  await issue(towel.id, '5', {
+    destinationLocationId: loc('ROOM'),
     housekeepingTaskId: task.id,
   });
-  const roomSource = roomIssue.lines[0].destinationHolding.id;
-  singleWinner(
-    await Promise.allSettled([
-      post({
-        type: 'TRANSFER',
-        destination: { location: 'LAUNDRY' },
-        lines: [line(towel.id, '5', roomSource)],
-      }),
-      post({
-        type: 'TRANSFER',
-        destination: { location: 'MAINTENANCE' },
-        lines: [line(towel.id, '5', roomSource)],
-      }),
-    ]),
+  await issue(towel.id, '2', {
+    destinationLocationId: loc('ROOM'),
+    housekeepingTaskId: task.id,
+  });
+  assert.equal(
+    await db.housekeepingTaskMaterialAllocation.count({
+      where: { housekeepingTaskId: task.id },
+    }),
+    1,
   );
-  await reconcile();
-  await new HousekeepingService(db, audit).complete(actor, task.id, {
+  await assert.rejects(
+    post({
+      type: 'RETURN_TO_STOCK',
+      sourceLocationId: loc('ROOM'),
+      lines: [line(towel.id, '1')],
+    }),
+    (error) => error.getStatus() === 409,
+  );
+  const allocation =
+    await db.housekeepingTaskMaterialAllocation.findFirstOrThrow({
+      where: { housekeepingTaskId: task.id },
+    });
+  const housekeeping = new HousekeepingService(db, audit, undefined, inventory);
+  const dto = {
+    operationKey: randomUUID(),
     dispositions: [
       {
-        sourceHoldingId: roomSource,
+        sourceAllocationId: allocation.id,
         type: 'KEEP_IN_ROOM',
         quantity: '2',
       },
+      {
+        sourceAllocationId: allocation.id,
+        type: 'TRANSFER',
+        quantity: '3',
+        destinationLocation: 'LAUNDRY',
+      },
+      {
+        sourceAllocationId: allocation.id,
+        type: 'DISPOSE',
+        quantity: '2',
+        reason: 'Synthetic damage',
+      },
     ],
-  });
-  assert.equal((await inventory.getMaterial(towel.id)).inUseQuantity, '7');
-  await issue(towel.id, '3', {
-    destination: { location: 'ROOM', accommodationUnitId: room.id },
-  });
-  await reconcile();
-  results.push(
-    'Concurrent transfers preserve room/process holdings and task completion leaves inventory open',
-  );
-  const consumable = await material('CONSUMABLE');
-  await post({ type: 'STOCK_IN', lines: [line(consumable.id, '10')] });
-  const issued = await issue(consumable.id, '10');
-  const holdingId = issued.lines[0].destinationHolding.id;
-  await post({ type: 'CONSUME', lines: [line(consumable.id, '6', holdingId)] });
-  await post({
-    type: 'RETURN_TO_STOCK',
-    lines: [line(consumable.id, '4', holdingId)],
-  });
-  assert.equal(
-    (await inventory.getMaterial(consumable.id)).onHandQuantity,
-    '4',
-  );
-  assert.equal((await inventory.getMaterial(consumable.id)).inUseQuantity, '0');
+  };
   await assert.rejects(
-    post({ type: 'CONSUME', lines: [line(consumable.id, '1', holdingId)] }),
+    housekeeping.complete(actor, task.id, {
+      ...dto,
+      dispositions: dto.dispositions.slice(0, 2),
+    }),
     (error) => error.getStatus() === 409,
   );
+  assert.equal(await balance(towel.id, loc('ROOM')), '7');
+  await housekeeping.complete(actor, task.id, dto);
+  await housekeeping.complete(actor, task.id, dto);
+  assert.equal(await balance(towel.id, loc('ROOM')), '2');
+  assert.equal(await balance(towel.id, loc('LAUNDRY')), '3');
+  assert.equal(
+    (
+      await db.housekeepingTaskMaterialAllocation.findUniqueOrThrow({
+        where: { id: allocation.id },
+      })
+    ).quantity.toString(),
+    '0',
+  );
+  assert.equal(
+    await db.housekeepingTaskDisposition.count({
+      where: { housekeepingTaskId: task.id },
+    }),
+    3,
+  );
+  await issue(towel.id, '1', { destinationLocationId: loc('ROOM') });
+  assert.equal(await balance(towel.id, loc('ROOM')), '3');
   await reconcile();
   results.push(
-    'Partial consumption and unused returns close a consumable holding exactly',
+    'Task allocations protect shared stock; split completion preserves room stock and replays exactly once',
   );
   const failedKey = randomUUID();
   const rollbackInventory = new HousekeepingInventoryService(db, {
@@ -331,21 +368,21 @@ try {
       throw new Error('Synthetic audit failure');
     },
   });
-  const beforeRollback = await inventory.getMaterial(consumable.id);
+  const beforeRollback = await inventory.getMaterial(towel.id);
   await assert.rejects(
     rollbackInventory.createMovement(
       actor,
       CreateHousekeepingMaterialMovementDto.schema.parse({
         type: 'ISSUE',
         idempotencyKey: failedKey,
-        destination: { location: 'GENERAL_USE' },
-        lines: [line(consumable.id, '1')],
+        destinationLocationId: loc('GENERAL_USE'),
+        lines: [line(towel.id, '1')],
       }),
       {},
     ),
     /Synthetic audit failure/,
   );
-  assert.deepEqual(await inventory.getMaterial(consumable.id), beforeRollback);
+  assert.deepEqual(await inventory.getMaterial(towel.id), beforeRollback);
   assert.equal(
     await db.housekeepingMaterialMovement.count({
       where: { idempotencyKey: failedKey },
@@ -354,7 +391,7 @@ try {
   );
   await reconcile();
   results.push(
-    'Audit failure rolls back balances, holdings, movement header, and lines',
+    'Audit failure rolls back balances, allocations, movement header and lines',
   );
   process.stdout.write(JSON.stringify({ passed: results }, null, 2) + '\n');
 } catch (error) {

@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { inventoryLocationResponse } from '../../housekeeping-inventory/dto/housekeeping-inventory.dto';
 
 const id = z.uuid();
 const pagination = z.object({
@@ -20,6 +21,7 @@ const dispositionType = z.enum([
 ]);
 const dispositionLocation = z.enum(['LAUNDRY', 'MAINTENANCE']);
 const dispositionResponseLocation = z.enum([
+  'STOCKROOM',
   'ROOM',
   'LAUNDRY',
   'MAINTENANCE',
@@ -41,17 +43,22 @@ const previewMaterialSummary = z.object({
   }),
   isActive: z.boolean(),
 });
-const previewHolding = z.object({
+const previewBalance = z.object({
   id,
   material: previewMaterialSummary,
   quantity: z.string(),
-  location: z.enum(['ROOM', 'LAUNDRY', 'MAINTENANCE', 'GENERAL_USE']),
-  accommodationUnitId: id.nullable(),
-  housekeepingTaskId: id.nullable(),
+  availableQuantity: z.string(),
+  location: inventoryLocationResponse,
+});
+const previewAllocation = z.object({
+  id,
+  material: previewMaterialSummary,
+  quantity: z.string(),
+  location: inventoryLocationResponse,
 });
 const dispositionResponse = z.object({
   id,
-  sourceHoldingId: id,
+  sourceAllocationId: id,
   materialId: id,
   type: dispositionType,
   quantity: z.string(),
@@ -160,7 +167,7 @@ const taskStartPreview = z.object({
       currentRoomQuantity: z.string(),
     }),
   ),
-  roomHoldings: z.array(previewHolding),
+  roomBalances: z.array(previewBalance),
 });
 
 const taskCompletionPreview = z.object({
@@ -169,7 +176,7 @@ const taskCompletionPreview = z.object({
   status: taskStatus,
   canComplete: z.boolean(),
   blockers: z.array(previewBlocker),
-  outstandingHoldings: z.array(previewHolding),
+  outstandingAllocations: z.array(previewAllocation),
 });
 
 const roomInventoryMaterial = z.object({
@@ -180,7 +187,7 @@ const roomInventoryMaterial = z.object({
   roomQuantity: z.string(),
   shortage: z.string(),
   excess: z.string(),
-  holdings: z.array(previewHolding),
+  balances: z.array(previewBalance),
 });
 
 const roomInventory = z.object({
@@ -277,7 +284,7 @@ export class AssignHousekeepingTaskDto extends createZodDto(
 
 const taskDispositionInput = z
   .object({
-    sourceHoldingId: id,
+    sourceAllocationId: id,
     type: dispositionType,
     quantity: materialQuantity,
     destinationLocation: dispositionLocation.optional(),
@@ -325,22 +332,11 @@ export class CancelHousekeepingTaskDto extends createZodDto(
 ) {}
 
 export class CompleteHousekeepingTaskDto extends createZodDto(
-  z
-    .object({
-      operationKey: id.optional(),
-      expectedVersion: z.number().int().positive().optional(),
-      dispositions: z.array(taskDispositionInput).max(100).default([]),
-    })
-    .superRefine((data, context) => {
-      const ids = data.dispositions.map((item) => item.sourceHoldingId);
-      if (new Set(ids).size !== ids.length) {
-        context.addIssue({
-          code: 'custom',
-          path: ['dispositions'],
-          message: 'Each issued holding may be settled only once',
-        });
-      }
-    }),
+  z.object({
+    operationKey: id.optional(),
+    expectedVersion: z.number().int().positive().optional(),
+    dispositions: z.array(taskDispositionInput).max(100).default([]),
+  }),
 ) {}
 
 export class ListHousekeepingTasksQueryDto extends createZodDto(

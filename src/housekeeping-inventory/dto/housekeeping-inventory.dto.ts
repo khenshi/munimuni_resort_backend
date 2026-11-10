@@ -32,6 +32,7 @@ const movementType = z.enum([
   'ADJUSTMENT_OUT',
 ]);
 const materialLocation = z.enum([
+  'STOCKROOM',
   'ROOM',
   'LAUNDRY',
   'MAINTENANCE',
@@ -58,37 +59,23 @@ const materialSummary = z.object({
   unit: materialUnitResponse,
 });
 
-const holdingReference = z.object({
+export const inventoryLocationResponse = z.object({
   id,
-  originMovementId: id,
-  location: materialLocation,
+  type: materialLocation,
+  name: z.string(),
   accommodationUnitId: id.nullable(),
   accommodationUnit: z
     .object({ id, code: z.string(), name: z.string() })
     .nullable(),
-  housekeepingTaskId: id.nullable(),
 });
-const holdingResponse = holdingReference.extend({ quantity: z.string() });
-const holdingListResponse = z.object({
+const balanceResponse = z.object({
   id,
-  originMovementId: id,
-  material: materialSummary,
   quantity: z.string(),
-  location: materialLocation,
-  accommodationUnitId: id.nullable(),
-  accommodationUnit: z
-    .object({ id, code: z.string(), name: z.string() })
-    .nullable(),
-  housekeepingTaskId: id.nullable(),
-  housekeepingTask: z
-    .object({
-      id,
-      source: z.enum(['CHECKOUT', 'MANUAL']),
-      status: z.enum(['PENDING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']),
-      priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']),
-      taskType: z.object({ id, code: z.string(), name: z.string() }).nullable(),
-    })
-    .nullable(),
+  availableQuantity: z.string(),
+  location: inventoryLocationResponse,
+});
+const balanceListResponse = balanceResponse.extend({
+  material: materialSummary,
 });
 
 const movementLine = z.object({
@@ -99,8 +86,8 @@ const movementLine = z.object({
   afterQuantity: z.string(),
   beforeInUseQuantity: z.string(),
   afterInUseQuantity: z.string(),
-  sourceHolding: holdingReference.nullable(),
-  destinationHolding: holdingReference.nullable(),
+  sourceLocation: inventoryLocationResponse.nullable(),
+  destinationLocation: inventoryLocationResponse.nullable(),
 });
 
 const materialResponse = z.object({
@@ -113,7 +100,7 @@ const materialResponse = z.object({
   lowStockThreshold: z.string(),
   onHandQuantity: z.string(),
   inUseQuantity: z.string(),
-  holdings: z.array(holdingResponse),
+  balances: z.array(balanceResponse),
   stockState,
   status: materialStatus,
   createdAt: z.iso.datetime(),
@@ -124,7 +111,6 @@ const movementResponse = z.object({
   id,
   type: movementType,
   housekeepingTaskId: id.nullable(),
-  sourceMovementId: id.nullable(),
   reference: z.string().nullable(),
   reason: z.string().nullable(),
   createdBy: userSummary,
@@ -233,107 +219,74 @@ export class CreateHousekeepingMaterialMovementDto extends createZodDto(
       type: movementType,
       idempotencyKey: id,
       housekeepingTaskId: id.nullable().optional(),
-      sourceMovementId: id.nullable().optional(),
-      destination: z
-        .object({
-          location: materialLocation,
-          accommodationUnitId: id.nullable().optional(),
-        })
-        .strict()
-        .optional(),
+      sourceLocationId: id.optional(),
+      destinationLocationId: id.optional(),
       reference: nullableText(150),
       reason: nullableText(500),
       lines: z
-        .array(
-          z
-            .object({
-              materialId: id,
-              quantity: decimalQuantity,
-              sourceHoldingId: id.optional(),
-            })
-            .strict(),
-        )
+        .array(z.object({ materialId: id, quantity: decimalQuantity }).strict())
         .min(1)
         .max(100),
     })
+    .strict()
     .superRefine((data, context) => {
-      const needsSource = [
+      if (
+        ['STOCK_IN', 'ADJUSTMENT_IN'].includes(data.type) &&
+        data.sourceLocationId
+      )
+        context.addIssue({
+          code: 'custom',
+          path: ['sourceLocationId'],
+          message: 'Incoming stock cannot specify a source location',
+        });
+      if (
+        ['CONSUME', 'DISPOSE', 'ADJUSTMENT_OUT'].includes(data.type) &&
+        data.destinationLocationId
+      )
+        context.addIssue({
+          code: 'custom',
+          path: ['destinationLocationId'],
+          message: 'This action cannot specify a destination location',
+        });
+      const outgoing = [
         'TRANSFER',
         'RETURN_TO_STOCK',
         'CONSUME',
         'DISPOSE',
       ].includes(data.type);
-      const needsDestination =
-        data.type === 'ISSUE' || data.type === 'TRANSFER';
-      if (needsDestination !== Boolean(data.destination)) {
+      if (outgoing && !data.sourceLocationId)
         context.addIssue({
           code: 'custom',
-          path: ['destination'],
-          message: needsDestination
-            ? 'Issue and transfer require a destination'
-            : 'This movement cannot have a destination',
+          path: ['sourceLocationId'],
+          message: 'Choose the source location',
         });
-      }
       if (
-        data.destination?.location === 'ROOM' &&
-        !data.destination.accommodationUnitId &&
-        !data.housekeepingTaskId
-      ) {
+        ['ISSUE', 'TRANSFER'].includes(data.type) &&
+        !data.destinationLocationId
+      )
         context.addIssue({
           code: 'custom',
-          path: ['destination', 'accommodationUnitId'],
-          message: 'Room destinations require a unit or housekeeping task',
+          path: ['destinationLocationId'],
+          message: 'Choose the destination location',
         });
-      }
       if (
-        data.destination &&
-        data.destination.location !== 'ROOM' &&
-        data.destination.accommodationUnitId
-      ) {
-        context.addIssue({
-          code: 'custom',
-          path: ['destination', 'accommodationUnitId'],
-          message: 'Only room destinations may specify an accommodation unit',
-        });
-      }
-      if (!needsSource && data.sourceMovementId) {
-        context.addIssue({
-          code: 'custom',
-          path: ['sourceMovementId'],
-          message: 'Only holding movements may reference an original issue',
-        });
-      }
-      data.lines.forEach((line, index) => {
-        if (needsSource !== Boolean(line.sourceHoldingId)) {
-          context.addIssue({
-            code: 'custom',
-            path: ['lines', index, 'sourceHoldingId'],
-            message: needsSource
-              ? 'This movement requires a source holding for each line'
-              : 'This movement cannot have a source holding',
-          });
-        }
-      });
-      const ids = data.lines.map((line) => line.materialId);
-      if (new Set(ids).size !== ids.length) {
-        context.addIssue({
-          code: 'custom',
-          path: ['lines'],
-          message: 'Each material may appear only once per movement',
-        });
-      }
-      if (
-        (data.type === 'ADJUSTMENT_IN' ||
-          data.type === 'ADJUSTMENT_OUT' ||
-          data.type === 'DISPOSE') &&
+        ['ADJUSTMENT_IN', 'ADJUSTMENT_OUT', 'DISPOSE'].includes(data.type) &&
         !data.reason
-      ) {
+      )
         context.addIssue({
           code: 'custom',
           path: ['reason'],
           message: 'Adjustments and disposal require a reason',
         });
-      }
+      if (
+        new Set(data.lines.map((line) => line.materialId)).size !==
+        data.lines.length
+      )
+        context.addIssue({
+          code: 'custom',
+          path: ['lines'],
+          message: 'Each material may appear only once per movement',
+        });
     }),
 ) {}
 
@@ -341,7 +294,7 @@ export class ListHousekeepingMaterialMovementsQueryDto extends createZodDto(
   z.object({
     type: movementType.optional(),
     materialId: id.optional(),
-    sourceHoldingId: id.optional(),
+    locationId: id.optional(),
     location: materialLocation.optional(),
     accommodationUnitId: id.optional(),
     housekeepingTaskId: id.optional(),
@@ -354,15 +307,30 @@ export class ListHousekeepingMaterialMovementsQueryDto extends createZodDto(
   }),
 ) {}
 
-export class ListHousekeepingMaterialHoldingsQueryDto extends createZodDto(
+export class ListHousekeepingMaterialBalancesQueryDto extends createZodDto(
   z.object({
     materialId: id.optional(),
+    locationId: id.optional(),
     location: materialLocation.optional(),
     accommodationUnitId: id.optional(),
-    housekeepingTaskId: id.optional(),
+    includeZero: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .default(false),
     page: z.coerce.number().int().positive().default(1),
     limit: z.coerce.number().int().min(1).max(100).default(20),
   }),
+) {}
+export class ListInventoryLocationsQueryDto extends createZodDto(
+  z.object({
+    type: materialLocation.optional(),
+    accommodationUnitId: id.optional(),
+    page: z.coerce.number().int().positive().default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(100),
+  }),
+) {}
+export class InventoryLocationListResponseDto extends createZodDto(
+  z.object({ data: z.array(inventoryLocationResponse), pagination }),
 ) {}
 
 export class HousekeepingMaterialResponseDto extends createZodDto(
@@ -400,8 +368,8 @@ export class HousekeepingMaterialMovementListResponseDto extends createZodDto(
   z.object({ data: z.array(movementResponse), pagination }),
 ) {}
 
-export class HousekeepingMaterialHoldingListResponseDto extends createZodDto(
-  z.object({ data: z.array(holdingListResponse), pagination }),
+export class HousekeepingMaterialBalanceListResponseDto extends createZodDto(
+  z.object({ data: z.array(balanceListResponse), pagination }),
 ) {}
 
 export type MaterialMovementType = z.infer<typeof movementType>;

@@ -22,7 +22,8 @@ describe('Housekeeping material routes (e2e)', () => {
     createMaterial: jest.fn(),
     updateMaterial: jest.fn(),
     listMovements: jest.fn(),
-    listHoldings: jest.fn(),
+    listBalances: jest.fn(),
+    listLocations: jest.fn(),
     getMovement: jest.fn(),
     createMovement: jest.fn(),
   };
@@ -55,7 +56,7 @@ describe('Housekeeping material routes (e2e)', () => {
       data: [],
       pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
     });
-    inventory.listHoldings.mockResolvedValue({
+    inventory.listBalances.mockResolvedValue({
       data: [],
       pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
     });
@@ -100,16 +101,16 @@ describe('Housekeeping material routes (e2e)', () => {
     );
   });
 
-  it('lists positive holdings for task and processing queues', async () => {
+  it('lists positive balances for task and processing queues', async () => {
     const read = await token(['housekeeping-inventory:read']);
     const accommodationUnitId = '1c0a8b6e-1e8e-4fc9-9f44-96b0af2b7de6';
-    inventory.listHoldings.mockResolvedValueOnce({
+    inventory.listBalances.mockResolvedValueOnce({
       data: [],
       pagination: { page: 1, limit: 100, total: 0, totalPages: 0 },
     });
 
     await request(app.getHttpServer())
-      .get('/api/v1/housekeeping/material-holdings')
+      .get('/api/v1/housekeeping/material-balances')
       .query({
         location: 'LAUNDRY',
         accommodationUnitId,
@@ -123,9 +124,10 @@ describe('Housekeeping material routes (e2e)', () => {
         pagination: { page: 1, limit: 100, total: 0, totalPages: 0 },
       });
 
-    expect(inventory.listHoldings).toHaveBeenCalledWith({
+    expect(inventory.listBalances).toHaveBeenCalledWith({
       location: 'LAUNDRY',
       accommodationUnitId,
+      includeZero: false,
       page: 1,
       limit: 100,
     });
@@ -190,20 +192,20 @@ describe('Housekeeping material routes (e2e)', () => {
     ['transfer', 'TRANSFER', 'housekeeping-inventory:issue'],
     ['dispose', 'DISPOSE', 'housekeeping-inventory:adjust'],
   ])(
-    'protects %s and exposes in-use/holding movement details',
+    'protects %s and exposes in-use/location movement details',
     async (route, type, permission) => {
       const body = {
         type,
         idempotencyKey: '8d72a85c-c221-4c37-9b94-bc27fd9f1285',
         ...(type === 'TRANSFER'
-          ? { destination: { location: 'LAUNDRY' } }
+          ? { destinationLocationId: '8902cf7c-4fbe-4984-8293-c591dbe89442' }
           : {}),
         ...(type === 'DISPOSE' ? { reason: 'Damaged during use' } : {}),
+        sourceLocationId: 'b9f29b69-551a-4822-8838-ea1c31dfdd25',
         lines: [
           {
             materialId: HOUSEKEEPING_MATERIAL_EXAMPLE.id,
             quantity: '1',
-            sourceHoldingId: 'b9f29b69-551a-4822-8838-ea1c31dfdd25',
           },
         ],
       };
@@ -226,7 +228,7 @@ describe('Housekeeping material routes (e2e)', () => {
       expect((result.body as { lines: unknown[] }).lines[0]).toMatchObject({
         beforeInUseQuantity: '0.000',
         afterInUseQuantity: '1.500',
-        destinationHolding: { location: 'GENERAL_USE' },
+        destinationLocation: { type: 'GENERAL_USE' },
       });
       expect(inventory.createMovement).toHaveBeenCalledWith(
         expect.anything(),
@@ -241,7 +243,13 @@ describe('Housekeeping material routes (e2e)', () => {
     for (const [route, body] of [
       ['issue', { type: 'ISSUE' }],
       ['consume', { type: 'CONSUME' }],
-      ['consume', { type: 'ISSUE', destination: { location: 'GENERAL_USE' } }],
+      [
+        'consume',
+        {
+          type: 'ISSUE',
+          destinationLocationId: 'b9f29b69-551a-4822-8838-ea1c31dfdd25',
+        },
+      ],
     ] as const) {
       await request(app.getHttpServer())
         .post(`/api/v1/housekeeping/material-movements/${route}`)
@@ -283,16 +291,22 @@ describe('Housekeeping material routes (e2e)', () => {
         expect(result).toMatchObject({
           kind: 'REUSABLE',
           inUseQuantity: '1.500',
-          holdings: [expect.objectContaining({ location: 'GENERAL_USE' })],
+          balances: expect.arrayContaining([
+            expect.objectContaining({
+              location: expect.objectContaining({
+                type: 'GENERAL_USE',
+              }) as unknown,
+            }),
+          ]) as unknown,
         });
       });
   });
 
-  it('returns a structured conflict for exhausted source holdings', async () => {
+  it('returns a structured conflict for exhausted source balances', async () => {
     const authorized = await token(['housekeeping-inventory:issue']);
     inventory.createMovement.mockRejectedValueOnce(
       new ConflictException(
-        'Insufficient holding quantity for material TEST-01',
+        'Insufficient available quantity for material TEST-01',
       ),
     );
     const result = await request(app.getHttpServer())
@@ -301,19 +315,35 @@ describe('Housekeeping material routes (e2e)', () => {
       .send({
         type: 'CONSUME',
         idempotencyKey: '8d72a85c-c221-4c37-9b94-bc27fd9f1285',
+        sourceLocationId: 'b9f29b69-551a-4822-8838-ea1c31dfdd25',
         lines: [
           {
             materialId: HOUSEKEEPING_MATERIAL_EXAMPLE.id,
             quantity: '1',
-            sourceHoldingId: 'b9f29b69-551a-4822-8838-ea1c31dfdd25',
           },
         ],
       })
       .expect(409);
     expect((result.body as { message: string }).message).toBe(
-      'Insufficient holding quantity for material TEST-01',
+      'Insufficient available quantity for material TEST-01',
     );
   });
 
+  it('protects location listing and returns typed room identities', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/housekeeping/inventory-locations')
+      .expect(401);
+    const read = await token(['housekeeping-inventory:read']);
+    const data = [HOUSEKEEPING_MATERIAL_EXAMPLE.balances[0].location];
+    inventory.listLocations.mockResolvedValueOnce({
+      data,
+      pagination: { page: 1, limit: 100, total: 1, totalPages: 1 },
+    });
+    const result = await request(app.getHttpServer())
+      .get('/api/v1/housekeeping/inventory-locations')
+      .set('Authorization', `Bearer ${read}`)
+      .expect(200);
+    expect(result.body).toMatchObject({ data });
+  });
   afterAll(async () => app.close());
 });

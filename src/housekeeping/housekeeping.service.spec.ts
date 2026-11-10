@@ -7,6 +7,17 @@ import type { AccessTokenPayload } from '../auth/auth.types';
 import { Prisma } from '../generated/prisma/client';
 import { HousekeepingService } from './housekeeping.service';
 
+const roomLocation = {
+  id: '86873bbb-f21c-4cb4-86a1-ad042d296173',
+  type: 'ROOM',
+  name: 'Deluxe Room 1',
+  accommodationUnitId: '1c0a8b6e-1e8e-4fc9-9f44-96b0af2b7de6',
+  accommodationUnit: {
+    id: '1c0a8b6e-1e8e-4fc9-9f44-96b0af2b7de6',
+    code: 'DLX-01',
+    name: 'Deluxe Room 1',
+  },
+};
 const unitId = '1c0a8b6e-1e8e-4fc9-9f44-96b0af2b7de6';
 const taskId = 'a6b4b1c3-1ebf-4f5f-9d4c-018d6dcfef6a';
 const actorId = 'a2b8f1e0-0d11-4d07-9fd5-1bf2c8ce4c14';
@@ -134,7 +145,11 @@ describe('HousekeepingService', () => {
     accommodationTypeMaterialStandard: { findMany: jest.fn() },
     accommodationUnitMaterialAddition: { findMany: jest.fn() },
     housekeepingMaterial: { findMany: jest.fn() },
-    housekeepingMaterialHolding: { findMany: jest.fn() },
+    housekeepingMaterialBalance: { findMany: jest.fn() },
+    housekeepingTaskMaterialAllocation: {
+      findMany: jest.fn(),
+      update: jest.fn(),
+    },
     housekeepingTaskDisposition: { create: jest.fn() },
     housekeepingTaskMaterialRequirement: {
       createMany: jest.fn(),
@@ -192,7 +207,10 @@ describe('HousekeepingService', () => {
     db.accommodationTypeMaterialStandard.findMany.mockResolvedValue([]);
     db.accommodationUnitMaterialAddition.findMany.mockResolvedValue([]);
     db.housekeepingMaterial.findMany.mockResolvedValue([]);
-    db.housekeepingMaterialHolding.findMany.mockResolvedValue([]);
+    db.housekeepingMaterialBalance.findMany.mockResolvedValue([]);
+    db.housekeepingTaskMaterialAllocation.findMany
+      .mockReset()
+      .mockResolvedValue([]);
     db.housekeepingTaskMaterialRequirement.createMany.mockResolvedValue({
       count: 0,
     });
@@ -225,7 +243,7 @@ describe('HousekeepingService', () => {
     const result = await service.createManual(
       actor('FRONT_DESK', ['housekeeping:create']),
       { accommodationUnitId: unitId, priority: 'HIGH', notes: 'Spill cleanup' },
-      { dispositions: [] },
+      {},
     );
 
     expect(result.status).toBe('PENDING');
@@ -276,7 +294,7 @@ describe('HousekeepingService', () => {
       {
         id: materialId,
         status: 'ACTIVE',
-        onHandQuantity: new Prisma.Decimal('1'),
+        balances: [{ quantity: new Prisma.Decimal('1') }],
       },
     ]);
     db.housekeepingTask.findFirst.mockResolvedValue(null);
@@ -308,12 +326,13 @@ describe('HousekeepingService', () => {
     db.housekeepingTask.findUnique.mockResolvedValue(
       task('IN_PROGRESS', assigned),
     );
-    db.housekeepingMaterialHolding.findMany.mockResolvedValue([
+    db.housekeepingTaskMaterialAllocation.findMany.mockResolvedValue([
       {
         id: 'c9b9a9aa-b3ec-4d18-b8af-d7c21fc6db5d',
         materialId,
         quantity: new Prisma.Decimal('2'),
-        location: 'ROOM',
+        location: roomLocation,
+        locationId: roomLocation.id,
         accommodationUnitId: unitId,
         housekeepingTaskId: taskId,
         material: {
@@ -337,11 +356,11 @@ describe('HousekeepingService', () => {
     );
 
     expect(result.canComplete).toBe(true);
-    expect(result.outstandingHoldings).toHaveLength(1);
-    expect(result.outstandingHoldings[0]).toMatchObject({
+    expect(result.outstandingAllocations).toHaveLength(1);
+    expect(result.outstandingAllocations[0]).toMatchObject({
       material: { sku: 'TEST-TOWEL' },
       quantity: '2',
-      location: 'ROOM',
+      location: roomLocation,
     });
     expect(db.housekeepingTask.update).not.toHaveBeenCalled();
   });
@@ -374,12 +393,13 @@ describe('HousekeepingService', () => {
     db.accommodationUnitMaterialAddition.findMany.mockResolvedValue([
       { materialId, quantity: new Prisma.Decimal('2'), material },
     ]);
-    db.housekeepingMaterialHolding.findMany.mockResolvedValue([
+    db.housekeepingMaterialBalance.findMany.mockResolvedValue([
       {
         id: 'c9b9a9aa-b3ec-4d18-b8af-d7c21fc6db5d',
         materialId,
         quantity: new Prisma.Decimal('4'),
-        location: 'ROOM',
+        location: roomLocation,
+        locationId: roomLocation.id,
         accommodationUnitId: unitId,
         housekeepingTaskId: null,
         material,
@@ -615,7 +635,12 @@ describe('HousekeepingService', () => {
     db.housekeepingTask.findUnique.mockResolvedValueOnce(task());
     db.housekeepingTask.update.mockResolvedValueOnce(task('CANCELLED'));
 
-    await service.cancel(manager, taskId, { reason: 'Duplicate request' }, {});
+    await service.cancel(
+      manager,
+      taskId,
+      { reason: 'Duplicate request', dispositions: [], verifyRoomReady: false },
+      {},
+    );
     expect(db.housekeepingTask.update).toHaveBeenCalledTimes(1);
 
     db.housekeepingTask.findUnique.mockResolvedValueOnce(
@@ -623,7 +648,16 @@ describe('HousekeepingService', () => {
     );
     db.departmentManager.findMany.mockResolvedValue([{ departmentId }]);
     await expect(
-      service.cancel(manager, taskId, { reason: 'Duplicate request' }, {}),
+      service.cancel(
+        manager,
+        taskId,
+        {
+          reason: 'Duplicate request',
+          dispositions: [],
+          verifyRoomReady: false,
+        },
+        {},
+      ),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(db.housekeepingTask.update).toHaveBeenCalledTimes(1);
   });
@@ -638,7 +672,7 @@ describe('HousekeepingService', () => {
     await service.cancel(
       manager,
       taskId,
-      { reason: 'Wrong assignee', dispositions: [] },
+      { reason: 'Wrong assignee', dispositions: [], verifyRoomReady: false },
       {},
     );
 
@@ -1039,6 +1073,7 @@ describe('HousekeepingService', () => {
       {
         accommodationUnitId: unitId,
         taskTypeId,
+        priority: 'NORMAL',
         additionalMaterials: [{ materialId: soapId, quantity: '3' }],
       },
       {},
@@ -1185,7 +1220,7 @@ describe('HousekeepingService', () => {
         sku: 'TOWEL',
         name: 'Towel',
         status: 'ACTIVE',
-        onHandQuantity: new Prisma.Decimal('1'),
+        balances: [{ quantity: new Prisma.Decimal('1') }],
         unit: { code: 'PIECE', symbol: 'pc' },
       },
       {
@@ -1193,7 +1228,7 @@ describe('HousekeepingService', () => {
         sku: 'SOAP',
         name: 'Soap',
         status: 'ACTIVE',
-        onHandQuantity: new Prisma.Decimal('2'),
+        balances: [{ quantity: new Prisma.Decimal('2') }],
         unit: { code: 'BOTTLE', symbol: 'btl' },
       },
     ]);
@@ -1262,7 +1297,7 @@ describe('HousekeepingService', () => {
         sku: 'TOWEL',
         name: 'Towel',
         status: 'ACTIVE',
-        onHandQuantity: new Prisma.Decimal('5'),
+        balances: [{ quantity: new Prisma.Decimal('5') }],
         unit: { code: 'PIECE', symbol: 'pc' },
       },
     ]);
@@ -1271,7 +1306,8 @@ describe('HousekeepingService', () => {
       status: 'IN_PROGRESS',
     });
     const inventory = {
-      createMovement: jest.fn().mockResolvedValue(undefined),
+      createMovement: jest.fn().mockResolvedValue({ id: 'movement-id' }),
+      locationFor: jest.fn().mockResolvedValue(roomLocation),
     };
     const serviceWithInventory = new HousekeepingService(
       db as never,
@@ -1320,16 +1356,17 @@ describe('HousekeepingService', () => {
         sku: 'TOWEL',
         name: 'Towel',
         status: 'ACTIVE',
-        onHandQuantity: new Prisma.Decimal('5'),
+        balances: [{ quantity: new Prisma.Decimal('5') }],
         unit: { code: 'PIECE', symbol: 'pc' },
       },
     ]);
-    db.housekeepingMaterialHolding.findMany.mockResolvedValue([
+    db.housekeepingMaterialBalance.findMany.mockResolvedValue([
       {
         id: 'holding-1',
         materialId,
         quantity: new Prisma.Decimal('3'),
-        location: 'ROOM',
+        location: roomLocation,
+        locationId: roomLocation.id,
         accommodationUnitId: unitId,
         housekeepingTaskId: null,
         material,
@@ -1340,7 +1377,8 @@ describe('HousekeepingService', () => {
       status: 'IN_PROGRESS',
     });
     const inventory = {
-      createMovement: jest.fn().mockResolvedValue(undefined),
+      createMovement: jest.fn().mockResolvedValue({ id: 'movement-id' }),
+      locationFor: jest.fn().mockResolvedValue(roomLocation),
     };
     const serviceWithInventory = new HousekeepingService(
       db as never,
@@ -1391,15 +1429,17 @@ describe('HousekeepingService', () => {
       roomMaterialTargets: [{ materialId, quantity: new Prisma.Decimal('4') }],
     };
     db.housekeepingTask.findUnique.mockResolvedValue(inProgress);
-    db.housekeepingMaterialHolding.findMany
+    db.housekeepingTaskMaterialAllocation.findMany
       .mockResolvedValueOnce([
         {
           id: 'task-holding',
           materialId,
           quantity: new Prisma.Decimal('4'),
-          location: 'ROOM',
+          location: roomLocation,
+          locationId: roomLocation.id,
           accommodationUnitId: unitId,
           housekeepingTaskId: taskId,
+          material,
         },
       ])
       .mockResolvedValueOnce([]);
@@ -1408,7 +1448,8 @@ describe('HousekeepingService', () => {
       status: 'COMPLETED',
     });
     const inventory = {
-      createMovement: jest.fn().mockResolvedValue(undefined),
+      createMovement: jest.fn().mockResolvedValue({ id: 'movement-id' }),
+      locationFor: jest.fn().mockResolvedValue(roomLocation),
     };
     const serviceWithInventory = new HousekeepingService(
       db as never,
@@ -1423,7 +1464,7 @@ describe('HousekeepingService', () => {
       {
         dispositions: [
           {
-            sourceHoldingId: 'task-holding',
+            sourceAllocationId: 'task-holding',
             type: 'RETURN_TO_STOCK',
             quantity: '4',
           },
@@ -1438,6 +1479,7 @@ describe('HousekeepingService', () => {
       expect.objectContaining({ type: 'RETURN_TO_STOCK' }),
       {},
       db,
+      { allocateToTask: false, sourceAllocationId: 'task-holding' },
     );
     expect(inventory.createMovement).toHaveBeenNthCalledWith(
       2,
@@ -1445,12 +1487,12 @@ describe('HousekeepingService', () => {
       expect.objectContaining({
         type: 'ISSUE',
         housekeepingTaskId: taskId,
-        destination: { location: 'ROOM', accommodationUnitId: unitId },
+        destinationLocationId: roomLocation.id,
         lines: [{ materialId, quantity: '4' }],
       }),
       {},
       db,
-      { destinationHoldingTaskId: null },
+      { allocateToTask: false },
     );
     expect(db.housekeepingTask.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1528,7 +1570,8 @@ describe('HousekeepingService', () => {
       version: 2,
     });
     const inventory = {
-      createMovement: jest.fn().mockResolvedValue(undefined),
+      createMovement: jest.fn().mockResolvedValue({ id: 'movement-id' }),
+      locationFor: jest.fn().mockResolvedValue(roomLocation),
     };
     const serviceWithInventory = new HousekeepingService(
       db as never,
@@ -1613,5 +1656,222 @@ describe('HousekeepingService', () => {
       code: 'HOUSEKEEPING_TASK_STALE_VERSION',
     });
     expect(db.housekeepingTask.update).not.toHaveBeenCalled();
+  });
+  function splitFixture() {
+    const material = {
+      id: 'ba5dfc92-c765-4bd1-9a4c-af46cbb296db',
+      sku: 'TOWEL',
+      name: 'Towels',
+      kind: 'REUSABLE',
+      status: 'ACTIVE',
+      unit: { id: roleId, code: 'PIECE', symbol: 'pc' },
+    };
+    const current = {
+      ...task('IN_PROGRESS', employee()),
+      taskType: { id: roleId, code: 'GENERAL', name: 'General' },
+      roomMaterialTargets: [],
+    };
+    db.housekeepingTask.findUnique.mockResolvedValue(current);
+    db.housekeepingTask.update.mockResolvedValue({
+      ...current,
+      status: 'COMPLETED',
+    });
+    db.housekeepingTaskMaterialAllocation.findMany.mockResolvedValue([
+      {
+        id: 'allocation-1',
+        materialId: material.id,
+        material,
+        locationId: roomLocation.id,
+        location: roomLocation,
+        quantity: new Prisma.Decimal('5'),
+      },
+    ]);
+    const inventory = {
+      locationFor: jest.fn().mockResolvedValue({ id: 'processing-location' }),
+      createMovement: jest.fn().mockResolvedValue({ id: 'movement-1' }),
+    };
+    const subject = new HousekeepingService(
+      db as never,
+      audit as never,
+      undefined,
+      inventory as never,
+    );
+    return { subject, inventory, current, material };
+  }
+
+  it('settles one allocation into keep, laundry, and damaged quantities exactly once', async () => {
+    const f = splitFixture();
+    await f.subject.complete(
+      actor('ADMIN', ['housekeeping:update']),
+      taskId,
+      {
+        dispositions: [
+          {
+            sourceAllocationId: 'allocation-1',
+            type: 'KEEP_IN_ROOM',
+            quantity: '2',
+          },
+          {
+            sourceAllocationId: 'allocation-1',
+            type: 'TRANSFER',
+            quantity: '2',
+            destinationLocation: 'LAUNDRY',
+          },
+          {
+            sourceAllocationId: 'allocation-1',
+            type: 'DISPOSE',
+            quantity: '1',
+            reason: 'Torn',
+          },
+        ],
+      },
+      {},
+    );
+    expect(db.housekeepingTaskMaterialAllocation.update).toHaveBeenCalledWith({
+      where: { id: 'allocation-1' },
+      data: { quantity: { decrement: new Prisma.Decimal('2') } },
+    });
+    expect(f.inventory.createMovement).toHaveBeenCalledTimes(2);
+    expect(f.inventory.createMovement).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      expect.objectContaining({
+        type: 'TRANSFER',
+        sourceLocationId: roomLocation.id,
+        destinationLocationId: 'processing-location',
+        lines: [{ materialId: f.material.id, quantity: '2' }],
+      }),
+      {},
+      db,
+      { allocateToTask: false, sourceAllocationId: 'allocation-1' },
+    );
+    expect(db.housekeepingTaskDisposition.create).toHaveBeenCalledTimes(3);
+    expect(db.housekeepingTaskDisposition.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        type: 'KEEP_IN_ROOM',
+        movementId: null,
+      }) as unknown,
+    });
+    expect(db.housekeepingTask.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'COMPLETED' }) as unknown,
+      }),
+    );
+  });
+
+  it.each(['4.999', '5.001'])(
+    'rejects split total %s before recording any movement or disposition',
+    async (quantity) => {
+      const f = splitFixture();
+      await expect(
+        f.subject.complete(
+          actor('ADMIN', []),
+          taskId,
+          {
+            dispositions: [
+              {
+                sourceAllocationId: 'allocation-1',
+                type: 'KEEP_IN_ROOM',
+                quantity,
+              },
+            ],
+          },
+          {},
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(f.inventory.createMovement).not.toHaveBeenCalled();
+      expect(db.housekeepingTaskDisposition.create).not.toHaveBeenCalled();
+      expect(db.housekeepingTask.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects settling another task allocation', async () => {
+    const f = splitFixture();
+    await expect(
+      f.subject.complete(
+        actor('ADMIN', []),
+        taskId,
+        {
+          dispositions: [
+            {
+              sourceAllocationId: 'other-task-allocation',
+              type: 'KEEP_IN_ROOM',
+              quantity: '5',
+            },
+          ],
+        },
+        {},
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(f.inventory.createMovement).not.toHaveBeenCalled();
+    expect(db.housekeepingTaskMaterialAllocation.update).not.toHaveBeenCalled();
+  });
+
+  it('cancels with split settlement and preserves explicit administrator readiness verification', async () => {
+    const f = splitFixture();
+    db.housekeepingTask.update.mockResolvedValue({
+      ...f.current,
+      status: 'CANCELLED',
+    });
+    await f.subject.cancel(
+      actor('ADMIN', ['housekeeping:cancel']),
+      taskId,
+      {
+        reason: 'Work cancelled',
+        verifyRoomReady: true,
+        readinessReason: 'Room inspected',
+        dispositions: [
+          {
+            sourceAllocationId: 'allocation-1',
+            type: 'KEEP_IN_ROOM',
+            quantity: '2',
+          },
+          {
+            sourceAllocationId: 'allocation-1',
+            type: 'RETURN_TO_STOCK',
+            quantity: '3',
+          },
+        ],
+      },
+      {},
+    );
+    expect(f.inventory.createMovement).toHaveBeenCalledTimes(1);
+    expect(db.housekeepingTaskDisposition.create).toHaveBeenCalledTimes(2);
+    expect(db.housekeepingTask.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'CANCELLED' }) as unknown,
+      }),
+    );
+  });
+
+  it('replays completed split settlement and rejects changed operation intent', async () => {
+    const f = splitFixture();
+    const who = actor('ADMIN', []);
+    const dto = {
+      operationKey: 'a443b4fc-65e1-4f88-9c37-be2c2ece5a72',
+      dispositions: [
+        {
+          sourceAllocationId: 'allocation-1',
+          type: 'KEEP_IN_ROOM' as const,
+          quantity: '5',
+        },
+      ],
+    };
+    await f.subject.complete(who, taskId, dto, {});
+    const saved = (
+      db.housekeepingTaskOperation.create.mock.calls as unknown[][]
+    )[0][0] as {
+      data: object;
+    };
+    db.housekeepingTaskOperation.findUnique.mockResolvedValue(saved.data);
+    db.housekeepingTask.findUnique.mockResolvedValue({
+      ...f.current,
+      status: 'COMPLETED',
+    });
+    await f.subject.complete(who, taskId, dto, {});
+    expect(db.housekeepingTaskDisposition.create).toHaveBeenCalledTimes(1);
+    await expect(
+      f.subject.complete(who, taskId, { ...dto, dispositions: [] }, {}),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 });

@@ -13,7 +13,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { dateOnly, manilaDate } from '../hris/hris.rules';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
-import { HousekeepingInventoryService } from '../housekeeping-inventory/housekeeping-inventory.service';
+import {
+  inventoryLocationSelect,
+  HousekeepingInventoryService,
+} from '../housekeeping-inventory/housekeeping-inventory.service';
 import type { CreateHousekeepingMaterialMovementDto } from '../housekeeping-inventory/dto/housekeeping-inventory.dto';
 import type {
   AssignHousekeepingTaskDto,
@@ -109,7 +112,7 @@ const taskInclude = {
     orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
     select: {
       id: true,
-      sourceHoldingId: true,
+      sourceAllocationId: true,
       materialId: true,
       type: true,
       quantity: true,
@@ -156,13 +159,12 @@ const taskInclude = {
 type TaskRecord = Prisma.HousekeepingTaskGetPayload<{
   include: typeof taskInclude;
 }>;
-const previewHoldingSelect = {
+const previewBalanceSelect = {
   id: true,
   materialId: true,
   quantity: true,
-  location: true,
-  accommodationUnitId: true,
-  housekeepingTaskId: true,
+  locationId: true,
+  location: { select: inventoryLocationSelect },
   material: {
     select: {
       id: true,
@@ -173,10 +175,10 @@ const previewHoldingSelect = {
       unit: { select: { id: true, code: true, symbol: true } },
     },
   },
-} satisfies Prisma.HousekeepingMaterialHoldingSelect;
-type PreviewHoldingRecord = Prisma.HousekeepingMaterialHoldingGetPayload<{
-  select: typeof previewHoldingSelect;
-}>;
+} satisfies Prisma.HousekeepingMaterialBalanceSelect;
+type PreviewBalanceRecord = Prisma.HousekeepingMaterialBalanceGetPayload<{
+  select: typeof previewBalanceSelect;
+}> & { availableQuantity?: Prisma.Decimal };
 type AssigneeRecord = Prisma.StaffProfileGetPayload<{
   select: typeof assigneeSelect;
 }>;
@@ -324,12 +326,12 @@ export class HousekeepingService {
         code: 'MATERIAL_SHORTAGE',
         message: 'One or more required materials are insufficient.',
       });
-    const roomHoldings = await this.findRoomHoldings(
+    const roomBalances = await this.findRoomBalances(
       this.prisma,
       task.accommodationUnit.id,
     );
     const roomQuantityByMaterial = new Map<string, Prisma.Decimal>();
-    for (const holding of roomHoldings) {
+    for (const holding of roomBalances) {
       roomQuantityByMaterial.set(
         holding.materialId,
         (
@@ -353,8 +355,8 @@ export class HousekeepingService {
           roomQuantityByMaterial.get(target.materialId) ?? new Prisma.Decimal(0)
         ).toString(),
       })),
-      roomHoldings: roomHoldings.map((holding) =>
-        this.toPreviewHolding(holding),
+      roomBalances: roomBalances.map((holding) =>
+        this.toPreviewBalance(holding),
       ),
     };
   }
@@ -371,15 +373,15 @@ export class HousekeepingService {
         message: 'Only in-progress housekeeping tasks can be completed.',
       });
     else await this.addOperationBlockers(actor, task, blockers);
-    const outstanding = await this.findTaskHoldings(this.prisma, task.id);
+    const outstanding = await this.findTaskAllocations(this.prisma, task.id);
     return {
       taskId: task.id,
       version: task.version,
       status: task.status,
       canComplete: blockers.length === 0,
       blockers,
-      outstandingHoldings: outstanding.map((holding) =>
-        this.toPreviewHolding(holding),
+      outstandingAllocations: outstanding.map((holding) =>
+        this.toPreviewBalance(holding),
       ),
     };
   }
@@ -434,7 +436,7 @@ export class HousekeepingService {
           },
         },
       }),
-      this.findRoomHoldings(this.prisma, unit.id),
+      this.findRoomBalances(this.prisma, unit.id),
     ]);
     const materials = new Map<
       string,
@@ -442,7 +444,7 @@ export class HousekeepingService {
         material: (typeof standards)[number]['material'];
         standard: Prisma.Decimal;
         addition: Prisma.Decimal;
-        holdings: PreviewHoldingRecord[];
+        balances: PreviewBalanceRecord[];
       }
     >();
     const ensure = (material: (typeof standards)[number]['material']) => {
@@ -452,7 +454,7 @@ export class HousekeepingService {
         material,
         standard: new Prisma.Decimal(0),
         addition: new Prisma.Decimal(0),
-        holdings: [],
+        balances: [],
       };
       materials.set(material.id, created);
       return created;
@@ -468,9 +470,9 @@ export class HousekeepingService {
         material: holding.material,
         standard: new Prisma.Decimal(0),
         addition: new Prisma.Decimal(0),
-        holdings: [],
+        balances: [],
       };
-      entry.holdings.push(holding);
+      entry.balances.push(holding);
       materials.set(holding.materialId, entry);
     }
     return {
@@ -489,7 +491,7 @@ export class HousekeepingService {
         )
         .map((entry) => {
           const target = entry.standard.add(entry.addition);
-          const roomQuantity = entry.holdings.reduce(
+          const roomQuantity = entry.balances.reduce(
             (total, holding) => total.add(holding.quantity),
             new Prisma.Decimal(0),
           );
@@ -512,8 +514,8 @@ export class HousekeepingService {
             excess: roomQuantity.gt(target)
               ? roomQuantity.sub(target).toString()
               : '0',
-            holdings: entry.holdings.map((holding) =>
-              this.toPreviewHolding(holding),
+            balances: entry.balances.map((holding) =>
+              this.toPreviewBalance(holding),
             ),
           };
         }),
@@ -1395,7 +1397,14 @@ export class HousekeepingService {
     const records = materialIds.length
       ? await database.housekeepingMaterial.findMany({
           where: { id: { in: materialIds } },
-          select: { id: true, status: true, onHandQuantity: true },
+          select: {
+            id: true,
+            status: true,
+            balances: {
+              where: { location: { type: 'STOCKROOM' } },
+              select: { quantity: true },
+            },
+          },
         })
       : [];
     const byId = new Map(records.map((record) => [record.id, record]));
@@ -1404,7 +1413,11 @@ export class HousekeepingService {
       const requirement = task.materialRequirements.find(
         (item) => item.material.id === issue.materialId,
       )!;
-      const available = current?.onHandQuantity ?? new Prisma.Decimal(0);
+      const available =
+        current?.balances.reduce(
+          (total, balance) => total.add(balance.quantity),
+          new Prisma.Decimal(0),
+        ) ?? new Prisma.Decimal(0);
       const required = issue.required;
       return {
         material: {
@@ -1434,12 +1447,12 @@ export class HousekeepingService {
     task: TaskRecord,
     inspectionByMaterial?: Map<string, RoomInspectionDecision>,
   ) {
-    const roomHoldings = await this.findRoomHoldings(
+    const roomBalances = await this.findRoomBalances(
       database,
       task.accommodationUnit.id,
     );
     const roomQuantityByMaterial = new Map<string, Prisma.Decimal>();
-    for (const holding of roomHoldings) {
+    for (const holding of roomBalances) {
       roomQuantityByMaterial.set(
         holding.materialId,
         (
@@ -1479,68 +1492,83 @@ export class HousekeepingService {
     });
   }
 
-  private async findRoomHoldings(
+  private async findRoomBalances(
     database: Database,
     accommodationUnitId: string,
-  ): Promise<PreviewHoldingRecord[]> {
-    const delegate = (
-      database as unknown as {
-        housekeepingMaterialHolding?: Prisma.TransactionClient['housekeepingMaterialHolding'];
-      }
-    ).housekeepingMaterialHolding;
-    if (!delegate) return [];
-    return delegate.findMany({
-      where: {
-        accommodationUnitId,
-        location: 'ROOM',
-        quantity: { gt: 0 },
-      },
-      select: previewHoldingSelect,
-      orderBy: [{ materialId: 'asc' }, { id: 'asc' }],
+  ): Promise<PreviewBalanceRecord[]> {
+    const [balances, allocations] = await Promise.all([
+      database.housekeepingMaterialBalance.findMany({
+        where: {
+          location: { accommodationUnitId, type: 'ROOM' },
+          quantity: { gt: 0 },
+        },
+        select: previewBalanceSelect,
+        orderBy: [{ materialId: 'asc' }, { id: 'asc' }],
+      }),
+      database.housekeepingTaskMaterialAllocation.findMany({
+        where: {
+          location: { accommodationUnitId, type: 'ROOM' },
+          quantity: { gt: 0 },
+        },
+        select: { materialId: true, locationId: true, quantity: true },
+      }),
+    ]);
+    return balances.map((balance) => {
+      const reserved = allocations
+        .filter(
+          (item) =>
+            item.materialId === balance.materialId &&
+            item.locationId === balance.locationId,
+        )
+        .reduce(
+          (total, item) => total.add(item.quantity),
+          new Prisma.Decimal(0),
+        );
+      return {
+        ...balance,
+        availableQuantity: Prisma.Decimal.max(
+          0,
+          balance.quantity.sub(reserved),
+        ),
+      };
     });
   }
 
-  private async lockRoomHoldings(
+  private async lockRoomBalances(
     tx: Prisma.TransactionClient,
     accommodationUnitId: string,
   ): Promise<void> {
-    await tx.$queryRaw(
-      Prisma.sql`SELECT id FROM housekeeping_material_holdings WHERE accommodation_unit_id = ${accommodationUnitId}::uuid AND location = 'ROOM' AND quantity > 0 ORDER BY id FOR UPDATE`,
-    );
+    // The room advisory lock is acquired by staffSensitiveMutation before task/material locks.
+    await this.lockUnit(tx, accommodationUnitId);
   }
 
-  private async findTaskHoldings(
+  private async findTaskAllocations(
     database: Database,
     taskId: string,
-  ): Promise<PreviewHoldingRecord[]> {
-    const delegate = (
-      database as unknown as {
-        housekeepingMaterialHolding?: Prisma.TransactionClient['housekeepingMaterialHolding'];
-      }
-    ).housekeepingMaterialHolding;
-    if (!delegate) return [];
-    return delegate.findMany({
+  ): Promise<PreviewBalanceRecord[]> {
+    return database.housekeepingTaskMaterialAllocation.findMany({
       where: { housekeepingTaskId: taskId, quantity: { gt: 0 } },
-      select: previewHoldingSelect,
+      select: previewBalanceSelect,
       orderBy: [{ materialId: 'asc' }, { id: 'asc' }],
     });
   }
 
-  private toPreviewHolding(holding: PreviewHoldingRecord) {
+  private toPreviewBalance(balance: PreviewBalanceRecord) {
     return {
-      id: holding.id,
+      id: balance.id,
       material: {
-        id: holding.material.id,
-        sku: holding.material.sku,
-        name: holding.material.name,
-        kind: holding.material.kind,
-        unit: holding.material.unit,
-        isActive: holding.material.status === 'ACTIVE',
+        id: balance.material.id,
+        sku: balance.material.sku,
+        name: balance.material.name,
+        kind: balance.material.kind,
+        unit: balance.material.unit,
+        isActive: balance.material.status === 'ACTIVE',
       },
-      quantity: holding.quantity.toString(),
-      location: holding.location,
-      accommodationUnitId: holding.accommodationUnitId,
-      housekeepingTaskId: holding.housekeepingTaskId,
+      quantity: balance.quantity.toString(),
+      availableQuantity: (
+        balance.availableQuantity ?? balance.quantity
+      ).toString(),
+      location: balance.location,
     };
   }
 
@@ -1701,133 +1729,115 @@ export class HousekeepingService {
     dto: CompleteHousekeepingTaskDto,
     context: SessionContext,
   ): Promise<void> {
+    const outstanding = await this.findTaskAllocations(tx, task.id);
     const dispositions = dto.dispositions ?? [];
-    const delegate = (
-      tx as unknown as {
-        housekeepingMaterialHolding?: Prisma.TransactionClient['housekeepingMaterialHolding'];
-      }
-    ).housekeepingMaterialHolding;
-    if (!delegate) return;
-    const outstanding = await delegate.findMany({
-      where: {
-        housekeepingTaskId: task.id,
-        quantity: { gt: 0 },
-      },
-      select: {
-        id: true,
-        materialId: true,
-        quantity: true,
-        location: true,
-        accommodationUnitId: true,
-      },
-      orderBy: { id: 'asc' },
-    });
-    if (!outstanding.length) {
-      if (dispositions.length) {
-        throw new ConflictException(
-          'The housekeeping task has no outstanding holdings to settle',
-        );
-      }
-      return;
-    }
-    const byHoldingId = new Map(
-      outstanding.map((holding) => [holding.id, holding]),
+    const byId = new Map(
+      outstanding.map((allocation) => [allocation.id, allocation]),
     );
-    if (dispositions.length !== outstanding.length) {
-      throw new ConflictException(
-        'Every outstanding issued holding requires a completion disposition',
-      );
-    }
-    const dispositionDelegate = (
-      tx as unknown as {
-        housekeepingTaskDisposition?: Prisma.TransactionClient['housekeepingTaskDisposition'];
-      }
-    ).housekeepingTaskDisposition;
-    if (!dispositionDelegate)
-      throw new ConflictException('Task disposition recording is unavailable');
+    const totals = new Map<string, Prisma.Decimal>();
     for (const item of dispositions) {
-      const holding = byHoldingId.get(item.sourceHoldingId);
-      if (!holding)
+      if (!byId.has(item.sourceAllocationId))
         throw new ConflictException(
-          'Each disposition must reference an outstanding holding for this task',
+          'Each disposition must reference an outstanding allocation belonging to this task',
         );
       const quantity = new Prisma.Decimal(item.quantity);
-      if (!holding.quantity.eq(quantity)) {
-        throw new ConflictException(
-          'A holding must be fully settled before the task can be completed',
+      if (
+        !quantity.isFinite() ||
+        quantity.lte(0) ||
+        quantity.decimalPlaces() > 3
+      )
+        throw new BadRequestException(
+          'Disposition quantity must be positive with at most 3 decimals',
         );
-      }
-      if (item.type === 'TRANSFER' && !item.destinationLocation) {
+      totals.set(
+        item.sourceAllocationId,
+        (totals.get(item.sourceAllocationId) ?? new Prisma.Decimal(0)).add(
+          quantity,
+        ),
+      );
+      if (item.type === 'TRANSFER' && !item.destinationLocation)
         throw new BadRequestException(
           'Transfers require a laundry or maintenance destination',
         );
-      }
-      if (item.type !== 'TRANSFER' && item.destinationLocation) {
+      if (item.type !== 'TRANSFER' && item.destinationLocation)
         throw new BadRequestException(
-          'Only transfers may specify a processing destination',
+          'Only transfers may specify a destination',
         );
-      }
-      if (item.type === 'DISPOSE' && !item.reason) {
+      if (item.type === 'DISPOSE' && !item.reason)
         throw new BadRequestException('Disposal requires a reason');
-      }
+    }
+    for (const allocation of outstanding)
+      if (!allocation.quantity.eq(totals.get(allocation.id) ?? 0))
+        throw new ConflictException(
+          'Split disposition quantities must exactly equal every outstanding task allocation',
+        );
+    if (!outstanding.length && dispositions.length)
+      throw new ConflictException('This task has no outstanding allocations');
+    if (outstanding.length && !this.inventory)
+      throw new ConflictException('Inventory settlement is unavailable');
+    // Lock the full union before nested movements to preserve a consistent material order.
+    const ids = [
+      ...new Set([
+        ...outstanding.map((item) => item.materialId),
+        ...task.roomMaterialTargets.map((item) => item.materialId),
+      ]),
+    ].sort();
+    for (const id of ids)
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM housekeeping_materials WHERE id = ${id}::uuid FOR UPDATE`,
+      );
+    for (const item of dispositions) {
+      const allocation = byId.get(item.sourceAllocationId)!;
+      const quantity = new Prisma.Decimal(item.quantity);
+      let movementId: string | null = null;
       if (item.type === 'KEEP_IN_ROOM') {
         if (
-          holding.location !== 'ROOM' ||
-          holding.accommodationUnitId !== task.accommodationUnit.id
-        ) {
+          allocation.location.type !== 'ROOM' ||
+          allocation.location.accommodationUnitId !== task.accommodationUnit.id
+        )
           throw new BadRequestException(
-            'Only room holdings may be kept in the task room',
+            'Only materials in the task room can be kept there',
           );
-        }
-        await tx.$queryRaw(
-          Prisma.sql`SELECT id FROM housekeeping_material_holdings WHERE id = ${holding.id}::uuid FOR UPDATE`,
-        );
-        await tx.housekeepingMaterialHolding.update({
-          where: { id: holding.id },
-          data: { housekeepingTaskId: null },
+        await tx.housekeepingTaskMaterialAllocation.update({
+          where: { id: allocation.id },
+          data: { quantity: { decrement: quantity } },
         });
       } else {
-        if (!this.inventory)
-          throw new ConflictException('Inventory settlement is unavailable');
-        const movementType =
-          item.type === 'RETURN_TO_STOCK'
-            ? 'RETURN_TO_STOCK'
-            : item.type === 'CONSUME'
-              ? 'CONSUME'
-              : item.type === 'DISPOSE'
-                ? 'DISPOSE'
-                : 'TRANSFER';
-        const movement: CreateHousekeepingMaterialMovementDto = {
-          type: movementType,
-          idempotencyKey: randomUUID(),
-          housekeepingTaskId: task.id,
-          sourceMovementId: null,
-          destination:
-            item.type === 'TRANSFER'
-              ? { location: item.destinationLocation! }
-              : undefined,
-          reference: `Completion disposition for task ${task.id}`,
-          reason: item.reason ?? null,
-          lines: [
-            {
-              materialId: holding.materialId,
-              quantity: item.quantity,
-              sourceHoldingId: holding.id,
-            },
-          ],
-        };
-        await this.inventory.createMovement(actor, movement, context, tx);
+        const destination =
+          item.type === 'TRANSFER'
+            ? await this.inventory!.locationFor(tx, item.destinationLocation!)
+            : null;
+        const movement = await this.inventory!.createMovement(
+          actor,
+          {
+            type: item.type,
+            idempotencyKey: randomUUID(),
+            housekeepingTaskId: task.id,
+            sourceLocationId: allocation.locationId,
+            ...(destination ? { destinationLocationId: destination.id } : {}),
+            reference: `Disposition for task ${task.id}`,
+            reason: item.reason ?? null,
+            lines: [
+              { materialId: allocation.materialId, quantity: item.quantity },
+            ],
+          },
+          context,
+          tx,
+          { allocateToTask: false, sourceAllocationId: allocation.id },
+        );
+        movementId = movement.id;
       }
-      await dispositionDelegate.create({
+      await tx.housekeepingTaskDisposition.create({
         data: {
           housekeepingTaskId: task.id,
-          sourceHoldingId: holding.id,
-          materialId: holding.materialId,
+          sourceAllocationId: allocation.id,
+          materialId: allocation.materialId,
           type: item.type,
           quantity,
           destinationLocation: item.destinationLocation ?? null,
           reason: item.reason ?? null,
           createdByUserId: actor.sub,
+          movementId,
         },
       });
     }
@@ -1843,10 +1853,12 @@ export class HousekeepingService {
     if (!this.inventory)
       throw new ConflictException('Inventory replenishment is unavailable');
 
-    const holdings = await tx.housekeepingMaterialHolding.findMany({
+    const holdings = await tx.housekeepingMaterialBalance.findMany({
       where: {
-        accommodationUnitId: task.accommodationUnit.id,
-        location: 'ROOM',
+        location: {
+          accommodationUnitId: task.accommodationUnit.id,
+          type: 'ROOM',
+        },
         quantity: { gt: 0 },
       },
       select: { materialId: true, quantity: true },
@@ -1877,17 +1889,20 @@ export class HousekeepingService {
         type: 'ISSUE',
         idempotencyKey: randomUUID(),
         housekeepingTaskId: task.id,
-        destination: {
-          location: 'ROOM',
-          accommodationUnitId: task.accommodationUnit.id,
-        },
+        destinationLocationId: (
+          await this.inventory.locationFor(
+            tx,
+            'ROOM',
+            task.accommodationUnit.id,
+          )
+        ).id,
         reference: `Automatic room-target replenishment for task ${task.id}`,
         reason: 'Room target reconciliation after housekeeping completion',
         lines,
       },
       context,
       tx,
-      { destinationHoldingTaskId: null },
+      { allocateToTask: false },
     );
   }
 
@@ -2100,7 +2115,7 @@ export class HousekeepingService {
     task: TaskRecord,
     inspectionByMaterial?: Map<string, RoomInspectionDecision>,
   ): Promise<Array<{ materialId: string; quantity: string }>> {
-    await this.lockRoomHoldings(tx, task.accommodationUnit.id);
+    await this.lockRoomBalances(tx, task.accommodationUnit.id);
     const issueQuantities = await this.getTaskIssueQuantitiesWithInspection(
       tx,
       task,
@@ -2121,7 +2136,10 @@ export class HousekeepingService {
         sku: true,
         name: true,
         status: true,
-        onHandQuantity: true,
+        balances: {
+          where: { location: { type: 'STOCKROOM' } },
+          select: { quantity: true },
+        },
         unit: { select: { code: true, symbol: true } },
       },
     });
@@ -2137,17 +2155,19 @@ export class HousekeepingService {
     const shortages = issueQuantities.flatMap((issue) => {
       if (!issue.issueQuantity.gt(0)) return [];
       const material = byId.get(issue.materialId)!;
-      return material.onHandQuantity.lt(issue.issueQuantity)
+      const onHand = material.balances.reduce(
+        (total, balance) => total.add(balance.quantity),
+        new Prisma.Decimal(0),
+      );
+      return onHand.lt(issue.issueQuantity)
         ? [
             {
               materialId: material.id,
               sku: material.sku,
               name: material.name,
               required: issue.issueQuantity.toString(),
-              available: material.onHandQuantity.toString(),
-              shortage: issue.issueQuantity
-                .sub(material.onHandQuantity)
-                .toString(),
+              available: onHand.toString(),
+              shortage: issue.issueQuantity.sub(onHand).toString(),
               unit: material.unit,
             },
           ]
@@ -2198,10 +2218,9 @@ export class HousekeepingService {
       type: 'ISSUE',
       idempotencyKey: randomUUID(),
       housekeepingTaskId: task.id,
-      destination: {
-        location: 'ROOM',
-        accommodationUnitId: task.accommodationUnit.id,
-      },
+      destinationLocationId: (
+        await this.inventory.locationFor(tx, 'ROOM', task.accommodationUnit.id)
+      ).id,
       reference: `Housekeeping task ${task.id}`,
       reason: null,
       lines: issueLines,
@@ -2416,7 +2435,7 @@ export class HousekeepingService {
       })),
       dispositions: (task.dispositions ?? []).map((disposition) => ({
         id: disposition.id,
-        sourceHoldingId: disposition.sourceHoldingId,
+        sourceAllocationId: disposition.sourceAllocationId,
         materialId: disposition.materialId,
         type: disposition.type,
         quantity: disposition.quantity.toString(),

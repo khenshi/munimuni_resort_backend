@@ -38,6 +38,8 @@ import {
 } from './housekeeping-inventory.examples';
 import { HousekeepingInventoryService } from './housekeeping-inventory.service';
 import {
+  InventoryLocationListResponseDto,
+  ListInventoryLocationsQueryDto,
   CreateHousekeepingMaterialDto,
   CreateHousekeepingMaterialUnitDto,
   CreateHousekeepingMaterialMovementDto,
@@ -45,12 +47,12 @@ import {
   HousekeepingMaterialListResponseDto,
   HousekeepingMaterialMovementListResponseDto,
   HousekeepingMaterialMovementResponseDto,
-  HousekeepingMaterialHoldingListResponseDto,
+  HousekeepingMaterialBalanceListResponseDto,
   HousekeepingMaterialResponseDto,
   HousekeepingMaterialUnitListResponseDto,
   HousekeepingMaterialUnitResponseDto,
   ListHousekeepingMaterialMovementsQueryDto,
-  ListHousekeepingMaterialHoldingsQueryDto,
+  ListHousekeepingMaterialBalancesQueryDto,
   ListHousekeepingMaterialsQueryDto,
   ListHousekeepingMaterialUnitsQueryDto,
   UpdateHousekeepingMaterialDto,
@@ -327,7 +329,7 @@ export class HousekeepingMaterialMovementsController {
       'Return outstanding reusable or unused consumable materials to stock',
   })
   @ApiConflictError(
-    'The source holding is insufficient or the material is inactive',
+    'The source location balance is insufficient or the material is inactive',
   )
   @ApiSuccessExample(
     HousekeepingMaterialMovementResponseDto,
@@ -356,7 +358,7 @@ export class HousekeepingMaterialMovementsController {
     summary: 'Record consumption of issued consumable materials',
   })
   @ApiConflictError(
-    'The source holding is insufficient, the material is inactive, or the idempotency key conflicts',
+    'The source location balance is insufficient, the material is inactive, or the idempotency key conflicts',
   )
   @ZodResponse({
     status: HttpStatus.CREATED,
@@ -381,7 +383,7 @@ export class HousekeepingMaterialMovementsController {
       'Move issued reusable materials between rooms and processing locations',
   })
   @ApiConflictError(
-    'The source holding is insufficient, the material is inactive, or the idempotency key conflicts',
+    'The source location balance is insufficient, the material is inactive, or the idempotency key conflicts',
   )
   @ZodResponse({
     status: HttpStatus.CREATED,
@@ -405,7 +407,7 @@ export class HousekeepingMaterialMovementsController {
     summary: 'Dispose of issued damaged or lost materials with a reason',
   })
   @ApiConflictError(
-    'The source holding is insufficient, the material is inactive, or the idempotency key conflicts',
+    'The source location balance is insufficient, the material is inactive, or the idempotency key conflicts',
   )
   @ZodResponse({
     status: HttpStatus.CREATED,
@@ -474,26 +476,42 @@ export class HousekeepingMaterialMovementsController {
   }
 }
 
-@ApiTags('Housekeeping Material Holdings')
+@ApiTags('Housekeeping Material Balances')
 @ApiBearerAuth()
 @ApiProtectedErrors()
 @ApiValidationError()
-@ApiNotFoundError('Housekeeping material holding not found')
-@Controller('housekeeping/material-holdings')
-export class HousekeepingMaterialHoldingsController {
+@ApiNotFoundError('Housekeeping material balance not found')
+@Controller('housekeeping/material-balances')
+export class HousekeepingMaterialBalancesController {
   constructor(private readonly inventory: HousekeepingInventoryService) {}
 
   @Get()
   @RequirePermissions('housekeeping-inventory:read')
   @ApiOperation({
     summary:
-      'List current positive material holdings by room or processing location',
+      'List current positive material balances by room or processing location',
   })
   @ZodResponse({
     status: HttpStatus.OK,
-    type: HousekeepingMaterialHoldingListResponseDto,
+    type: HousekeepingMaterialBalanceListResponseDto,
   })
-  list(@Query() query: ListHousekeepingMaterialHoldingsQueryDto) {
-    return this.inventory.listHoldings(query);
+  list(@Query() query: ListHousekeepingMaterialBalancesQueryDto) {
+    return this.inventory.listBalances(query);
+  }
+}
+@ApiTags('Inventory Locations')
+@ApiBearerAuth()
+@ApiProtectedErrors()
+@Controller('housekeeping/inventory-locations')
+export class HousekeepingInventoryLocationsController {
+  constructor(private readonly inventory: HousekeepingInventoryService) {}
+  @Get()
+  @RequirePermissions('housekeeping-inventory:read')
+  @ZodResponse({
+    status: HttpStatus.OK,
+    type: InventoryLocationListResponseDto,
+  })
+  list(@Query() query: ListInventoryLocationsQueryDto) {
+    return this.inventory.listLocations(query);
   }
 }

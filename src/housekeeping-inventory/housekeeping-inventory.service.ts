@@ -14,17 +14,19 @@ import type {
   CreateHousekeepingMaterialUnitDto,
   CreateHousekeepingMaterialMovementDto,
   HousekeepingMaterialListResponseDto,
-  HousekeepingMaterialHoldingListResponseDto,
+  HousekeepingMaterialBalanceListResponseDto,
   HousekeepingMaterialMovementListResponseDto,
   HousekeepingMaterialMovementResponseDto,
   HousekeepingMaterialResponseDto,
   HousekeepingMaterialUnitListResponseDto,
   HousekeepingMaterialUnitResponseDto,
   ListHousekeepingMaterialMovementsQueryDto,
-  ListHousekeepingMaterialHoldingsQueryDto,
+  ListHousekeepingMaterialBalancesQueryDto,
   ListHousekeepingMaterialsQueryDto,
   ListHousekeepingMaterialUnitsQueryDto,
   MaterialLocation,
+  ListInventoryLocationsQueryDto,
+  InventoryLocationListResponseDto,
   UpdateHousekeepingMaterialDto,
   UpdateHousekeepingMaterialUnitDto,
 } from './dto/housekeeping-inventory.dto';
@@ -38,53 +40,26 @@ const materialUnitSelect = {
   updatedAt: true,
 } satisfies Prisma.HousekeepingMaterialUnitSelect;
 
-const holdingReferenceSelect = {
+export const inventoryLocationSelect = {
   id: true,
-  originMovementId: true,
-  location: true,
+  type: true,
+  name: true,
   accommodationUnitId: true,
   accommodationUnit: { select: { id: true, code: true, name: true } },
-  housekeepingTaskId: true,
-} satisfies Prisma.HousekeepingMaterialHoldingSelect;
-const holdingSelect = {
-  ...holdingReferenceSelect,
+} satisfies Prisma.HousekeepingInventoryLocationSelect;
+const balanceSelect = {
+  id: true,
   materialId: true,
   quantity: true,
-} satisfies Prisma.HousekeepingMaterialHoldingSelect;
-const holdingListSelect = {
-  id: true,
-  originMovementId: true,
-  quantity: true,
-  location: true,
-  accommodationUnitId: true,
-  accommodationUnit: { select: { id: true, code: true, name: true } },
-  housekeepingTaskId: true,
-  housekeepingTask: {
-    select: {
-      id: true,
-      source: true,
-      status: true,
-      priority: true,
-      taskType: { select: { id: true, code: true, name: true } },
-    },
-  },
-  material: {
-    select: {
-      id: true,
-      sku: true,
-      name: true,
-      kind: true,
-      unit: { select: materialUnitSelect },
-    },
-  },
-} satisfies Prisma.HousekeepingMaterialHoldingSelect;
-type HoldingListRecord = Prisma.HousekeepingMaterialHoldingGetPayload<{
-  select: typeof holdingListSelect;
+  locationId: true,
+  location: { select: inventoryLocationSelect },
+} satisfies Prisma.HousekeepingMaterialBalanceSelect;
+type LocationRecord = Prisma.HousekeepingInventoryLocationGetPayload<{
+  select: typeof inventoryLocationSelect;
 }>;
-type HoldingRecord = Prisma.HousekeepingMaterialHoldingGetPayload<{
-  select: typeof holdingSelect;
+type BalanceRecord = Prisma.HousekeepingMaterialBalanceGetPayload<{
+  select: typeof balanceSelect;
 }>;
-
 const materialSelect = {
   id: true,
   sku: true,
@@ -94,12 +69,10 @@ const materialSelect = {
   unitId: true,
   unit: { select: materialUnitSelect },
   lowStockThreshold: true,
-  onHandQuantity: true,
-  inUseQuantity: true,
-  holdings: {
+  balances: { where: { quantity: { gt: 0 } }, select: balanceSelect },
+  taskAllocations: {
     where: { quantity: { gt: 0 } },
-    orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
-    select: holdingSelect,
+    select: { locationId: true, quantity: true },
   },
   status: true,
   createdAt: true,
@@ -113,14 +86,14 @@ type MaterialUnitRecord = Prisma.HousekeepingMaterialUnitGetPayload<{
 }>;
 
 type MovementCreationOptions = {
-  destinationHoldingTaskId?: string | null;
+  allocateToTask?: boolean;
+  sourceAllocationId?: string;
 };
 
 const movementSelect = {
   id: true,
   type: true,
   housekeepingTaskId: true,
-  sourceMovementId: true,
   reference: true,
   reason: true,
   createdBy: {
@@ -140,8 +113,8 @@ const movementSelect = {
       afterQuantity: true,
       beforeInUseQuantity: true,
       afterInUseQuantity: true,
-      sourceHolding: { select: holdingReferenceSelect },
-      destinationHolding: { select: holdingReferenceSelect },
+      sourceLocationSnapshot: true,
+      destinationLocationSnapshot: true,
       material: {
         select: {
           id: true,
@@ -392,7 +365,7 @@ export class HousekeepingInventoryService {
           throw new NotFoundException('Housekeeping material not found');
         if (
           dto.status === 'INACTIVE' &&
-          (before.onHandQuantity.gt(0) || before.inUseQuantity.gt(0))
+          before.balances.some((balance) => balance.quantity.gt(0))
         ) {
           throw new ConflictException(
             'Material must have zero available and in-use stock before it can be deactivated',
@@ -460,57 +433,49 @@ export class HousekeepingInventoryService {
   async listMovements(
     query: ListHousekeepingMaterialMovementsQueryDto,
   ): Promise<HousekeepingMaterialMovementListResponseDto> {
-    const createdByNameWords = query.createdByName?.split(/\s+/) ?? [];
+    const locationWhere = {
+      type: query.location,
+      accommodationUnitId: query.accommodationUnitId,
+    };
     const where: Prisma.HousekeepingMaterialMovementWhereInput = {
       type: query.type,
       housekeepingTaskId: query.housekeepingTaskId,
       createdByUserId: query.createdByUserId,
-      createdBy: createdByNameWords.length
+      createdBy: query.createdByName
         ? {
-            is: {
-              AND: createdByNameWords.map((word) => ({
-                OR: [
-                  { firstName: { contains: word, mode: 'insensitive' } },
-                  { lastName: { contains: word, mode: 'insensitive' } },
-                ],
-              })),
-            },
+            AND: query.createdByName.split(/\s+/).map((word) => ({
+              OR: [
+                {
+                  firstName: { contains: word, mode: 'insensitive' as const },
+                },
+                {
+                  lastName: { contains: word, mode: 'insensitive' as const },
+                },
+              ],
+            })),
           }
         : undefined,
       createdAt:
-        query.from || query.to
-          ? {
-              gte: query.from ? new Date(query.from) : undefined,
-              lte: query.to ? new Date(query.to) : undefined,
-            }
-          : undefined,
+        query.from || query.to ? { gte: query.from, lte: query.to } : undefined,
       lines:
         query.materialId ||
-        query.sourceHoldingId ||
+        query.locationId ||
         query.location ||
         query.accommodationUnitId
           ? {
               some: {
                 materialId: query.materialId,
-                sourceHoldingId: query.sourceHoldingId,
-                ...(query.location || query.accommodationUnitId
-                  ? {
-                      OR: [
-                        {
-                          sourceHolding: {
-                            location: query.location,
-                            accommodationUnitId: query.accommodationUnitId,
-                          },
-                        },
-                        {
-                          destinationHolding: {
-                            location: query.location,
-                            accommodationUnitId: query.accommodationUnitId,
-                          },
-                        },
-                      ],
-                    }
-                  : {}),
+                OR: [
+                  {
+                    sourceLocation: { id: query.locationId, ...locationWhere },
+                  },
+                  {
+                    destinationLocation: {
+                      id: query.locationId,
+                      ...locationWhere,
+                    },
+                  },
+                ],
               },
             }
           : undefined,
@@ -527,43 +492,181 @@ export class HousekeepingInventoryService {
     ]);
     return {
       data: records.map((record) => this.toMovementResponse(record)),
-      pagination: {
-        page: query.page,
-        limit: query.limit,
-        total,
-        totalPages: Math.ceil(total / query.limit),
-      },
+      pagination: this.pagination(query, total),
     };
   }
 
-  async listHoldings(
-    query: ListHousekeepingMaterialHoldingsQueryDto,
-  ): Promise<HousekeepingMaterialHoldingListResponseDto> {
-    const where: Prisma.HousekeepingMaterialHoldingWhereInput = {
-      materialId: query.materialId,
-      location: query.location,
+  async listLocations(
+    query: ListInventoryLocationsQueryDto,
+  ): Promise<InventoryLocationListResponseDto> {
+    await this.ensureLocations(this.prisma);
+    const where = {
+      type: query.type,
       accommodationUnitId: query.accommodationUnitId,
-      housekeepingTaskId: query.housekeepingTaskId,
-      quantity: { gt: 0 },
     };
-    const [records, total] = await this.prisma.$transaction([
-      this.prisma.housekeepingMaterialHolding.findMany({
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.housekeepingInventoryLocation.findMany({
         where,
-        select: holdingListSelect,
-        orderBy: [{ location: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+        select: inventoryLocationSelect,
+        orderBy: [{ type: 'asc' }, { name: 'asc' }, { id: 'asc' }],
         skip: (query.page - 1) * query.limit,
         take: query.limit,
       }),
-      this.prisma.housekeepingMaterialHolding.count({ where }),
+      this.prisma.housekeepingInventoryLocation.count({ where }),
     ]);
     return {
-      data: records.map((record) => this.toHoldingListResponse(record)),
-      pagination: {
-        page: query.page,
-        limit: query.limit,
-        total,
-        totalPages: Math.ceil(total / query.limit),
+      data: data.map((location) => ({
+        ...location,
+        name: location.accommodationUnit?.name ?? location.name,
+      })),
+      pagination: this.pagination(query, total),
+    };
+  }
+
+  async listBalances(
+    query: ListHousekeepingMaterialBalancesQueryDto,
+  ): Promise<HousekeepingMaterialBalanceListResponseDto> {
+    const where: Prisma.HousekeepingMaterialBalanceWhereInput = {
+      materialId: query.materialId,
+      locationId: query.locationId,
+      location: {
+        type: query.location,
+        accommodationUnitId: query.accommodationUnitId,
       },
+      quantity: query.includeZero ? undefined : { gt: 0 },
+    };
+    const material = {
+      id: true,
+      sku: true,
+      name: true,
+      kind: true,
+      unit: { select: materialUnitSelect },
+    } as const;
+    const [records, total] = await this.prisma.$transaction([
+      this.prisma.housekeepingMaterialBalance.findMany({
+        where,
+        select: { ...balanceSelect, material: { select: material } },
+        orderBy: [
+          { location: { name: 'asc' } },
+          { material: { name: 'asc' } },
+          { id: 'asc' },
+        ],
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      this.prisma.housekeepingMaterialBalance.count({ where }),
+    ]);
+    const allocations = records.length
+      ? await this.prisma.housekeepingTaskMaterialAllocation.findMany({
+          where: {
+            OR: records.map((record) => ({
+              materialId: record.materialId,
+              locationId: record.locationId,
+            })),
+            quantity: { gt: 0 },
+          },
+          select: { materialId: true, locationId: true, quantity: true },
+        })
+      : [];
+    return {
+      data: records.map((record) => ({
+        ...this.toBalance(
+          record,
+          allocations.filter((item) => item.materialId === record.materialId),
+        ),
+        material: record.material,
+      })),
+      pagination: this.pagination(query, total),
+    };
+  }
+
+  async ensureLocations(database: PrismaService | Prisma.TransactionClient) {
+    await database.housekeepingInventoryLocation.createMany({
+      data: (
+        ['STOCKROOM', 'LAUNDRY', 'MAINTENANCE', 'GENERAL_USE'] as const
+      ).map((type) => ({
+        key: type,
+        type,
+        name: {
+          STOCKROOM: 'Stockroom',
+          LAUNDRY: 'Laundry',
+          MAINTENANCE: 'Maintenance',
+          GENERAL_USE: 'General use',
+        }[type],
+      })),
+      skipDuplicates: true,
+    });
+    const rooms = await database.accommodationUnit.findMany({
+      where: { inventoryLocation: null },
+      select: { id: true, name: true },
+    });
+    if (rooms.length)
+      await database.housekeepingInventoryLocation.createMany({
+        data: rooms.map((room) => ({
+          key: `ROOM:${room.id}`,
+          type: 'ROOM',
+          name: room.name,
+          accommodationUnitId: room.id,
+        })),
+        skipDuplicates: true,
+      });
+  }
+
+  async locationFor(
+    database: PrismaService | Prisma.TransactionClient,
+    type: MaterialLocation,
+    accommodationUnitId?: string,
+  ): Promise<LocationRecord> {
+    const key = type === 'ROOM' ? `ROOM:${accommodationUnitId}` : type;
+    const existing = await database.housekeepingInventoryLocation.findUnique({
+      where: { key },
+      select: inventoryLocationSelect,
+    });
+    if (existing)
+      return {
+        ...existing,
+        name: existing.accommodationUnit?.name ?? existing.name,
+      };
+    if (type === 'ROOM') {
+      if (!accommodationUnitId)
+        throw new BadRequestException(
+          'Room location requires an accommodation unit',
+        );
+      const room = await database.accommodationUnit.findUnique({
+        where: { id: accommodationUnitId },
+        select: { id: true, name: true },
+      });
+      if (!room) throw new NotFoundException('Accommodation unit not found');
+      return database.housekeepingInventoryLocation.upsert({
+        where: { key },
+        create: { key, type, name: room.name, accommodationUnitId },
+        update: { name: room.name },
+        select: inventoryLocationSelect,
+      });
+    }
+    return database.housekeepingInventoryLocation.upsert({
+      where: { key },
+      create: {
+        key,
+        type,
+        name: {
+          STOCKROOM: 'Stockroom',
+          LAUNDRY: 'Laundry',
+          MAINTENANCE: 'Maintenance',
+          GENERAL_USE: 'General use',
+        }[type],
+      },
+      update: {},
+      select: inventoryLocationSelect,
+    });
+  }
+
+  private pagination(query: { page: number; limit: number }, total: number) {
+    return {
+      page: query.page,
+      limit: query.limit,
+      total,
+      totalPages: Math.ceil(total / query.limit),
     };
   }
 
@@ -587,351 +690,365 @@ export class HousekeepingInventoryService {
     options: MovementCreationOptions = {},
   ): Promise<HousekeepingMaterialMovementResponseDto> {
     const fingerprint = this.fingerprint(actor, dto);
-    try {
-      const operation = async (tx: Prisma.TransactionClient) => {
-        await tx.$queryRaw(
-          Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`housekeeping-material-movement:${dto.idempotencyKey}`}, 0))::text AS lock`,
-        );
-        const existing = await tx.housekeepingMaterialMovement.findUnique({
-          where: { idempotencyKey: dto.idempotencyKey },
-          select: { id: true, idempotencyFingerprint: true },
+    const operation = async (tx: Prisma.TransactionClient) => {
+      // Room -> task -> sorted material locks match the housekeeping lifecycle.
+      const stockroom = await this.locationFor(tx, 'STOCKROOM');
+      const sourceId =
+        dto.sourceLocationId ??
+        (['ISSUE', 'ADJUSTMENT_OUT'].includes(dto.type)
+          ? stockroom.id
+          : undefined);
+      const destinationId =
+        dto.destinationLocationId ??
+        (['STOCK_IN', 'ADJUSTMENT_IN', 'RETURN_TO_STOCK'].includes(dto.type)
+          ? stockroom.id
+          : undefined);
+      const locations = await tx.housekeepingInventoryLocation.findMany({
+        where: {
+          id: {
+            in: [sourceId, destinationId].filter((id): id is string =>
+              Boolean(id),
+            ),
+          },
+        },
+        select: inventoryLocationSelect,
+      });
+      const source =
+        locations.find((location) => location.id === sourceId) ?? null;
+      const destination =
+        locations.find((location) => location.id === destinationId) ?? null;
+      if ((sourceId && !source) || (destinationId && !destination))
+        throw new NotFoundException('Inventory location not found');
+      await this.lockRooms(
+        tx,
+        locations.flatMap((location) =>
+          location.accommodationUnitId ? [location.accommodationUnitId] : [],
+        ),
+      );
+      if (dto.housekeepingTaskId)
+        await this.lockTask(tx, dto.housekeepingTaskId);
+      await tx.$queryRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`housekeeping-material-movement:${dto.idempotencyKey}`}, 0))::text AS lock`,
+      );
+      const existing = await tx.housekeepingMaterialMovement.findUnique({
+        where: { idempotencyKey: dto.idempotencyKey },
+        select: { id: true, idempotencyFingerprint: true },
+      });
+      if (existing) {
+        if (existing.idempotencyFingerprint !== fingerprint)
+          throw new ConflictException(
+            'Idempotency key was used with different material movement details',
+          );
+        return tx.housekeepingMaterialMovement.findUniqueOrThrow({
+          where: { id: existing.id },
+          select: movementSelect,
         });
-        if (existing) {
-          if (existing.idempotencyFingerprint !== fingerprint) {
+      }
+      if (source?.accommodationUnit)
+        source.name = source.accommodationUnit.name;
+      if (destination?.accommodationUnit)
+        destination.name = destination.accommodationUnit.name;
+      this.validateLocations(dto, source, destination);
+      const task = dto.housekeepingTaskId
+        ? await tx.housekeepingTask.findUnique({
+            where: { id: dto.housekeepingTaskId },
+            select: { id: true, status: true, accommodationUnitId: true },
+          })
+        : null;
+      if (dto.housekeepingTaskId && !task)
+        throw new NotFoundException('Housekeeping task not found');
+      if (task && !['PENDING', 'IN_PROGRESS'].includes(task.status))
+        throw new ConflictException(
+          'Materials cannot be changed for a completed or cancelled task',
+        );
+      if (
+        task &&
+        locations.some(
+          (location) =>
+            location.type === 'ROOM' &&
+            location.accommodationUnitId !== task.accommodationUnitId,
+        )
+      )
+        throw new BadRequestException(
+          'Housekeeping task does not match the selected room',
+        );
+      const ids = dto.lines.map((line) => line.materialId);
+      if (!ids.length || new Set(ids).size !== ids.length)
+        throw new BadRequestException(
+          'Each material may appear only once per movement',
+        );
+      await this.lockMaterials(tx, ids);
+      const materials = await tx.housekeepingMaterial.findMany({
+        where: { id: { in: ids } },
+        select: materialSelect,
+      });
+      if (materials.length !== ids.length)
+        throw new NotFoundException('Housekeeping material not found');
+      const changes = [];
+      for (const line of dto.lines) {
+        const material = materials.find(
+          (material) => material.id === line.materialId,
+        )!;
+        if (material.status !== 'ACTIVE')
+          throw new ConflictException(`Material ${material.sku} is inactive`);
+        const quantity = new Prisma.Decimal(line.quantity);
+        if (
+          !quantity.isFinite() ||
+          quantity.lte(0) ||
+          quantity.decimalPlaces() > 3 ||
+          quantity.gt('99999999999.999')
+        )
+          throw new BadRequestException(
+            'Use a positive quantity with at most 3 decimals',
+          );
+        if (dto.type === 'CONSUME' && material.kind !== 'CONSUMABLE')
+          throw new BadRequestException('Only consumables may be consumed');
+        if (dto.type === 'TRANSFER' && material.kind !== 'REUSABLE')
+          throw new BadRequestException(
+            'Only reusable materials may be transferred',
+          );
+        if (
+          material.kind === 'CONSUMABLE' &&
+          destination &&
+          ['LAUNDRY', 'MAINTENANCE'].includes(destination.type)
+        )
+          throw new BadRequestException(
+            'Consumables cannot be placed in laundry or maintenance',
+          );
+        const totals = this.materialTotals(material);
+        const sourceBalance = source
+          ? material.balances.find(
+              (balance) => balance.locationId === source.id,
+            )
+          : undefined;
+        if (source) {
+          const allocations =
+            await tx.housekeepingTaskMaterialAllocation.findMany({
+              where: {
+                materialId: material.id,
+                locationId: source.id,
+                quantity: { gt: 0 },
+              },
+              select: { id: true, housekeepingTaskId: true, quantity: true },
+            });
+          const own = task
+            ? allocations.find(
+                (allocation) => allocation.housekeepingTaskId === task.id,
+              )
+            : undefined;
+          if (
+            options.sourceAllocationId &&
+            own?.id !== options.sourceAllocationId
+          )
             throw new ConflictException(
-              'Idempotency key was used with different material movement details',
+              'Allocation does not belong to this task and location',
             );
-          }
-          return tx.housekeepingMaterialMovement.findUniqueOrThrow({
-            where: { id: existing.id },
-            select: movementSelect,
+          const reserved = allocations
+            .filter((allocation) => allocation.id !== own?.id)
+            .reduce(
+              (total, item) => total.add(item.quantity),
+              new Prisma.Decimal(0),
+            );
+          const available = (
+            sourceBalance?.quantity ?? new Prisma.Decimal(0)
+          ).sub(reserved);
+          if (
+            available.lt(quantity) ||
+            (options.sourceAllocationId && (!own || own.quantity.lt(quantity)))
+          )
+            throw new ConflictException({
+              statusCode: 409,
+              code: 'INVENTORY_QUANTITY_CONFLICT',
+              message: `Insufficient available quantity for ${material.sku}. Refresh stock and review the quantity.`,
+              materialId: material.id,
+              locationId: source.id,
+              availableQuantity: Prisma.Decimal.max(0, available).toString(),
+            });
+          if (own)
+            await tx.housekeepingTaskMaterialAllocation.update({
+              where: { id: own.id },
+              data: {
+                quantity: own.quantity.sub(
+                  Prisma.Decimal.min(quantity, own.quantity),
+                ),
+              },
+            });
+          await tx.housekeepingMaterialBalance.update({
+            where: {
+              materialId_locationId: {
+                materialId: material.id,
+                locationId: source.id,
+              },
+            },
+            data: { quantity: { decrement: quantity } },
           });
         }
-        const destination = await this.resolveDestination(tx, dto);
-        const materialIds = dto.lines.map((line) => line.materialId);
-        if (new Set(materialIds).size !== materialIds.length) {
-          throw new BadRequestException(
-            'Each material may appear only once per movement',
-          );
-        }
-        const sourceIds = dto.lines.flatMap((line) =>
-          line.sourceHoldingId ? [line.sourceHoldingId] : [],
-        );
-        const sourceLocations = sourceIds.length
-          ? await tx.housekeepingMaterialHolding.findMany({
-              where: { id: { in: sourceIds } },
-              select: { location: true, accommodationUnitId: true },
-            })
-          : [];
-        await this.lockRooms(
-          tx,
-          [
-            destination.accommodationUnitId,
-            ...sourceLocations
-              .filter((holding) => holding.location === 'ROOM')
-              .map((holding) => holding.accommodationUnitId),
-          ].filter((id): id is string => Boolean(id)),
-        );
-        if (dto.housekeepingTaskId)
-          await this.lockTask(tx, dto.housekeepingTaskId);
-        await this.lockMaterials(tx, materialIds);
-        const materials = await tx.housekeepingMaterial.findMany({
-          where: { id: { in: materialIds } },
-          select: materialSelect,
-        });
-        if (materials.length !== materialIds.length) {
-          throw new NotFoundException(
-            'One or more housekeeping materials not found',
-          );
-        }
-        const byId = new Map(
-          materials.map((material) => [material.id, material]),
-        );
-        for (const id of [...new Set(sourceIds)].sort()) {
-          await tx.$queryRaw(
-            Prisma.sql`SELECT id FROM housekeeping_material_holdings WHERE id = ${id}::uuid FOR UPDATE`,
-          );
-        }
-        const sources = sourceIds.length
-          ? await tx.housekeepingMaterialHolding.findMany({
-              where: { id: { in: sourceIds } },
-              select: holdingSelect,
-            })
-          : [];
-        const sourceById = new Map(
-          sources.map((holding) => [holding.id, holding]),
-        );
-        const destinationHoldingTaskId =
-          options.destinationHoldingTaskId !== undefined
-            ? options.destinationHoldingTaskId
-            : dto.type === 'TRANSFER' && destination.location !== 'ROOM'
-              ? null
-              : (dto.housekeepingTaskId ?? null);
-        const changes = dto.lines.map((line) => {
-          const material = byId.get(line.materialId)!;
-          if (material.status !== 'ACTIVE')
-            throw new ConflictException(`Material ${material.sku} is inactive`);
-          const quantity = new Prisma.Decimal(line.quantity);
-          const source = line.sourceHoldingId
-            ? sourceById.get(line.sourceHoldingId)
-            : undefined;
-          const needsSource = [
-            'TRANSFER',
-            'RETURN_TO_STOCK',
-            'CONSUME',
-            'DISPOSE',
-          ].includes(dto.type);
-          if (needsSource && !source)
-            throw new NotFoundException('Source material holding not found');
-          if (!needsSource && line.sourceHoldingId)
-            throw new BadRequestException(
-              'This movement cannot have a source holding',
-            );
-          if (source) {
-            if (source.materialId !== material.id)
-              throw new BadRequestException(
-                'Source holding belongs to a different material',
-              );
-            if (source.quantity.lt(quantity))
-              throw new ConflictException(
-                `Insufficient holding quantity for material ${material.sku}`,
-              );
-            if (
-              dto.sourceMovementId &&
-              dto.sourceMovementId !== source.originMovementId
-            )
-              throw new BadRequestException(
-                'Source holding does not belong to the specified original issue',
-              );
-            if (
-              destination.taskUnitId &&
-              source.location === 'ROOM' &&
-              destination.location !== 'ROOM' &&
-              destination.taskUnitId !== source.accommodationUnitId
-            )
-              throw new BadRequestException(
-                'Housekeeping task does not match the source room',
-              );
-          }
-          if (dto.type === 'CONSUME' && material.kind !== 'CONSUMABLE')
-            throw new BadRequestException(
-              'Only consumable materials may be consumed',
-            );
-          if (dto.type === 'TRANSFER' && material.kind !== 'REUSABLE')
-            throw new BadRequestException(
-              'Only reusable materials may be transferred',
-            );
-          if (
-            material.kind === 'CONSUMABLE' &&
-            (destination.location === 'LAUNDRY' ||
-              destination.location === 'MAINTENANCE')
-          )
-            throw new BadRequestException(
-              'Consumables cannot be placed in laundry or maintenance',
-            );
-          if (
-            source &&
-            dto.type === 'TRANSFER' &&
-            source.location === destination.location &&
-            source.accommodationUnitId === destination.accommodationUnitId &&
-            source.housekeepingTaskId === (dto.housekeepingTaskId ?? null)
-          )
-            throw new BadRequestException(
-              'Transfer destination must differ from the source holding',
-            );
-          const before = material.onHandQuantity;
-          const beforeInUse = material.inUseQuantity;
-          const after = ['ISSUE', 'ADJUSTMENT_OUT'].includes(dto.type)
-            ? before.sub(quantity)
-            : ['STOCK_IN', 'RETURN_TO_STOCK', 'ADJUSTMENT_IN'].includes(
-                  dto.type,
-                )
-              ? before.add(quantity)
-              : before;
-          const afterInUse =
-            dto.type === 'ISSUE'
-              ? beforeInUse.add(quantity)
-              : ['RETURN_TO_STOCK', 'CONSUME', 'DISPOSE'].includes(dto.type)
-                ? beforeInUse.sub(quantity)
-                : beforeInUse;
-          if (after.lt(0))
-            throw new ConflictException(
-              `Insufficient stock for material ${material.sku}`,
-            );
-          if (afterInUse.lt(0))
-            throw new ConflictException(
-              `In-use balance is inconsistent for material ${material.sku}`,
-            );
-          if (after.gt('99999999999.999') || afterInUse.gt('99999999999.999'))
+        if (destination) {
+          const current =
+            material.balances.find(
+              (balance) => balance.locationId === destination.id,
+            )?.quantity ?? new Prisma.Decimal(0);
+          if (current.add(quantity).gt('99999999999.999'))
             throw new ConflictException(
               'Material balance exceeds supported quantity',
             );
-          return {
-            material,
-            quantity,
-            before,
-            after,
-            beforeInUse,
-            afterInUse,
-            source,
-          };
+          await tx.housekeepingMaterialBalance.upsert({
+            where: {
+              materialId_locationId: {
+                materialId: material.id,
+                locationId: destination.id,
+              },
+            },
+            create: {
+              materialId: material.id,
+              locationId: destination.id,
+              quantity,
+            },
+            update: { quantity: { increment: quantity } },
+          });
+          if (
+            task &&
+            options.allocateToTask !== false &&
+            ['ROOM', 'GENERAL_USE'].includes(destination.type)
+          )
+            await tx.housekeepingTaskMaterialAllocation.upsert({
+              where: {
+                housekeepingTaskId_materialId_locationId: {
+                  housekeepingTaskId: task.id,
+                  materialId: material.id,
+                  locationId: destination.id,
+                },
+              },
+              create: {
+                housekeepingTaskId: task.id,
+                materialId: material.id,
+                locationId: destination.id,
+                quantity,
+              },
+              update: { quantity: { increment: quantity } },
+            });
+        }
+        const after = totals.onHand
+          .add(destination?.type === 'STOCKROOM' ? quantity : 0)
+          .sub(source?.type === 'STOCKROOM' ? quantity : 0);
+        const afterInUse = totals.inUse
+          .add(destination && destination.type !== 'STOCKROOM' ? quantity : 0)
+          .sub(source && source.type !== 'STOCKROOM' ? quantity : 0);
+        if (after.gt('99999999999.999') || afterInUse.gt('99999999999.999'))
+          throw new ConflictException(
+            'Material summary exceeds supported quantity',
+          );
+        changes.push({
+          materialId: material.id,
+          quantity,
+          beforeQuantity: totals.onHand,
+          afterQuantity: after,
+          beforeInUseQuantity: totals.inUse,
+          afterInUseQuantity: afterInUse,
         });
-        const origins = new Set(
-          changes.flatMap((change) =>
-            change.source ? [change.source.originMovementId] : [],
-          ),
-        );
-        const header = await tx.housekeepingMaterialMovement.create({
-          data: {
+      }
+      const header = await tx.housekeepingMaterialMovement.create({
+        data: {
+          type: dto.type,
+          housekeepingTaskId: dto.housekeepingTaskId ?? null,
+          reference: dto.reference ?? null,
+          reason: dto.reason ?? null,
+          idempotencyKey: dto.idempotencyKey,
+          idempotencyFingerprint: fingerprint,
+          createdByUserId: actor.sub,
+          lines: {
+            create: changes.map((change) => ({
+              ...change,
+              sourceLocationId: source?.id,
+              destinationLocationId: destination?.id,
+              sourceLocationSnapshot: source ? { ...source } : Prisma.JsonNull,
+              destinationLocationSnapshot: destination
+                ? { ...destination }
+                : Prisma.JsonNull,
+            })),
+          },
+        },
+        select: movementSelect,
+      });
+      await this.audit.record(
+        {
+          actorUserId: actor.sub,
+          action: 'HOUSEKEEPING_MATERIAL_MOVEMENT_POSTED',
+          targetType: 'HOUSEKEEPING_MATERIAL_MOVEMENT',
+          targetId: header.id,
+          details: {
             type: dto.type,
             housekeepingTaskId: dto.housekeepingTaskId ?? null,
-            sourceMovementId: origins.size === 1 ? [...origins][0] : null,
-            reference: dto.reference ?? null,
-            reason: dto.reason ?? null,
-            idempotencyKey: dto.idempotencyKey,
-            idempotencyFingerprint: fingerprint,
-            createdByUserId: actor.sub,
+            sourceLocationId: source?.id ?? null,
+            destinationLocationId: destination?.id ?? null,
+            lines: changes.map((change) => ({
+              materialId: change.materialId,
+              quantity: change.quantity.toString(),
+            })),
           },
-          select: { id: true },
-        });
-        for (const change of changes) {
-          let destinationHoldingId: string | null = null;
-          if (dto.type === 'ISSUE' || dto.type === 'TRANSFER') {
-            const holding = await tx.housekeepingMaterialHolding.create({
-              data: {
-                materialId: change.material.id,
-                originMovementId: change.source?.originMovementId ?? header.id,
-                quantity: change.quantity,
-                location: destination.location!,
-                accommodationUnitId: destination.accommodationUnitId,
-                housekeepingTaskId: destinationHoldingTaskId,
-              },
-              select: { id: true },
-            });
-            destinationHoldingId = holding.id;
-          }
-          if (change.source) {
-            await tx.housekeepingMaterialHolding.update({
-              where: { id: change.source.id },
-              data: { quantity: change.source.quantity.sub(change.quantity) },
-            });
-          }
-          await tx.housekeepingMaterialMovementLine.create({
-            data: {
-              movementId: header.id,
-              materialId: change.material.id,
-              quantity: change.quantity,
-              beforeQuantity: change.before,
-              afterQuantity: change.after,
-              beforeInUseQuantity: change.beforeInUse,
-              afterInUseQuantity: change.afterInUse,
-              sourceHoldingId: change.source?.id ?? null,
-              destinationHoldingId,
-            },
-          });
-          await tx.housekeepingMaterial.update({
-            where: { id: change.material.id },
-            data: {
-              onHandQuantity: change.after,
-              inUseQuantity: change.afterInUse,
-            },
-          });
-        }
-        const created = await tx.housekeepingMaterialMovement.findUniqueOrThrow(
-          {
-            where: { id: header.id },
-            select: movementSelect,
-          },
-        );
-        await this.audit.record(
-          {
-            actorUserId: actor.sub,
-            action: 'HOUSEKEEPING_MATERIAL_MOVEMENT_POSTED',
-            targetType: 'HOUSEKEEPING_MATERIAL_MOVEMENT',
-            targetId: created.id,
-            details: {
-              type: created.type,
-              housekeepingTaskId: created.housekeepingTaskId,
-              sourceMovementId: created.sourceMovementId,
-              lines: changes.map((change) => ({
-                materialId: change.material.id,
-                sku: change.material.sku,
-                quantity: change.quantity.toString(),
-                beforeQuantity: change.before.toString(),
-                afterQuantity: change.after.toString(),
-                beforeInUseQuantity: change.beforeInUse.toString(),
-                afterInUseQuantity: change.afterInUse.toString(),
-                sourceHoldingId: change.source?.id ?? null,
-                destination: dto.destination
-                  ? {
-                      location: destination.location,
-                      accommodationUnitId: destination.accommodationUnitId,
-                    }
-                  : null,
-              })),
-            },
-            context,
-          },
-          tx,
-        );
-        return created;
-      };
-      const movement =
-        database === this.prisma
-          ? await this.prisma.$transaction(operation, { timeout: 10000 })
-          : await operation(database);
-      return this.toMovementResponse(movement);
-    } catch (error: unknown) {
-      if (database === this.prisma && this.isUniqueConflict(error)) {
-        const existing =
-          await this.prisma.housekeepingMaterialMovement.findUnique({
-            where: { idempotencyKey: dto.idempotencyKey },
-            select: { id: true, idempotencyFingerprint: true },
-          });
-        if (existing) {
-          if (existing.idempotencyFingerprint !== fingerprint) {
-            throw new ConflictException(
-              'Idempotency key was used with different material movement details',
-            );
-          }
-          return this.getMovement(existing.id);
-        }
-      }
-      throw error;
-    }
+          context,
+        },
+        tx,
+      );
+      return header;
+    };
+    const record =
+      database === this.prisma
+        ? await this.prisma.$transaction(operation, { timeout: 20000 })
+        : await operation(database);
+    return this.toMovementResponse(record);
   }
 
-  private async resolveDestination(
-    tx: Prisma.TransactionClient,
+  private validateLocations(
     dto: CreateHousekeepingMaterialMovementDto,
-  ): Promise<{
-    location?: MaterialLocation;
-    accommodationUnitId: string | null;
-    taskUnitId: string | null;
-  }> {
-    const task = dto.housekeepingTaskId
-      ? await tx.housekeepingTask.findUnique({
-          where: { id: dto.housekeepingTaskId },
-          select: { accommodationUnitId: true, status: true },
-        })
-      : null;
-    if (dto.housekeepingTaskId && !task)
-      throw new NotFoundException('Housekeeping task not found');
+    source: LocationRecord | null,
+    destination: LocationRecord | null,
+  ) {
+    if (source?.id === destination?.id && source)
+      throw new BadRequestException('Source and destination must differ');
+    const rules: Record<string, [boolean, boolean]> = {
+      STOCK_IN: [false, true],
+      ADJUSTMENT_IN: [false, true],
+      ISSUE: [true, true],
+      TRANSFER: [true, true],
+      RETURN_TO_STOCK: [true, true],
+      CONSUME: [true, false],
+      DISPOSE: [true, false],
+      ADJUSTMENT_OUT: [true, false],
+    };
+    const [needsSource, needsDestination] = rules[dto.type];
+    if (
+      needsSource !== Boolean(source) ||
+      needsDestination !== Boolean(destination)
+    )
+      throw new BadRequestException(
+        'Select the required source and destination locations for this action',
+      );
     if (
       dto.type === 'ISSUE' &&
-      task &&
-      task.status !== 'PENDING' &&
-      task.status !== 'IN_PROGRESS'
+      (source?.type !== 'STOCKROOM' || destination?.type === 'STOCKROOM')
     )
-      throw new ConflictException(
-        'Materials cannot be newly issued to a completed or cancelled housekeeping task',
-      );
-    const needsDestination = dto.type === 'ISSUE' || dto.type === 'TRANSFER';
-    if (needsDestination !== Boolean(dto.destination))
       throw new BadRequestException(
-        needsDestination
-          ? 'Issue and transfer require a destination'
-          : 'This movement cannot have a destination',
+        'Issue supplies from the stockroom to a use location',
+      );
+    if (
+      dto.type === 'RETURN_TO_STOCK' &&
+      (source?.type === 'STOCKROOM' || destination?.type !== 'STOCKROOM')
+    )
+      throw new BadRequestException(
+        'Returns must move materials back to stockroom',
+      );
+    if (
+      ['STOCK_IN', 'ADJUSTMENT_IN'].includes(dto.type) &&
+      destination?.type !== 'STOCKROOM'
+    )
+      throw new BadRequestException('Incoming stock must go to stockroom');
+    if (
+      dto.type === 'TRANSFER' &&
+      (source?.type === 'STOCKROOM' || destination?.type === 'STOCKROOM')
+    )
+      throw new BadRequestException(
+        'Use issue or return for stockroom movements',
       );
     if (
       ['ADJUSTMENT_IN', 'ADJUSTMENT_OUT', 'DISPOSE'].includes(dto.type) &&
@@ -940,44 +1057,6 @@ export class HousekeepingInventoryService {
       throw new BadRequestException(
         'Adjustments and disposal require a reason',
       );
-    if (
-      !['TRANSFER', 'RETURN_TO_STOCK', 'CONSUME', 'DISPOSE'].includes(
-        dto.type,
-      ) &&
-      dto.sourceMovementId
-    )
-      throw new BadRequestException(
-        'Only holding movements may reference an original issue',
-      );
-    let accommodationUnitId: string | null = null;
-    if (dto.destination?.location === 'ROOM') {
-      accommodationUnitId =
-        dto.destination.accommodationUnitId ??
-        task?.accommodationUnitId ??
-        null;
-      if (!accommodationUnitId)
-        throw new BadRequestException(
-          'Room destinations require a unit or housekeeping task',
-        );
-      if (task && task.accommodationUnitId !== accommodationUnitId)
-        throw new BadRequestException(
-          'Housekeeping task does not match the destination room',
-        );
-      const unit = await tx.accommodationUnit.findUnique({
-        where: { id: accommodationUnitId },
-        select: { id: true },
-      });
-      if (!unit) throw new NotFoundException('Accommodation unit not found');
-    } else if (dto.destination?.accommodationUnitId) {
-      throw new BadRequestException(
-        'Only room destinations may specify an accommodation unit',
-      );
-    }
-    return {
-      location: dto.destination?.location,
-      accommodationUnitId,
-      taskUnitId: task?.accommodationUnitId ?? null,
-    };
   }
 
   private async resolveMaterialUnit(
@@ -1004,9 +1083,10 @@ export class HousekeepingInventoryService {
   private toMaterialResponse(
     record: MaterialRecord,
   ): HousekeepingMaterialResponseDto {
-    const stockState = record.onHandQuantity.eq(0)
+    const { onHand, inUse } = this.materialTotals(record);
+    const stockState = onHand.eq(0)
       ? 'OUT_OF_STOCK'
-      : record.onHandQuantity.lte(record.lowStockThreshold)
+      : onHand.lte(record.lowStockThreshold)
         ? 'LOW_STOCK'
         : 'IN_STOCK';
     return {
@@ -1022,12 +1102,11 @@ export class HousekeepingInventoryService {
         isActive: record.unit.isActive,
       },
       lowStockThreshold: record.lowStockThreshold.toString(),
-      onHandQuantity: record.onHandQuantity.toString(),
-      inUseQuantity: record.inUseQuantity.toString(),
-      holdings: record.holdings.map((holding) => ({
-        ...this.toHoldingReference(holding),
-        quantity: holding.quantity.toString(),
-      })),
+      onHandQuantity: onHand.toString(),
+      inUseQuantity: inUse.toString(),
+      balances: record.balances.map((balance) =>
+        this.toBalance(balance, record.taskAllocations),
+      ),
       stockState,
       status: record.status,
       createdAt: record.createdAt.toISOString(),
@@ -1042,7 +1121,6 @@ export class HousekeepingInventoryService {
       id: record.id,
       type: record.type,
       housekeepingTaskId: record.housekeepingTaskId,
-      sourceMovementId: record.sourceMovementId,
       reference: record.reference,
       reason: record.reason,
       createdBy: {
@@ -1065,42 +1143,45 @@ export class HousekeepingInventoryService {
         afterQuantity: line.afterQuantity.toString(),
         beforeInUseQuantity: line.beforeInUseQuantity.toString(),
         afterInUseQuantity: line.afterInUseQuantity.toString(),
-        sourceHolding: line.sourceHolding,
-        destinationHolding: line.destinationHolding,
+        sourceLocation: line.sourceLocationSnapshot as LocationRecord | null,
+        destinationLocation:
+          line.destinationLocationSnapshot as LocationRecord | null,
       })),
       createdAt: record.createdAt.toISOString(),
     };
   }
 
-  private toHoldingReference(holding: HoldingRecord) {
+  private toBalance(
+    balance: BalanceRecord,
+    allocations: Array<{ locationId: string; quantity: Prisma.Decimal }>,
+  ) {
+    const reserved = allocations
+      .filter((item) => item.locationId === balance.locationId)
+      .reduce((total, item) => total.add(item.quantity), new Prisma.Decimal(0));
     return {
-      id: holding.id,
-      originMovementId: holding.originMovementId,
-      location: holding.location,
-      accommodationUnitId: holding.accommodationUnitId,
-      accommodationUnit: holding.accommodationUnit,
-      housekeepingTaskId: holding.housekeepingTaskId,
+      id: balance.id,
+      quantity: balance.quantity.toString(),
+      availableQuantity: Prisma.Decimal.max(
+        0,
+        balance.quantity.sub(reserved),
+      ).toString(),
+      location: {
+        ...balance.location,
+        name: balance.location.accommodationUnit?.name ?? balance.location.name,
+      },
     };
   }
 
-  private toHoldingListResponse(record: HoldingListRecord) {
-    return {
-      id: record.id,
-      originMovementId: record.originMovementId,
-      material: {
-        id: record.material.id,
-        sku: record.material.sku,
-        name: record.material.name,
-        kind: record.material.kind,
-        unit: record.material.unit,
+  private materialTotals(record: MaterialRecord) {
+    return record.balances.reduce(
+      (totals, balance) => {
+        if (balance.location.type === 'STOCKROOM')
+          totals.onHand = totals.onHand.add(balance.quantity);
+        else totals.inUse = totals.inUse.add(balance.quantity);
+        return totals;
       },
-      quantity: record.quantity.toString(),
-      location: record.location,
-      accommodationUnitId: record.accommodationUnitId,
-      accommodationUnit: record.accommodationUnit,
-      housekeepingTaskId: record.housekeepingTaskId,
-      housekeepingTask: record.housekeepingTask,
-    };
+      { onHand: new Prisma.Decimal(0), inUse: new Prisma.Decimal(0) },
+    );
   }
 
   private toMaterialUnitResponse(
@@ -1135,8 +1216,8 @@ export class HousekeepingInventoryService {
       kind: record.kind,
       unitId: record.unitId,
       lowStockThreshold: record.lowStockThreshold.toString(),
-      onHandQuantity: record.onHandQuantity.toString(),
-      inUseQuantity: record.inUseQuantity.toString(),
+      onHandQuantity: this.materialTotals(record).onHand.toString(),
+      inUseQuantity: this.materialTotals(record).inUse.toString(),
       status: record.status,
     };
   }
@@ -1151,22 +1232,15 @@ export class HousekeepingInventoryService {
           actorUserId: actor.sub,
           type: dto.type,
           housekeepingTaskId: dto.housekeepingTaskId ?? null,
-          sourceMovementId: dto.sourceMovementId ?? null,
+          sourceLocationId: dto.sourceLocationId ?? null,
+          destinationLocationId: dto.destinationLocationId ?? null,
           reference: dto.reference ?? null,
           reason: dto.reason ?? null,
-          destination: dto.destination
-            ? {
-                location: dto.destination.location,
-                accommodationUnitId:
-                  dto.destination.accommodationUnitId ?? null,
-              }
-            : null,
           lines: [...dto.lines]
             .sort((a, b) => a.materialId.localeCompare(b.materialId))
             .map((line) => ({
               materialId: line.materialId,
               quantity: new Prisma.Decimal(line.quantity).toString(),
-              sourceHoldingId: line.sourceHoldingId ?? null,
             })),
         }),
       )

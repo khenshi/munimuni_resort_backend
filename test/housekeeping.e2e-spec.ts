@@ -94,7 +94,7 @@ describe('Housekeeping routes (e2e)', () => {
       blockers: [],
       materials: [],
       roomTargets: [],
-      roomHoldings: [],
+      roomBalances: [],
     });
     housekeeping.completionPreview.mockResolvedValue({
       taskId: HOUSEKEEPING_TASK_EXAMPLE.id,
@@ -102,7 +102,7 @@ describe('Housekeeping routes (e2e)', () => {
       status: 'IN_PROGRESS',
       canComplete: true,
       blockers: [],
-      outstandingHoldings: [],
+      outstandingAllocations: [],
     });
     housekeeping.roomInventory.mockResolvedValue({
       accommodationUnit: HOUSEKEEPING_TASK_EXAMPLE.accommodationUnit,

@@ -93,6 +93,42 @@ export async function seedFoundation(
     create: { id: 1, checkoutHoldMinutes: 10 },
   });
 
+  for (const type of [
+    'STOCKROOM',
+    'LAUNDRY',
+    'MAINTENANCE',
+    'GENERAL_USE',
+  ] as const) {
+    await transaction.housekeepingInventoryLocation.upsert({
+      where: { key: type },
+      create: {
+        key: type,
+        type,
+        name: {
+          STOCKROOM: 'Stockroom',
+          LAUNDRY: 'Laundry',
+          MAINTENANCE: 'Maintenance',
+          GENERAL_USE: 'General use',
+        }[type],
+      },
+      update: {},
+    });
+  }
+  const rooms = await transaction.accommodationUnit.findMany({
+    select: { id: true, name: true },
+  });
+  for (const room of rooms)
+    await transaction.housekeepingInventoryLocation.upsert({
+      where: { key: `ROOM:${room.id}` },
+      create: {
+        key: `ROOM:${room.id}`,
+        type: 'ROOM',
+        name: room.name,
+        accommodationUnitId: room.id,
+      },
+      update: { name: room.name },
+    });
+
   for (const unit of housekeepingMaterialUnits) {
     await transaction.housekeepingMaterialUnit.upsert({
       where: { code: unit.code },
