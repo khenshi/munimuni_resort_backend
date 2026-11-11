@@ -69,7 +69,6 @@ const reviewSelect = {
       contactFirstName: true,
       contactLastName: true,
       contactEmail: true,
-      ...bookingFinancialSelect,
       totalAmount: true,
       requiredDepositAmount: true,
     },
@@ -135,16 +134,19 @@ export class PaymentSubmissionReviewService {
     query: ListPaymentSubmissionsQueryDto,
   ): Promise<StaffPaymentSubmissionListResponseDto> {
     const where = { status: query.status };
-    const [records, total] = await this.prisma.$transaction([
-      this.prisma.paymentSubmission.findMany({
-        where,
-        select: reviewSelect,
-        orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
-      }),
-      this.prisma.paymentSubmission.count({ where }),
-    ]);
+    const [records, total] = await this.prisma.$transaction(
+      [
+        this.prisma.paymentSubmission.findMany({
+          where,
+          select: reviewSelect,
+          orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
+          skip: (query.page - 1) * query.limit,
+          take: query.limit,
+        }),
+        this.prisma.paymentSubmission.count({ where }),
+      ],
+      { timeout: 10_000 },
+    );
     return {
       data: records.map((record) => this.toResponse(record)),
       pagination: {

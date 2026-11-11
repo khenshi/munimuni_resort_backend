@@ -25,6 +25,7 @@ Start with the repository-wide [agent instructions](../AGENTS.md) and the
 - [Local media](./guides/local-media.md) — persistent local images, protected expiring proof access, and provider configuration
 - [Local email](./guides/local-email.md) — disabled offline delivery, unavailable OTP workflows, and local staff notifications
 - [Development setup](./guides/development-setup.md) — clone all repositories and run online or offline development
+- [Docker development quick guide](./guides/docker-development.md) — short Docker setup, migration, seed, and daily commands
 - [Local Docker deployment](./guides/local-deployment.md) — one-device startup, persistent volumes, frontend origins, and recovery commands
 - [Plan archives](./plans/archives/README.md) — completed milestones and
   historical plans

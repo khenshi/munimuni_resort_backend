@@ -143,6 +143,13 @@ For amendments:
 
 - Always present `FULL` and `DOWNPAYMENT` as explicit choices when both are
   available. The saved booking deposit percentage determines the downpayment.
+- For `DOWNPAYMENT`, the server requires only the configured downpayment
+  percentage of the revised booking amount, less payments already available.
+  A confirmed amendment can still have a balance due; check-in remains blocked
+  until the booking is fully settled.
+- An amendment must change at least one booking or pricing value. A preview
+  with no effective change is rejected with `409`; do not submit an unchanged
+  booking as an amendment.
 - Send `refundTiming` only when the preview returns refund timing choices.
   `NOW` means staff may record the refund immediately; `CHECK_IN_DAY` returns
   a later `refundDueAt` on the saved settlement.
@@ -376,6 +383,21 @@ Content-Type: application/json
 Do not expose `internalReason` to the customer. Return or display only the
 guest-safe message.
 
+Staff may use the same reject route to cancel an open request that is blocking
+the booking, including an amendment in `AWAITING_PAYMENT`. The backend releases
+any temporary amendment inventory hold and records the request as `REJECTED`;
+the original booking remains unchanged. A `REVISION_HOLD` in
+`AWAITING_CONTACT` is cancelled through:
+
+```http
+POST /reservations/:reservationId/revision-hold/:changeId/dismiss
+Authorization: Bearer <staff-access-token>
+Content-Type: application/json
+```
+
+Both actions require an internal reason and a guest-safe message. They do not
+cancel the reservation itself.
+
 ### 3. Review payment proof for a gated amendment
 
 Booking-change payment proof uses the shared staff payment-review queue; there
@@ -493,6 +515,7 @@ authorization headers, idempotency fingerprints, or internal staff reasons.
 
 - [ ] Settings UI reads and updates all booking-management policy fields.
 - [ ] Request queue supports filtering, detail, approval, rejection, and
+      cancellation of payment/contact-blocked requests and
       permission failures.
 - [ ] Fee quotes accept version `2` and all current booking-change statuses.
 - [ ] Payment-gated amendments are clearly linked to their payment submission.

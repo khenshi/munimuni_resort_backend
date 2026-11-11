@@ -408,6 +408,71 @@ export class BookingManagementService {
       policy: { fullPaymentRequired: true, dayTourDailyCapacity: 1 },
     });
   }
+  private amendmentComparable(snapshot: BookingPaymentSnapshot) {
+    return {
+      schedule: snapshot.schedule ?? null,
+      package: {
+        ...snapshot.package,
+        inclusions: [...snapshot.package.inclusions].sort(
+          (a, b) => a.position - b.position,
+        ),
+        accommodationRequirements: [
+          ...snapshot.package.accommodationRequirements,
+        ].sort((a, b) =>
+          `${a.accommodationTypeId}:${a.quantity}`.localeCompare(
+            `${b.accommodationTypeId}:${b.quantity}`,
+          ),
+        ),
+      },
+      stay: snapshot.stay,
+      contact: snapshot.contact,
+      specialRequests: snapshot.specialRequests,
+      extras: [...snapshot.extras].sort((a, b) => a.id.localeCompare(b.id)),
+      pricing: {
+        chargedEntranceGuestCount: snapshot.pricing.chargedEntranceGuestCount,
+        packageSubtotal: snapshot.pricing.packageSubtotal,
+        entranceSubtotal: snapshot.pricing.entranceSubtotal,
+        extrasSubtotal: snapshot.pricing.extrasSubtotal,
+        voucher: snapshot.pricing.voucher ?? null,
+        discountAmount: snapshot.pricing.discountAmount ?? '0.00',
+        discountAllocations: [
+          ...(snapshot.pricing.discountAllocations ?? []),
+        ].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+        totalAmount: snapshot.pricing.totalAmount,
+      },
+    };
+  }
+  private assertAmendmentHasChanges(
+    booking: Booking,
+    proposal: BookingPaymentSnapshot,
+  ) {
+    const current = this.amendmentComparable(this.snapshot(booking));
+    const proposed = this.amendmentComparable(proposal);
+    if (JSON.stringify(current) === JSON.stringify(proposed))
+      throw new ConflictException(
+        'Amendment must include at least one booking change',
+      );
+  }
+  private amendmentNeedsInventoryHold(
+    booking: Booking,
+    proposal: BookingPaymentSnapshot,
+  ) {
+    const current = this.snapshot(booking);
+    const inventory = (snapshot: BookingPaymentSnapshot) => ({
+      startDate: snapshot.stay.startDate,
+      endDate: snapshot.stay.endDate,
+      accommodationRequirements: [
+        ...snapshot.package.accommodationRequirements,
+      ].sort((a, b) =>
+        `${a.accommodationTypeId}:${a.quantity}`.localeCompare(
+          `${b.accommodationTypeId}:${b.quantity}`,
+        ),
+      ),
+    });
+    return (
+      JSON.stringify(inventory(current)) !== JSON.stringify(inventory(proposal))
+    );
+  }
   historySnapshot(b: Booking) {
     return {
       ...this.snapshot(b),
@@ -628,23 +693,24 @@ export class BookingManagementService {
       Date.now() + settings.bookingChangePaymentWindowMinutes * 60_000,
     );
     await this.allocation(tx, b, snapshot, false, true);
-    const unitIds = await this.reservations.selectUnitsForSnapshot(
-      tx,
-      snapshot,
-      b.id,
-    );
-    if (unitIds === null)
-      throw new ConflictException('No matching units are available');
-    if (unitIds.length)
-      await tx.reservationUnitAssignment.createMany({
-        data: unitIds.map((accommodationUnitId) => ({
-          accommodationUnitId,
-          bookingChangeId: c.id,
-          startDate: new Date(snapshot.stay.startDate),
-          endDate: new Date(snapshot.stay.endDate),
-          blocksAvailability: true,
-        })),
-      });
+    if (this.amendmentNeedsInventoryHold(b, snapshot)) {
+      const unitIds = await this.reservations.selectUnitsForSnapshot(
+        tx,
+        snapshot,
+      );
+      if (unitIds === null)
+        throw new ConflictException('No matching units are available');
+      if (unitIds.length)
+        await tx.reservationUnitAssignment.createMany({
+          data: unitIds.map((accommodationUnitId) => ({
+            accommodationUnitId,
+            bookingChangeId: c.id,
+            startDate: new Date(snapshot.stay.startDate),
+            endDate: new Date(snapshot.stay.endDate),
+            blocksAvailability: true,
+          })),
+        });
+    }
     const approved = await tx.bookingChange.update({
       where: { id: c.id },
       data: {
@@ -710,13 +776,20 @@ export class BookingManagementService {
     const payable = snapshot
       ? this.payable(b).sub(b.totalAmount).add(snapshot.pricing.totalAmount)
       : new Prisma.Decimal(0);
+    const paymentOption = snapshot?.policy.fullPaymentRequired
+      ? 'FULL'
+      : 'DOWNPAYMENT';
     return quoteBookingFee(
       kind,
       configured,
       calculatePaymentSummary(b).netPaidAmount.sub(this.owed(b)),
       payable,
-      snapshot?.policy.fullPaymentRequired ? 'FULL' : 'DOWNPAYMENT',
-      b.depositPercentage ?? snapshot?.policy.downpaymentPercentage ?? 100,
+      paymentOption,
+      paymentOption === 'FULL'
+        ? 100
+        : (snapshot?.policy.downpaymentPercentage ??
+            b.depositPercentage ??
+            100),
     );
   }
   submissionEligibility(
@@ -782,12 +855,14 @@ export class BookingManagementService {
           const d = dto.details!;
           if (b.bookingType === 'ADVANCE_RESERVATION' && !d.email)
             throw new BadRequestException('Contact email is required');
+          const paymentOption =
+            dto.paymentOption ?? (managementToken ? 'FULL' : 'DOWNPAYMENT');
           const prepared = await this.reservations.preparePaymentRequest(
             tx,
             {
               ...d,
               email: d.email ?? undefined,
-              paymentOption: dto.paymentOption ?? 'FULL',
+              paymentOption,
             },
             this.snapshot(b),
             { voucherAudience: managementToken ? 'PUBLIC' : 'STAFF' },
@@ -796,13 +871,16 @@ export class BookingManagementService {
             ...prepared.snapshot,
             policy: {
               ...prepared.snapshot.policy,
-              fullPaymentRequired: (dto.paymentOption ?? 'FULL') === 'FULL',
+              fullPaymentRequired: paymentOption === 'FULL',
               downpaymentPercentage:
-                b.depositPercentage ??
-                prepared.snapshot.policy.downpaymentPercentage ??
-                100,
+                paymentOption === 'FULL'
+                  ? undefined
+                  : (prepared.snapshot.policy.downpaymentPercentage ??
+                    b.depositPercentage ??
+                    100),
             },
           });
+          this.assertAmendmentHasChanges(b, snapshot);
           this.validateOccupants(b, snapshot);
           const today = new Date(Date.now() + 28800000)
             .toISOString()
@@ -832,7 +910,7 @@ export class BookingManagementService {
           net,
           payable,
           snapshot?.policy.fullPaymentRequired ? 'FULL' : 'DOWNPAYMENT',
-          b.depositPercentage ?? snapshot?.policy.downpaymentPercentage ?? 100,
+          snapshot?.policy.downpaymentPercentage ?? b.depositPercentage ?? 100,
         );
         const submissionEligibility = this.submissionEligibility(
           b,
@@ -939,6 +1017,11 @@ export class BookingManagementService {
           'Booking already has an unresolved request',
         );
       const p = await this.getPreview(tx, b, dto.previewToken, true);
+      if (p.kind === 'AMENDMENT')
+        this.assertAmendmentHasChanges(
+          b,
+          bookingPaymentSnapshotSchema.parse(p.proposal),
+        );
       if (dto.acknowledgeFees !== true || !p.feeQuote)
         throw new BadRequestException(
           'A fresh fee quote and explicit acknowledgement are required',
@@ -1586,6 +1669,15 @@ export class BookingManagementService {
               throw new ConflictException('Idempotency key was reused');
             return this.response(tx, previous, true);
           }
+          if (
+            !owner &&
+            (await tx.bookingChange.count({
+              where: { reservationId: b.id, status: { in: openStatuses } },
+            }))
+          )
+            throw new ConflictException(
+              'Booking already has an unresolved request',
+            );
           let c: BookingChange;
           if (owner) {
             c = await tx.bookingChange.findUniqueOrThrow({
@@ -1681,6 +1773,7 @@ export class BookingManagementService {
             c.kind === 'AMENDMENT'
               ? bookingPaymentSnapshotSchema.parse(c.proposal)
               : null;
+          if (snapshot) this.assertAmendmentHasChanges(b, snapshot);
           if (snapshot && snapshot.stay.guestCount < b.occupants.length)
             throw new ConflictException(
               'Correct occupants before reducing guest count',

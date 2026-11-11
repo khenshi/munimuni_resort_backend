@@ -100,6 +100,34 @@ describe('PaymentSubmissionReviewService', () => {
     );
   });
 
+  it('lists submissions without loading reservation financial histories', async () => {
+    database.$transaction.mockResolvedValue([[reviewRecord], 1]);
+
+    const result = await service.findAll({
+      status: 'PENDING',
+      page: 1,
+      limit: 1,
+    });
+
+    expect(result.pagination.total).toBe(1);
+    expect(database.$transaction).toHaveBeenCalledWith(expect.any(Array), {
+      timeout: 10_000,
+    });
+    const calls = database.paymentSubmission.findMany.mock
+      .calls as unknown as Array<
+      [{ select: { reservation: { select: Record<string, unknown> } } }]
+    >;
+    const args = calls[0]?.[0];
+    if (!args) throw new Error('Expected payment submission query');
+    expect(args.select.reservation.select).not.toHaveProperty(
+      'additionalCharges',
+    );
+    expect(args.select.reservation.select).not.toHaveProperty(
+      'financialAdjustments',
+    );
+    expect(args.select.reservation.select).not.toHaveProperty('settlements');
+  });
+
   it('atomically approves a pending claim and creates one verified payment', async () => {
     database.paymentSubmission.findUnique
       .mockResolvedValueOnce({ reservationId })

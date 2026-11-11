@@ -582,6 +582,23 @@ describe('Booking management workflow', () => {
     ).rejects.toThrow('after request');
     expect(cases[0].status).toBe('PENDING');
   });
+  it('rejects a direct amendment while another change is unresolved', async () => {
+    tx.bookingChange.count.mockResolvedValue(1);
+
+    await expect(
+      service.apply(
+        id,
+        null,
+        {
+          ...decision(),
+          agreedRefundAmount: '0.00',
+        },
+        staffId,
+        'AMENDMENT',
+      ),
+    ).rejects.toThrow('unresolved request');
+    expect(tx.bookingChange.create).not.toHaveBeenCalled();
+  });
   it('honors a cheaper staff amendment with no fee', async () => {
     const proposal = service.snapshot(b);
     proposal.pricing.totalAmount = '700.00';
@@ -620,17 +637,14 @@ describe('Booking management workflow', () => {
       tx.reservationAccommodationRequirement.deleteMany,
     ).toHaveBeenCalled();
   });
-  it.each([
-    ['700.00', '200.00'],
-    ['1000.00', '0.00'],
-  ])(
+  it.each([['700.00', '200.00']])(
     'assesses the saved guest change fee for revised price %s',
     async (price, refund) => {
       const proposal = service.snapshot(b);
       proposal.pricing.totalAmount = price;
       proposal.pricing.packageSubtotal = price;
-      proposal.policy.fullPaymentRequired = false;
-      proposal.policy.downpaymentPercentage = 50;
+      proposal.policy.fullPaymentRequired = true;
+      proposal.policy.downpaymentPercentage = undefined;
       cases = [
         change({
           kind: 'AMENDMENT',
@@ -641,8 +655,8 @@ describe('Booking management workflow', () => {
             decimal('100'),
             decimal('1000'),
             decimal(price),
-            'DOWNPAYMENT',
-            50,
+            'FULL',
+            100,
           ),
         }),
       ];
@@ -696,12 +710,8 @@ describe('Booking management workflow', () => {
     expect(result.paymentFullAmount).toBe('300.00');
     expect(tx.reservation.update).not.toHaveBeenCalled();
     expect(tx.reservationUnitAssignment.createMany).not.toHaveBeenCalled();
-    expect(reservations.selectUnitsForSnapshot).toHaveBeenCalledWith(
-      tx,
-      proposal,
-      id,
-    );
-    await service.close(
+    expect(reservations.selectUnitsForSnapshot).not.toHaveBeenCalled();
+    const rejected = await service.close(
       changeId,
       {
         internalReason: 'Payment was rejected',
@@ -709,6 +719,7 @@ describe('Booking management workflow', () => {
       },
       staffId,
     );
+    expect(rejected.status).toBe('REJECTED');
     expect(tx.reservationUnitAssignment.deleteMany).toHaveBeenCalledWith({
       where: { bookingChangeId: changeId },
     });
@@ -834,6 +845,28 @@ describe('Booking management workflow', () => {
       staffId,
     );
     expect(cases[0].status).toBe('AWAITING_CONTACT');
+    expect(b.status).toBe('CONFIRMED');
+    expect(tx.reservation.update).not.toHaveBeenCalled();
+  });
+  it('dismisses an awaiting-contact hold without changing the booking', async () => {
+    const hold = change({
+      kind: 'REVISION_HOLD',
+      source: 'STAFF',
+      status: 'AWAITING_CONTACT',
+    });
+    cases = [hold];
+
+    const dismissed = await service.dismissHold(
+      id,
+      hold.id,
+      {
+        internalReason: 'Guest contact is no longer needed',
+        guestMessage: 'The contact hold has been cancelled.',
+      },
+      staffId,
+    );
+
+    expect(dismissed.status).toBe('REJECTED');
     expect(b.status).toBe('CONFIRMED');
     expect(tx.reservation.update).not.toHaveBeenCalled();
   });
@@ -987,6 +1020,147 @@ describe('Booking management workflow', () => {
     );
     expect(db.$transaction).not.toHaveBeenCalled();
   });
+  it('rejects an amendment preview that does not change the booking', async () => {
+    b.depositPercentage = 50;
+    const proposal = service.snapshot(b);
+    reservations.preparePaymentRequest.mockResolvedValue({
+      snapshot: proposal,
+      available: true,
+      checkoutHoldMinutes: 10,
+    });
+
+    await expect(
+      service.preview(id, {
+        kind: 'AMENDMENT',
+        details: {
+          packageId,
+          startDate: '2030-01-01',
+          endDate: '2030-01-02',
+          guestCount: 2,
+          firstName: 'Guest',
+          lastName: 'Person',
+          email: 'guest@example.com',
+          phone: '+639171234567',
+          selectedExtras: [],
+          specialRequests: null,
+          voucherCode: null,
+        },
+      }),
+    ).rejects.toThrow('at least one booking change');
+    expect(tx.bookingChangePreview.create).not.toHaveBeenCalled();
+  });
+  it('uses the saved downpayment threshold for direct staff amendments', async () => {
+    b.depositPercentage = 50;
+    b.payments[0].amount = decimal('600');
+    const proposal = service.snapshot(b);
+    proposal.pricing.totalAmount = '1200.00';
+    proposal.pricing.packageSubtotal = '1200.00';
+    reservations.preparePaymentRequest.mockResolvedValue({
+      snapshot: proposal,
+      available: true,
+      checkoutHoldMinutes: 10,
+    });
+
+    const result = await service.preview(id, {
+      kind: 'AMENDMENT',
+      details: {
+        packageId,
+        startDate: '2030-01-01',
+        endDate: '2030-01-02',
+        guestCount: 2,
+        firstName: 'Guest',
+        lastName: 'Person',
+        email: 'guest@example.com',
+        phone: '+639171234567',
+        selectedExtras: [],
+        specialRequests: null,
+        voucherCode: null,
+      },
+    });
+
+    expect(result.paymentOption).toBe('DOWNPAYMENT');
+    expect(result.paymentShortfall).toBe('0.00');
+  });
+  it('uses the selected downpayment threshold even when the booking was fully paid', async () => {
+    b.depositPercentage = 100;
+    const proposal = service.snapshot(b);
+    proposal.policy.downpaymentPercentage = 50;
+    proposal.pricing.totalAmount = '1200.00';
+    proposal.pricing.packageSubtotal = '1200.00';
+    reservations.preparePaymentRequest.mockResolvedValue({
+      snapshot: proposal,
+      available: true,
+      checkoutHoldMinutes: 10,
+    });
+
+    const result = await service.preview(id, {
+      kind: 'AMENDMENT',
+      paymentOption: 'DOWNPAYMENT',
+      details: {
+        packageId,
+        startDate: '2030-01-01',
+        endDate: '2030-01-02',
+        guestCount: 2,
+        firstName: 'Guest',
+        lastName: 'Person',
+        email: 'guest@example.com',
+        phone: '+639171234567',
+        selectedExtras: [],
+        specialRequests: null,
+        voucherCode: null,
+      },
+    });
+
+    expect(result.paymentOption).toBe('DOWNPAYMENT');
+    expect(result.depositPercentage).toBe(50);
+    expect(result.paymentShortfall).toBe('0.00');
+    expect(result.requiredPayment).toBe('600.00');
+  });
+  it.each(['FULL', 'DOWNPAYMENT'] as const)(
+    'preserves the full-paid booking threshold for a %s amendment',
+    async (paymentOption) => {
+      b.depositPercentage = 100;
+      const proposal = service.snapshot(b);
+      proposal.policy.downpaymentPercentage = 50;
+      proposal.pricing.totalAmount = '1200.00';
+      proposal.pricing.packageSubtotal = '1200.00';
+      reservations.preparePaymentRequest.mockResolvedValue({
+        snapshot: proposal,
+        available: true,
+        checkoutHoldMinutes: 10,
+      });
+      settings.get.mockResolvedValue({
+        dayTourDailyCapacity: 100,
+        bookingChangePaymentWindowMinutes: 30,
+      });
+
+      const result = await service.preview(id, {
+        kind: 'AMENDMENT',
+        paymentOption,
+        details: {
+          packageId,
+          startDate: '2030-01-01',
+          endDate: '2030-01-02',
+          guestCount: 2,
+          firstName: 'Guest',
+          lastName: 'Person',
+          email: 'guest@example.com',
+          phone: '+639171234567',
+          selectedExtras: [],
+          specialRequests: null,
+          voucherCode: null,
+        },
+      });
+
+      expect(result.proposal?.policy.downpaymentPercentage).toBe(
+        paymentOption === 'FULL' ? undefined : 50,
+      );
+      expect(result.paymentShortfall).toBe(
+        paymentOption === 'FULL' ? '200.00' : '0.00',
+      );
+      expect(result.fullPaymentAmount).toBe('200.00');
+    },
+  );
   it('validates required reasons and decimal refund inputs', () => {
     expect(() =>
       DirectBookingChangeDto.schema.parse({

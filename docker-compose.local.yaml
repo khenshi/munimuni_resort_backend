@@ -15,6 +15,7 @@ x-api-environment: &api-environment
   DATABASE_PROVIDER: postgres
   DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in docker/local.env}
   DIRECT_URL: ${DIRECT_URL:?Set DIRECT_URL in docker/local.env}
+  TEST_DATABASE_RESET_TARGET: ${TEST_DATABASE_RESET_TARGET:-postgres/munimuni_local}
   JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in docker/local.env}
   JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET in docker/local.env}
   JWT_ACCESS_TTL_SECONDS: ${JWT_ACCESS_TTL_SECONDS:-900}
@@ -31,10 +32,13 @@ x-api-environment: &api-environment
   EMAIL_PROVIDER: disabled
   BOOKING_CHANGES_ENABLED: ${BOOKING_CHANGES_ENABLED:-true}
   BOOKING_MANAGEMENT_SECRET: ${BOOKING_MANAGEMENT_SECRET:?Set BOOKING_MANAGEMENT_SECRET in docker/local.env}
-  MEDIA_PROVIDER: local
-  LOCAL_MEDIA_DIRECTORY: /app/.local-media
+  MEDIA_PROVIDER: ${MEDIA_PROVIDER:-local}
+  LOCAL_MEDIA_DIRECTORY: ${LOCAL_MEDIA_DIRECTORY:-/app/.local-media}
   LOCAL_MEDIA_PUBLIC_ORIGIN: ${LOCAL_MEDIA_PUBLIC_ORIGIN:-http://localhost:3100}
-  LOCAL_MEDIA_SIGNING_SECRET: ${LOCAL_MEDIA_SIGNING_SECRET:?Set LOCAL_MEDIA_SIGNING_SECRET in docker/local.env}
+  LOCAL_MEDIA_SIGNING_SECRET: ${LOCAL_MEDIA_SIGNING_SECRET:-}
+  CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+  CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+  CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
 
 x-bootstrap-environment: &bootstrap-environment
   BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:?Set BOOTSTRAP_ADMIN_EMAIL in docker/local.env}
@@ -67,7 +71,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    command: ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed"]
+    command: ["sh", "-c", "npm run prisma:migrate:deploy && npm run prisma:seed"]
     restart: "no"
 
   api:

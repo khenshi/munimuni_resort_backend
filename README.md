@@ -23,6 +23,8 @@ online database and the one-device offline Docker profile:
 
 [Development setup guide](./docs/guides/development-setup.md)
 
+For the short Docker command list, see the [Docker development quick guide](./docs/guides/docker-development.md).
+
 ### Backend-only online setup
 
 ```bash

@@ -1,0 +1,72 @@
+services:
+  api-init:
+    volumes:
+      - .:/app
+      - api-node-modules:/app/node_modules
+      - api-generated:/app/src/generated/prisma
+      - media-data:/app/.local-media
+    command: ["sh", "-c", "npm run prisma:generate && npm run prisma:migrate:deploy && npm run prisma:seed"]
+
+  api:
+    environment:
+      CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "1000"
+    volumes:
+      - .:/app
+      - api-node-modules:/app/node_modules
+      - api-generated:/app/src/generated/prisma
+      - media-data:/app/.local-media
+    command: ["sh", "-c", "npm run prisma:generate && npm run start:dev"]
+
+  customer-frontend:
+    build:
+      context: ${CUSTOMER_FRONTEND_DIR:-../munimuni_resort_booking}
+      dockerfile_inline: |
+        FROM node:22-bookworm-slim
+        WORKDIR /app
+        COPY package*.json ./
+        RUN npm install --global npm@10.9.2 && npm ci
+        COPY . .
+        EXPOSE 80
+    environment:
+      VITE_API_BASE_URL: ${CUSTOMER_API_BASE_URL:-http://localhost:3100/api/v1}
+      CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "1000"
+    volumes:
+      - ${CUSTOMER_FRONTEND_DIR:-../munimuni_resort_booking}:/app
+      - customer-node-modules:/app/node_modules
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "80"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:80/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+
+  staff-frontend:
+    build:
+      context: ${ADMIN_FRONTEND_DIR:-../munimuni-resort-admin}
+      dockerfile_inline: |
+        FROM node:22-bookworm-slim
+        WORKDIR /app
+        COPY package*.json ./
+        RUN npm install --global npm@10.9.2 && npm ci
+        COPY . .
+        EXPOSE 3200
+    environment:
+      NODE_ENV: development
+      NEXT_TELEMETRY_DISABLED: "1"
+      WATCHPACK_POLLING: "true"
+      WATCHPACK_POLLING_INTERVAL: "1000"
+    volumes:
+      - ${ADMIN_FRONTEND_DIR:-../munimuni-resort-admin}:/app
+      - staff-node-modules:/app/node_modules
+    command: ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
+
+volumes:
+  api-node-modules:
+  api-generated:
+  customer-node-modules:
+  staff-node-modules:
