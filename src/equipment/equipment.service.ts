@@ -410,8 +410,9 @@ export class EquipmentService {
         return this.toAssetResponse(record);
       });
     } catch (error: unknown) {
-      this.throwIfUniqueConflict(
+      this.throwIfUniqueConflictOnField(
         error,
+        'code',
         'Equipment asset code is already in use',
       );
       throw error;
@@ -557,8 +558,9 @@ export class EquipmentService {
         return this.toAssetResponse(after);
       });
     } catch (error: unknown) {
-      this.throwIfUniqueConflict(
+      this.throwIfUniqueConflictOnField(
         error,
+        'code',
         'Equipment asset code is already in use',
       );
       throw error;
@@ -732,5 +734,18 @@ export class EquipmentService {
 
   private throwIfUniqueConflict(error: unknown, message: string): void {
     if (this.isUniqueConflict(error)) throw new ConflictException(message);
+  }
+
+  private throwIfUniqueConflictOnField(
+    error: unknown,
+    field: string,
+    message: string,
+  ): void {
+    if (
+      this.isUniqueConflict(error) &&
+      this.uniqueConflictMentions(error, field)
+    ) {
+      throw new ConflictException(message);
+    }
   }
 }

@@ -395,6 +395,68 @@ describe('EquipmentService', () => {
     ).rejects.toThrow('Return rented');
     expect(database.equipmentAsset.update).not.toHaveBeenCalled();
   });
+  it('allows an asset edit that keeps its existing code', async () => {
+    const record = {
+      id: resourceId,
+      code: 'KAYAK-001',
+      condition: 'GOOD',
+      status: 'AVAILABLE',
+      notes: null,
+      equipmentType: {
+        id: resourceId,
+        name: 'Single Kayak',
+        trackingMode: 'INDIVIDUAL',
+        status: 'ACTIVE',
+        images: [],
+      },
+      createdAt: new Date('2026-08-21T08:00:00.000Z'),
+      updatedAt: new Date('2026-08-21T08:00:00.000Z'),
+    };
+    database.equipmentAsset.findUnique.mockResolvedValue(record);
+    database.equipmentAsset.update.mockResolvedValue({
+      ...record,
+      notes: 'Near the launch dock',
+    });
+
+    await expect(
+      service.updateAsset(
+        actor,
+        resourceId,
+        { code: 'KAYAK-001', notes: 'Near the launch dock' },
+        context,
+      ),
+    ).resolves.toMatchObject({
+      code: 'KAYAK-001',
+      notes: 'Near the launch dock',
+    });
+  });
+  it('only labels a code uniqueness conflict as a duplicate code', async () => {
+    const record = {
+      id: resourceId,
+      code: 'KAYAK-001',
+      condition: 'GOOD',
+      status: 'AVAILABLE',
+      notes: null,
+      equipmentType: {
+        id: resourceId,
+        name: 'Single Kayak',
+        trackingMode: 'INDIVIDUAL',
+        status: 'ACTIVE',
+        images: [],
+      },
+      createdAt: new Date('2026-08-21T08:00:00.000Z'),
+      updatedAt: new Date('2026-08-21T08:00:00.000Z'),
+    };
+    database.equipmentAsset.findUnique.mockResolvedValue(record);
+    database.equipmentAsset.update.mockRejectedValue({
+      code: 'P2002',
+      meta: { target: ['code'] },
+    });
+
+    await expect(
+      service.updateAsset(actor, resourceId, { code: 'KAYAK-002' }, context),
+    ).rejects.toThrow('Equipment asset code is already in use');
+  });
   it('does not activate an equipment type without available stock', async () => {
     database.equipmentType.findUnique.mockResolvedValue({
       id: '6e5a64b5-7e6e-48bc-b13c-4b29a0245d52',
