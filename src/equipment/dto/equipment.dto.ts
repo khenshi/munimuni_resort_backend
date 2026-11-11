@@ -6,7 +6,7 @@ const id = z.uuid();
 const trackingMode = z.enum(['INDIVIDUAL', 'QUANTITY']);
 const pricingMode = z.enum(['PER_USE', 'PER_HOUR', 'PER_DAY', 'PER_INTERVAL']);
 const typeStatus = z.enum(['ACTIVE', 'INACTIVE']);
-const assetCondition = z.enum(['NEW', 'GOOD', 'FAIR', 'POOR', 'DAMAGED']);
+const assetCondition = z.enum(['GOOD', 'DAMAGED']);
 const assetStatus = z.enum(['AVAILABLE', 'MAINTENANCE', 'RETIRED']);
 const nullableText = (max: number) =>
   z.string().trim().max(max).nullable().optional();

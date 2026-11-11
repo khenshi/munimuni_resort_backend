@@ -248,10 +248,7 @@ enum EquipmentTypeStatus {
 }
 
 enum EquipmentAssetCondition {
-  NEW
   GOOD
-  FAIR
-  POOR
   DAMAGED
 }
 

@@ -50,6 +50,11 @@ This creates available, `GOOD` assets with codes `KAYAK-01` through
 limited to 50 characters. The create response includes `generatedAssets` with
 each generated asset's `id`, `code`, `condition`, and `status`.
 
+Individual asset conditions are `GOOD` or `DAMAGED`. Individual rental returns
+submit one of those conditions for every assigned asset; a `DAMAGED` return
+moves the asset to maintenance. Quantity-tracked returns submit only
+`damagedQuantity`.
+
 `initialStock` on an `INDIVIDUAL` type and `assetGeneration` on a `QUANTITY`
 type return `400`. Both options are optional, so existing create requests
 remain valid. A generated asset-code collision returns `409` and rolls back

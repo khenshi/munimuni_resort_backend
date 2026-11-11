@@ -86,6 +86,11 @@ export class EquipmentRentalOperationsService {
           throw new ConflictException(
             'Rental is already returned or requires partial-return reconciliation',
           );
+        const now = new Date();
+        if (now < row.issuedAt)
+          throw new ConflictException(
+            'Rental cannot be returned before it was issued',
+          );
         await lockEquipmentTypes(tx, [row.equipmentTypeId]);
         const type = await tx.equipmentType.findUnique({
           where: { id: row.equipmentTypeId },
@@ -175,7 +180,6 @@ export class EquipmentRentalOperationsService {
               },
             });
         }
-        const now = new Date();
         await tx.equipmentRental.update({
           where: { id },
           data: {

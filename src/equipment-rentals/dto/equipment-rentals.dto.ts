@@ -116,7 +116,7 @@ export class EquipmentRentalResponseDto extends createZodDto(
         assetConditions: z.array(
           z.object({
             equipmentAssetId: z.uuid(),
-            condition: z.enum(['NEW', 'GOOD', 'FAIR', 'POOR', 'DAMAGED']),
+            condition: z.enum(['GOOD', 'DAMAGED']),
           }),
         ),
         damagedQuantity: z.number().int().nonnegative(),
@@ -193,7 +193,7 @@ export class ReturnEquipmentRentalDto extends createZodDto(
           z
             .object({
               equipmentAssetId: z.uuid(),
-              condition: z.enum(['NEW', 'GOOD', 'FAIR', 'POOR', 'DAMAGED']),
+              condition: z.enum(['GOOD', 'DAMAGED']),
             })
             .strict(),
         )

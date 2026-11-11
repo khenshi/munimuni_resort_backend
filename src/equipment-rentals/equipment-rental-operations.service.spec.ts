@@ -99,6 +99,26 @@ const extension = () =>
     idempotencyKey: key,
   });
 describe('Rental returns and financial operations (mocked persistence)', () => {
+  it.each(['NEW', 'FAIR', 'POOR'])(
+    'rejects retired return condition %s',
+    (condition) => {
+      expect(
+        ReturnEquipmentRentalDto.schema.safeParse({
+          assetConditions: [{ equipmentAssetId: assetId, condition }],
+          idempotencyKey: key,
+        }).success,
+      ).toBe(false);
+    },
+  );
+
+  it('rejects a return before the rental issue time', async () => {
+    jest.setSystemTime(new Date('2026-09-13T07:59:00Z'));
+    await expect(
+      service.returnRental(actor, id, returning(), {}),
+    ).rejects.toThrow('before it was issued');
+    expect(db.equipmentRental.update).not.toHaveBeenCalled();
+  });
+
   let row = fixture(),
     type = typeFixture(),
     assets = [{ id: assetId, condition: 'GOOD', status: 'AVAILABLE' }],

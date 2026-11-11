@@ -803,7 +803,7 @@ export async function seedDemoData(
         create: [
           {
             code: 'KAYAK-001',
-            condition: EquipmentAssetCondition.NEW,
+            condition: EquipmentAssetCondition.GOOD,
           },
           {
             code: 'KAYAK-002',
@@ -811,7 +811,7 @@ export async function seedDemoData(
           },
           {
             code: 'KAYAK-003',
-            condition: EquipmentAssetCondition.FAIR,
+            condition: EquipmentAssetCondition.GOOD,
             status: EquipmentAssetStatus.MAINTENANCE,
           },
           {
@@ -1487,6 +1487,7 @@ export async function seedDemoData(
   ])
     await prisma.bookingPaymentRequest.create({ data });
 
+  const issuedRentalOffset = new Date() >= instant(0, '07:00') ? 0 : -1;
   const issuedRental = await prisma.equipmentRental.create({
     data: {
       reference: 'RENT-DEMO-ISSUED',
@@ -1497,11 +1498,11 @@ export async function seedDemoData(
       quantity: 2,
       returnedQuantity: 0,
       status: EquipmentRentalStatus.ISSUED,
-      serviceDate: dateAt(0),
+      serviceDate: dateAt(issuedRentalOffset),
       openingTime: '06:00',
       cutoffTime: '17:00',
-      issuedAt: instant(0, '07:00'),
-      dueAt: instant(0, '17:00'),
+      issuedAt: instant(issuedRentalOffset, '07:00'),
+      dueAt: instant(issuedRentalOffset, '17:00'),
       issuedByUserId: frontDesk.id,
       idempotencyKey: randomUUID(),
       idempotencyFingerprint: fingerprint('issued-rental'),
@@ -1514,15 +1515,15 @@ export async function seedDemoData(
         kind: EquipmentRentalChargeKind.INITIAL,
         amount: decimal('100.00'),
         rateSnapshot: rentalRateSnapshot({
-          serviceOffset: 0,
+          serviceOffset: issuedRentalOffset,
           pricingMode: EquipmentPricingMode.PER_USE,
           price: '50.00',
           intervalMinutes: null,
           blocks: 1,
           quantity: 2,
           amount: '100.00',
-          startsAt: instant(0, '07:00'),
-          dueAt: instant(0, '17:00'),
+          startsAt: instant(issuedRentalOffset, '07:00'),
+          dueAt: instant(issuedRentalOffset, '17:00'),
         }),
         recordedByUserId: frontDesk.id,
         idempotencyKey: randomUUID(),
@@ -1548,7 +1549,7 @@ export async function seedDemoData(
       purpose: 'EQUIPMENT_RENTAL',
       method: PaymentMethod.CASH,
       note: 'Equipment rental payment',
-      receivedAt: instant(0, '07:00'),
+      receivedAt: instant(issuedRentalOffset, '07:00'),
       recordedByUserId: frontDesk.id,
       idempotencyKey: issuedRentalPaymentKey,
       idempotencyFingerprint: fingerprint('issued-rental-payment'),
@@ -1561,7 +1562,7 @@ export async function seedDemoData(
       rentalId: issuedRental.id,
       amount: decimal('100.00'),
       method: PaymentMethod.CASH,
-      receivedAt: instant(0, '07:00'),
+      receivedAt: instant(issuedRentalOffset, '07:00'),
       recordedByUserId: frontDesk.id,
       idempotencyKey: issuedRentalPaymentKey,
       idempotencyFingerprint: fingerprint('issued-rental-payment'),
@@ -2992,8 +2993,8 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
   await db.equipmentAsset.create({
     data: {
       equipmentTypeId: equipment.id,
-      code: 'TEST-POOR',
-      condition: 'POOR',
+      code: 'TEST-MAINTENANCE',
+      condition: 'GOOD',
       status: 'MAINTENANCE',
     },
   });
