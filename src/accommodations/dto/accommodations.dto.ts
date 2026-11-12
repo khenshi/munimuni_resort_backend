@@ -51,6 +51,16 @@ const housekeepingTaskSummarySchema = z.object({
   assignedToStaffId: id.nullable(),
   createdAt: z.iso.datetime(),
 });
+const accommodationUnitBookingSchema = z.object({
+  id,
+  bookingReference: z.string(),
+  status: z.enum(['CONFIRMED', 'CHECKED_IN']),
+  packageName: z.string(),
+  guestName: z.string(),
+  guestCount: z.number().int().positive(),
+  startDate: z.iso.date(),
+  endDate: z.iso.date(),
+});
 const accommodationUnitSchema = z.object({
   id,
   code: z.string(),
@@ -278,6 +288,9 @@ export class ListAccommodationUnitsQueryDto extends createZodDto(
 
 export class AccommodationUnitResponseDto extends createZodDto(
   accommodationUnitSchema,
+) {}
+export class AccommodationUnitBookingsResponseDto extends createZodDto(
+  z.object({ data: z.array(accommodationUnitBookingSchema) }),
 ) {}
 export class AccommodationUnitListResponseDto extends createZodDto(
   z.object({ data: z.array(accommodationUnitSchema), pagination }),

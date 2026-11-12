@@ -10,13 +10,11 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AccommodationTypeMaterialStandardsResponseDto,
-  AccommodationUnitMaterialAdditionsResponseDto,
   CreateHousekeepingTaskTypeDto,
   HousekeepingTaskTypeListResponseDto,
   HousekeepingTaskTypeResponseDto,
   ListHousekeepingTaskTypesQueryDto,
   ReplaceAccommodationTypeMaterialStandardsDto,
-  ReplaceAccommodationUnitMaterialAdditionsDto,
   ReplaceHousekeepingTaskTypeMaterialsDto,
   UpdateHousekeepingTaskTypeDto,
 } from './dto/housekeeping-catalog.dto';
@@ -26,6 +24,7 @@ const materialSummarySelect = {
   sku: true,
   name: true,
   kind: true,
+  purpose: true,
   unit: {
     select: {
       id: true,
@@ -71,16 +70,6 @@ const standardSelect = {
 
 type StandardRecord = Prisma.AccommodationTypeMaterialStandardGetPayload<{
   select: typeof standardSelect;
-}>;
-
-const additionSelect = {
-  accommodationUnitId: true,
-  quantity: true,
-  material: { select: materialSummarySelect },
-} satisfies Prisma.AccommodationUnitMaterialAdditionSelect;
-
-type AdditionRecord = Prisma.AccommodationUnitMaterialAdditionGetPayload<{
-  select: typeof additionSelect;
 }>;
 
 @Injectable()
@@ -361,90 +350,6 @@ export class HousekeepingCatalogService {
     };
   }
 
-  async listRoomAdditions(
-    accommodationUnitId: string,
-  ): Promise<AccommodationUnitMaterialAdditionsResponseDto> {
-    const unit = await this.prisma.accommodationUnit.findUnique({
-      where: { id: accommodationUnitId },
-      select: { id: true },
-    });
-    if (!unit) throw new NotFoundException('Accommodation unit not found');
-    const records =
-      await this.prisma.accommodationUnitMaterialAddition.findMany({
-        where: { accommodationUnitId },
-        select: additionSelect,
-        orderBy: [{ material: { name: 'asc' } }, { materialId: 'asc' }],
-      });
-    return {
-      accommodationUnitId,
-      materials: records.map((record) => this.toAdditionResponse(record)),
-    };
-  }
-
-  async replaceRoomAdditions(
-    actor: AccessTokenPayload,
-    accommodationUnitId: string,
-    dto: ReplaceAccommodationUnitMaterialAdditionsDto,
-    context: SessionContext,
-  ): Promise<AccommodationUnitMaterialAdditionsResponseDto> {
-    this.assertUniqueMaterials(dto.materials);
-    const records = await this.prisma.$transaction(async (tx) => {
-      const unit = await tx.accommodationUnit.findUnique({
-        where: { id: accommodationUnitId },
-        select: { id: true },
-      });
-      if (!unit) throw new NotFoundException('Accommodation unit not found');
-      const materialIds = dto.materials.map((item) => item.materialId);
-      const materials = await tx.housekeepingMaterial.findMany({
-        where: { id: { in: materialIds }, status: 'ACTIVE' },
-        select: { id: true },
-      });
-      if (materials.length !== materialIds.length) {
-        throw new NotFoundException(
-          'One or more active housekeeping materials not found',
-        );
-      }
-      await tx.accommodationUnitMaterialAddition.deleteMany({
-        where: { accommodationUnitId },
-      });
-      if (dto.materials.length) {
-        await tx.accommodationUnitMaterialAddition.createMany({
-          data: dto.materials.map((item) => ({
-            accommodationUnitId,
-            materialId: item.materialId,
-            quantity: item.quantity,
-          })),
-        });
-      }
-      const after = await tx.accommodationUnitMaterialAddition.findMany({
-        where: { accommodationUnitId },
-        select: additionSelect,
-        orderBy: [{ material: { name: 'asc' } }, { materialId: 'asc' }],
-      });
-      await this.audit.record(
-        {
-          actorUserId: actor.sub,
-          action: 'ACCOMMODATION_UNIT_MATERIAL_ADDITIONS_UPDATED',
-          targetType: 'ACCOMMODATION_UNIT_MATERIAL_ADDITION',
-          targetId: accommodationUnitId,
-          details: {
-            materials: dto.materials.map((item) => ({
-              materialId: item.materialId,
-              quantity: item.quantity,
-            })),
-          },
-          context,
-        },
-        tx,
-      );
-      return after;
-    });
-    return {
-      accommodationUnitId,
-      materials: records.map((record) => this.toAdditionResponse(record)),
-    };
-  }
-
   private assertUniqueMaterials(
     materials: ReadonlyArray<{ materialId: string }>,
   ) {
@@ -482,14 +387,6 @@ export class HousekeepingCatalogService {
       material: record.material,
       quantity: record.quantity.toString(),
       unit: record.unit,
-    };
-  }
-
-  private toAdditionResponse(record: AdditionRecord) {
-    return {
-      material: record.material,
-      quantity: record.quantity.toString(),
-      unit: record.material.unit,
     };
   }
 

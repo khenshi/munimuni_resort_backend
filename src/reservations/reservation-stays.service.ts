@@ -22,6 +22,7 @@ import { HousekeepingService } from '../housekeeping/housekeeping.service';
 import type {
   StayBlocker,
   StayReadinessResponseDto,
+  StayActionDto,
 } from './dto/reservation-stays.dto';
 
 const staySelect = {
@@ -105,6 +106,13 @@ export class ReservationStaysService {
                 occupiedAt: now,
               })),
             });
+          await this.housekeeping.issueRoomMaterialsAtCheckIn(
+            tx,
+            id,
+            unitIds,
+            actor,
+            context,
+          );
           await tx.reservation.update({
             where: { id },
             data: {
@@ -162,13 +170,18 @@ export class ReservationStaysService {
   async checkOut(
     actor: AccessTokenPayload,
     id: string,
-    context: SessionContext,
+    dto: StayActionDto = {},
+    context: SessionContext = {},
   ) {
+    let unitIdsForTask: string[] = [];
     await this.prisma.$transaction(
       async (tx) => {
         await this.lockReservation(tx, id);
         const record = await this.find(tx, id);
-        if (record.status === 'CHECKED_OUT') return;
+        if (record.status === 'CHECKED_OUT') {
+          unitIdsForTask = this.unitIds(record);
+          return;
+        }
         const occupancy = await tx.reservationUnitOccupancy.findMany({
           where: { reservationId: id },
           select: { accommodationUnitId: true },
@@ -180,18 +193,27 @@ export class ReservationStaysService {
           ]),
         ]);
         const now = new Date();
-        const readiness = await this.evaluate(tx, await this.find(tx, id), now);
-        this.assertEligible(readiness.checkOut.blockers);
+        const current = await this.find(tx, id);
+        const readiness = await this.evaluate(tx, current, now);
+        this.assertEligible(
+          readiness.checkOut.blockers.filter(
+            (blocker) => blocker !== 'ROOM_MATERIAL_INSPECTION_REQUIRED',
+          ),
+        );
+        const occupiedUnitIds = occupancy.map((row) => row.accommodationUnitId);
+        if (readiness.checkOut.rooms.some((room) => room.materials.length))
+          await this.housekeeping.inspectRoomMaterialsAtCheckout(
+            tx,
+            id,
+            occupiedUnitIds,
+            actor,
+            dto.inspection ?? [],
+            context,
+          );
+        unitIdsForTask = [...new Set(occupiedUnitIds)];
         await tx.reservationUnitOccupancy.deleteMany({
           where: { reservationId: id },
         });
-        await this.housekeeping.createCheckoutTasks(
-          tx,
-          id,
-          occupancy.map((row) => row.accommodationUnitId),
-          actor.sub,
-          context,
-        );
         const rentalCharges = await tx.equipmentRentalCharge.aggregate({
           where: { rental: { reservationId: id } },
           _sum: { amount: true },
@@ -249,6 +271,16 @@ export class ReservationStaysService {
       },
       { timeout: 10_000 },
     );
+    if (unitIdsForTask.length)
+      await this.prisma.$transaction((tx) =>
+        this.housekeeping.createCheckoutTasks(
+          tx,
+          id,
+          unitIdsForTask,
+          actor.sub,
+          context,
+        ),
+      );
     return this.management.findOne(id);
   }
 
@@ -326,6 +358,14 @@ export class ReservationStaysService {
     if (rentals.unreturned) checkOut.push('RENTAL_ITEMS_OUTSTANDING');
     if (rentals.unpaid) checkOut.push('RENTAL_PAYMENT_DUE');
     const ids = this.unitIds(record);
+    const roomMaterialPreview =
+      await this.housekeeping.roomMaterialCheckoutPreview(tx, record.id, ids);
+    if (
+      record.status === 'CHECKED_IN' &&
+      !roomMaterialPreview.inspectionComplete &&
+      roomMaterialPreview.rooms.some((room) => room.materials.length)
+    )
+      checkOut.push('ROOM_MATERIAL_INSPECTION_REQUIRED');
     if (
       new Set(ids).size !== ids.length ||
       record.accommodationRequirements.some(
@@ -393,7 +433,11 @@ export class ReservationStaysService {
       },
       paymentSummary: summary,
       checkIn: { eligible: !checkIn.length, blockers: checkIn },
-      checkOut: { eligible: !checkOut.length, blockers: checkOut },
+      checkOut: {
+        eligible: !checkOut.length,
+        blockers: checkOut,
+        rooms: roomMaterialPreview.rooms,
+      },
     };
   }
   private assertEligible(blockers: StayBlocker[]) {

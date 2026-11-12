@@ -2,8 +2,15 @@
 
 **Status:** Current frontend contract
 
-This guide is the source of truth for the unified housekeeping and material
-inventory workflow. All paths below are relative to `/api/v1`.
+This guide is the source of truth for the housekeeping, inventory, and
+stay-room material workflow. All paths below are relative to `/api/v1`.
+
+Room-material accountability is separate from housekeeping task execution:
+room-type standards define LINEN requirements, check-in issues any room deficit,
+and checkout accepts usable, damaged, and missing quantities. Checkout records
+usable laundry transfer, damaged disposal, and missing adjustment movements;
+housekeeping task start does not inspect rooms. Physical-unit material additions
+and task room-target/inspection fields are retired.
 
 The backend exposes two related concepts:
 
@@ -64,20 +71,20 @@ preview, then ask the user to confirm the action again. Always reuse the same
 The API checks permissions on every route. The frontend should hide actions the
 current user cannot perform, but must still handle `403` responses.
 
-| Permission                        | Frontend capability                                                                 |
-| --------------------------------- | ----------------------------------------------------------------------------------- |
-| `housekeeping:read`               | View tasks, task types, units, room standards, and room additions                   |
-| `housekeeping:create`             | Create manual tasks                                                                 |
-| `housekeeping:update`             | Claim, start, and complete tasks                                                    |
-| `housekeeping:assign`             | List assignees and assign/reassign tasks                                            |
-| `housekeeping:cancel`             | Cancel open tasks                                                                   |
-| `housekeeping:configure`          | Create/update units, task types, task templates, room standards, and room additions |
-| `housekeeping-inventory:read`     | View materials, holdings, and movements                                             |
-| `housekeeping-inventory:manage`   | Create/update materials                                                             |
-| `housekeeping-inventory:stock-in` | Record stock received                                                               |
-| `housekeeping-inventory:issue`    | Issue, transfer, or consume materials                                               |
-| `housekeeping-inventory:return`   | Return materials to stock                                                           |
-| `housekeeping-inventory:adjust`   | Adjust stock or dispose of materials                                                |
+| Permission                        | Frontend capability                                                 |
+| --------------------------------- | ------------------------------------------------------------------- |
+| `housekeeping:read`               | View tasks, task types, units, and room standards                   |
+| `housekeeping:create`             | Create manual tasks                                                 |
+| `housekeeping:update`             | Claim, start, and complete tasks                                    |
+| `housekeeping:assign`             | List assignees and assign/reassign tasks                            |
+| `housekeeping:cancel`             | Cancel open tasks                                                   |
+| `housekeeping:configure`          | Create/update units, task types, task templates, and room standards |
+| `housekeeping-inventory:read`     | View materials, holdings, and movements                             |
+| `housekeeping-inventory:manage`   | Create/update materials                                             |
+| `housekeeping-inventory:stock-in` | Record stock received                                               |
+| `housekeeping-inventory:issue`    | Issue, transfer, or consume materials                               |
+| `housekeeping-inventory:return`   | Return materials to stock                                           |
+| `housekeeping-inventory:adjust`   | Adjust stock or dispose of materials                                |
 
 Administrators can configure the housekeeping catalog. Managers can operate
 and manage inventory but do not receive `housekeeping:configure` by default.
@@ -256,12 +263,11 @@ issues no materials. Quantities are positive decimal strings, and each material
 can appear only once. Template changes affect tasks created afterward and do
 not rewrite existing task snapshots.
 
-## 6. Room type standards and room-specific additions
+## 6. Room type standards
 
 Use room type standards for the normal contents of every room in a type, such
-as four pillows and two blankets. Use room additions for extra requirements on
-one physical room. Additions are additive; they do not override the room type
-standard.
+as four pillows and two blankets. Only materials whose catalog `purpose` is
+`LINEN` participate in stay-room issuance and checkout inspection.
 
 These records are configuration and inspection data. Saving them does not move
 stock, issue materials, or automatically replenish a room.
@@ -272,8 +278,6 @@ stock, issue materials, or automatically replenish a room.
 | ------ | --------------------------------------------- | ------------------------ |
 | `GET`  | `/accommodation-types/:id/material-standards` | `housekeeping:read`      |
 | `PUT`  | `/accommodation-types/:id/material-standards` | `housekeeping:configure` |
-| `GET`  | `/accommodation-units/:id/material-additions` | `housekeeping:read`      |
-| `PUT`  | `/accommodation-units/:id/material-additions` | `housekeeping:configure` |
 | `GET`  | `/housekeeping/rooms/:id/inventory`           | `housekeeping:read`      |
 
 Both `PUT` endpoints replace the complete list:
@@ -292,11 +296,9 @@ Both `PUT` endpoints replace the complete list:
 The selected material must be active. Submit `{"materials": []}` to remove all
 configured items. Do not send duplicate material IDs.
 
-`GET /housekeeping/rooms/:id/inventory` combines the room-type standard,
-physical-room additions, and recorded `ROOM` holdings. It returns
-`standardQuantity`, `additionQuantity`, `targetQuantity`, `roomQuantity`,
-`shortage`, `excess`, and the individual `holdings` for each material. Reading
-this route never creates or changes inventory movements.
+`GET /housekeeping/rooms/:id/inventory` returns room-type required quantities
+and current positive `ROOM` stock for each configured material. Reading this
+route never creates or changes inventory movements.
 
 Example response shape:
 
@@ -326,13 +328,8 @@ Example response shape:
         },
         "isActive": true
       },
-      "standardQuantity": "4.000",
-      "additionQuantity": "0.000",
-      "targetQuantity": "4.000",
-      "roomQuantity": "3.000",
-      "shortage": "1.000",
-      "excess": "0",
-      "holdings": []
+      "requiredQuantity": "4.000",
+      "currentQuantity": "3.000"
     }
   ]
 }
@@ -414,8 +411,7 @@ does not reject a new pending task merely because another task is open.
 
 `additionalMaterials` is optional. These materials are saved as part of the
 task snapshot and are not issued during creation. They are combined with the
-task-type template and, when enabled for the task type, room standards and
-room additions.
+task-type template and, when enabled for the task type, room standards.
 
 ### Replace pending task materials
 
@@ -445,10 +441,9 @@ Send `{"materials": []}` to remove all requirements. Material IDs must be
 unique, quantities must be positive decimal strings, and every material must
 exist and be active. Only pending tasks may be edited, and the operation uses
 the same task-operation checks as starting a task. Editing one task never
-changes task-type templates, room standards, or room additions.
+changes task-type templates or room standards.
 
-This is an explicit final-list override. It removes the task's saved room-target
-snapshot, so submitted quantities are treated as task work supplies and are
+This is an explicit final-list task-material override. Submitted quantities are
 issued in full when the task starts.
 
 An administrator may amend a pending task after a shortage or approved
@@ -463,12 +458,8 @@ exception through `PATCH /housekeeping/tasks/:id/requirements`:
 ```
 
 This is audited and increments the task version. It is available only to
-administrators and replaces the complete task snapshot. The current request
-accepts only a flat material list, so it removes the saved room-target rows;
-submitted quantities are then treated as task work supplies and issued in full.
-A stale `expectedVersion` is rejected without changing the task. Do not use this
-route when the task must retain room-material inspection behavior; wait for stock
-or use a future room-target-preserving amendment contract instead.
+administrators and replaces the complete task snapshot. A stale
+`expectedVersion` is rejected without changing the task.
 
 ### Assign, claim, start, and cancel
 
@@ -483,19 +474,10 @@ body and lets an eligible linked housekeeping employee claim an unassigned
 task.
 
 `POST /:id/start` starts a pending task assigned to an eligible employee. Send
-an inspection for every saved room-material target:
+only the operation identity and the latest task version:
 
 ```json
 {
-  "inspection": [
-    {
-      "materialId": "material-id",
-      "usableQuantity": "3",
-      "missingQuantity": "1",
-      "damagedQuantity": "0",
-      "note": "One pillow is missing"
-    }
-  ],
   "operationKey": "d629857b-f83f-4a26-83c4-8da9ca947dc2",
   "expectedVersion": 1
 }
@@ -553,28 +535,11 @@ for every outstanding holding. Cancellation settles those holdings atomically.
 It never silently returns, consumes, transfers, keeps, or disposes of issued
 material.
 
-When the cancelled task is the last open cleaning task for the room, the
-backend creates a replacement pending task automatically. The replacement is
-new work and must be inspected before starting; it does not reuse the
-cancelled task's issued holdings. If another task is still open, no additional
-replacement is created.
-
-An administrator may instead verify that the room is ready:
-
-```json
-{
-  "operationKey": "7df3616b-17ce-453b-8754-405011f62f5e",
-  "expectedVersion": 2,
-  "reason": "Duplicate task",
-  "dispositions": [],
-  "verifyRoomReady": true,
-  "readinessReason": "Supervisor inspected the room after cancellation"
-}
-```
-
-Readiness verification is rejected while another task remains open. After
-cancellation, refresh the room inventory and task list because the response is
-the cancelled task while replacement work, if created, is a separate task.
+Cancellation settles the task's issued holdings and never creates a
+replacement task. If another task is still open, that task continues to control
+the room's readiness.
+After cancellation, refresh the room inventory and task list because the
+response is the cancelled task.
 
 ### Task response
 
@@ -594,23 +559,11 @@ type HousekeepingTask = {
       sku: string;
       name: string;
       kind: 'CONSUMABLE' | 'REUSABLE';
+      purpose: 'WORK_SUPPLY' | 'LINEN';
       unit: { id: string; code: string; symbol: string | null };
       isActive: boolean;
     };
     quantity: string;
-  }>;
-  roomMaterialTargets: Array<{
-    materialId: string;
-    quantity: string;
-  }>;
-  roomInspections: Array<{
-    materialId: string;
-    usableQuantity: string;
-    missingQuantity: string;
-    damagedQuantity: string;
-    note: string | null;
-    createdByUserId: string;
-    createdAt: string;
   }>;
   dispositions: TaskDisposition[];
   notes: string | null;
@@ -637,10 +590,9 @@ Use `POST /housekeeping/tasks/:id/start-preview` before showing the start
 confirmation. The response reads the saved task snapshot and current stock; it
 does not recalculate templates or create movements.
 
-For materials captured from room standards or room additions, preview
-`issueQuantity` is advisory and uses the current `ROOM` holding quantity. The
-start request replaces that estimate with the staff-confirmed
-`usableQuantity` from its inspection payload.
+The preview reports the saved task requirement and current stock available for
+the task. Starting issues the saved task materials in full; it does not inspect
+the room or recalculate room standards.
 
 ```ts
 type PreviewMaterial = {
@@ -666,7 +618,6 @@ type StartPreview = {
   version: number;
   status: HousekeepingTask['status'];
   canStart: boolean;
-  requiresInspection: boolean;
   blockers: Array<{ code: string; message: string }>;
   materials: Array<{
     material: PreviewMaterial;
@@ -675,12 +626,6 @@ type StartPreview = {
     shortage: string;
     issueQuantity: string;
   }>;
-  roomTargets: Array<{
-    materialId: string;
-    targetQuantity: string;
-    currentRoomQuantity: string;
-  }>;
-  roomHoldings: RoomHolding[];
 };
 
 type CompletionPreview = {
@@ -947,8 +892,8 @@ Use the backend error status and message to keep the UI state safe:
   task is already in progress for the room. Refresh the affected records.
 - `HOUSEKEEPING_TASK_STALE_VERSION`: the submitted `expectedVersion` is older
   than the task. Refresh the task and relevant preview before retrying.
-- `HOUSEKEEPING_TASK_ROOM_INSPECTION_REQUIRED`: send one inspection line for
-  every `roomMaterialTargets` entry before starting.
+- `ROOM_MATERIAL_INSPECTION_REQUIRED`: inspect and segregate room LINEN through
+  the reservation checkout action before completing checkout.
 - Operation-key conflicts: keep the original key/body pair together; do not
   silently generate a new key when retrying an uncertain request.
 
@@ -988,9 +933,8 @@ offer these actions:
 
 Do not issue only the available quantity. Starting is atomic and never performs
 a partial issue. If the frontend edits requirements, it must submit the full
-final list, not only the shortage lines. The current replacement routes also
-remove room-target inspection rows, so the UI must warn administrators before
-using them on a room-inspection task.
+final list, not only the shortage lines. Room-material inspection is handled
+by reservation checkout, not task material replacement or task start.
 
 Important cases to handle:
 
@@ -999,19 +943,18 @@ Important cases to handle:
 - Manual pending tasks can stack, but only one task per room can be in
   progress.
 - A task start shortage produces no partial issue; the task stays pending.
-- A room-target task cannot start without a complete inspection. The usable
-  quantity controls replenishment; missing and damaged quantities remain
-  recorded inspection facts and are not silently disposed of.
+- Checkout cannot complete without a complete room-material inspection. Usable
+  items transfer to Laundry automatically; damaged items require explicit
+  disposal; missing items require an explicit inventory adjustment.
 - A task cannot complete while any issued holding is unsettled.
 - `KEEP_IN_ROOM` leaves stock in the room and removes the task association; it
   is not a return to central stock.
 - Cancelling an in-progress task requires complete dispositions for its issued
   holdings and settles them atomically.
-- A room standard or room addition does not create stock by itself. Task
-  start issues a saved room-target deficit after inspection, and task
-  completion reconciles any remaining room-target deficit atomically before
-  marking the task complete. If central stock is insufficient, completion
-  remains in progress and no partial replenishment is committed.
+- A room standard does not create stock by itself. Check-in issues any LINEN
+  deficit to the room, while task start issues only the saved task-material
+  snapshot. If central stock is insufficient, the operation remains blocked
+  and no partial issue is committed.
 - There is no unit conversion. A quantity of `2` means two units of that
   material's configured unit.
 - Do not optimistically mark a room clean after a failed mutation. Refresh the
@@ -1022,8 +965,6 @@ Important cases to handle:
 The current API does not provide:
 
 - a task-material amendment endpoint for non-pending tasks;
-- a room-target-preserving amendment endpoint for pending tasks; the current
-  flat material replacement intentionally removes saved room-target rows;
 - automatic re-resolution of task templates after the task snapshot is created.
 
 Build the frontend around the routes in this document. Do not invent client
@@ -1038,7 +979,8 @@ routes or treat room standards as if they already issue or reconcile stock.
 - [ ] Render `material.unit` in material, template, room-standard, and movement views.
 - [ ] Keep task `source` and `taskType` as separate fields.
 - [ ] Treat task lists as queues: pending tasks may stack, but start conflicts are possible.
-- [ ] For tasks with `roomMaterialTargets`, collect one complete inspection line per target before start.
+- [ ] Read checkout room-material lines from stay readiness and submit usable,
+      damaged, and missing quantities through reservation checkout.
 - [ ] Generate and persist one `operationKey` for each start, complete, and cancel action.
 - [ ] Send the latest task/preview `version` as `expectedVersion` for start, complete, and cancel.
 - [ ] Generate a UUID idempotency key for each new movement.

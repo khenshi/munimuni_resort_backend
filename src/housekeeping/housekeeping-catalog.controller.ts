@@ -28,15 +28,12 @@ import { HousekeepingCatalogService } from './housekeeping-catalog.service';
 import {
   AccommodationTypeMaterialStandardsParamsDto,
   AccommodationTypeMaterialStandardsResponseDto,
-  AccommodationUnitMaterialAdditionsParamsDto,
-  AccommodationUnitMaterialAdditionsResponseDto,
   CreateHousekeepingTaskTypeDto,
   HousekeepingTaskTypeIdParamsDto,
   HousekeepingTaskTypeListResponseDto,
   HousekeepingTaskTypeResponseDto,
   ListHousekeepingTaskTypesQueryDto,
   ReplaceAccommodationTypeMaterialStandardsDto,
-  ReplaceAccommodationUnitMaterialAdditionsDto,
   ReplaceHousekeepingTaskTypeMaterialsDto,
   UpdateHousekeepingTaskTypeDto,
 } from './dto/housekeeping-catalog.dto';
@@ -170,58 +167,6 @@ export class AccommodationTypeMaterialStandardsController {
     @Req() request: Request,
   ) {
     return this.catalog.replaceRoomStandards(
-      actor,
-      params.id,
-      dto,
-      this.context(request),
-    );
-  }
-
-  private context(request: Request): SessionContext {
-    const userAgent = request.headers['user-agent'];
-    return {
-      ipAddress: request.ip,
-      userAgent: typeof userAgent === 'string' ? userAgent : undefined,
-    };
-  }
-}
-
-@ApiTags('Accommodation Housekeeping Additions')
-@ApiBearerAuth()
-@ApiProtectedErrors()
-@ApiValidationError()
-@ApiNotFoundError('Accommodation unit or material not found')
-@Controller('accommodation-units')
-export class AccommodationUnitMaterialAdditionsController {
-  constructor(private readonly catalog: HousekeepingCatalogService) {}
-
-  @Get(':id/material-additions')
-  @RequirePermissions('housekeeping:read')
-  @ApiOperation({
-    summary: 'View room-specific additions to its type standard',
-  })
-  @ZodResponse({
-    status: HttpStatus.OK,
-    type: AccommodationUnitMaterialAdditionsResponseDto,
-  })
-  list(@Param() params: AccommodationUnitMaterialAdditionsParamsDto) {
-    return this.catalog.listRoomAdditions(params.id);
-  }
-
-  @Put(':id/material-additions')
-  @RequirePermissions('housekeeping:configure')
-  @ApiOperation({ summary: 'Replace room-specific material additions' })
-  @ZodResponse({
-    status: HttpStatus.OK,
-    type: AccommodationUnitMaterialAdditionsResponseDto,
-  })
-  replace(
-    @CurrentUser() actor: AccessTokenPayload,
-    @Param() params: AccommodationUnitMaterialAdditionsParamsDto,
-    @Body() dto: ReplaceAccommodationUnitMaterialAdditionsDto,
-    @Req() request: Request,
-  ) {
-    return this.catalog.replaceRoomAdditions(
       actor,
       params.id,
       dto,

@@ -185,9 +185,14 @@ export async function main(
             `SELECT count(*) FROM ${quote(table)}`,
           );
           counts[table] = Number(row.count);
-          if (table === 'package_price_rules') {
-            if (counts[table])
-              throw new Error('Price rules must not be seeded');
+          if (
+            [
+              'package_price_rules',
+              'reservation_room_material_inspections',
+              'reservation_room_material_inspection_lines',
+            ].includes(table)
+          ) {
+            if (counts[table]) throw new Error(`${table} must not be seeded`);
             continue;
           }
           if (!counts[table])
@@ -2565,6 +2570,7 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       sku: 'TEST-TOWEL',
       name: 'Test Towels',
       kind: 'REUSABLE',
+      purpose: 'LINEN',
       unitId: pieceUnit.id,
       lowStockThreshold: '5',
     },
@@ -2574,6 +2580,7 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       sku: 'TEST-DETERGENT',
       name: 'Test Detergent',
       kind: 'CONSUMABLE',
+      purpose: 'WORK_SUPPLY',
       unitId: literUnit.id,
       lowStockThreshold: '2',
     },
@@ -2623,24 +2630,6 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       quantity: '6',
     },
   });
-  await db.housekeepingTaskRoomMaterialTarget.create({
-    data: {
-      taskId: tasks[1].id,
-      materialId: material.id,
-      quantity: '4',
-    },
-  });
-  await db.housekeepingTaskRoomInspection.create({
-    data: {
-      taskId: tasks[1].id,
-      materialId: material.id,
-      usableQuantity: '2',
-      missingQuantity: '1',
-      damagedQuantity: '1',
-      note: 'Development seed inspection',
-      createdByUserId: actor.id,
-    },
-  });
   await db.housekeepingTaskOperation.create({
     data: {
       taskId: tasks[1].id,
@@ -2677,13 +2666,6 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       materialId: material.id,
       unitId: pieceUnit.id,
       quantity: '4',
-    },
-  });
-  await db.accommodationUnitMaterialAddition.create({
-    data: {
-      accommodationUnitId: units[0].id,
-      materialId: consumable.id,
-      quantity: '1',
     },
   });
   // Use the production service so opening balances and history reconcile.

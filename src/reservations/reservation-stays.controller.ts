@@ -126,8 +126,7 @@ export class ReservationStaysController {
     @Body() dto: StayActionDto,
     @Req() req: Request,
   ) {
-    void dto;
-    return this.stays.checkOut(actor, params.id, this.context(req));
+    return this.stays.checkOut(actor, params.id, dto, this.context(req));
   }
   private context(req: Request): SessionContext {
     const agent = req.headers['user-agent'];

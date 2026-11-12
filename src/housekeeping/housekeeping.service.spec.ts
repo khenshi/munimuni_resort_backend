@@ -108,8 +108,6 @@ function task(
       name: 'Post-Checkout Cleaning',
     },
     materialRequirements: [],
-    roomMaterialTargets: [],
-    roomInspections: [],
     reservation: null,
     assignedToStaffId: assigned?.id ?? null,
     assignedToStaff: assigned,
@@ -143,7 +141,6 @@ describe('HousekeepingService', () => {
       deleteMany: jest.fn(),
     },
     accommodationTypeMaterialStandard: { findMany: jest.fn() },
-    accommodationUnitMaterialAddition: { findMany: jest.fn() },
     housekeepingMaterial: { findMany: jest.fn() },
     housekeepingMaterialBalance: { findMany: jest.fn() },
     housekeepingTaskMaterialAllocation: {
@@ -152,14 +149,6 @@ describe('HousekeepingService', () => {
     },
     housekeepingTaskDisposition: { create: jest.fn() },
     housekeepingTaskMaterialRequirement: {
-      createMany: jest.fn(),
-      deleteMany: jest.fn(),
-    },
-    housekeepingTaskRoomMaterialTarget: {
-      createMany: jest.fn(),
-      deleteMany: jest.fn(),
-    },
-    housekeepingTaskRoomInspection: {
       createMany: jest.fn(),
       deleteMany: jest.fn(),
     },
@@ -205,7 +194,6 @@ describe('HousekeepingService', () => {
     );
     db.housekeepingTaskTypeMaterial.findMany.mockResolvedValue([]);
     db.accommodationTypeMaterialStandard.findMany.mockResolvedValue([]);
-    db.accommodationUnitMaterialAddition.findMany.mockResolvedValue([]);
     db.housekeepingMaterial.findMany.mockResolvedValue([]);
     db.housekeepingMaterialBalance.findMany.mockResolvedValue([]);
     db.housekeepingTaskMaterialAllocation.findMany
@@ -215,18 +203,6 @@ describe('HousekeepingService', () => {
       count: 0,
     });
     db.housekeepingTaskMaterialRequirement.deleteMany.mockResolvedValue({
-      count: 0,
-    });
-    db.housekeepingTaskRoomMaterialTarget.createMany.mockResolvedValue({
-      count: 0,
-    });
-    db.housekeepingTaskRoomMaterialTarget.deleteMany.mockResolvedValue({
-      count: 0,
-    });
-    db.housekeepingTaskRoomInspection.createMany.mockResolvedValue({
-      count: 0,
-    });
-    db.housekeepingTaskRoomInspection.deleteMany.mockResolvedValue({
       count: 0,
     });
     db.housekeepingTaskOperation.findUnique.mockResolvedValue(null);
@@ -365,7 +341,7 @@ describe('HousekeepingService', () => {
     expect(db.housekeepingTask.update).not.toHaveBeenCalled();
   });
 
-  it('combines room standards, additions, and recorded holdings without issuing stock', async () => {
+  it('uses room standards and recorded holdings without issuing stock', async () => {
     const materialId = 'd1e3d1f8-b3a5-46e8-86b6-6f0d7f58e8e4';
     const material = {
       id: materialId,
@@ -390,9 +366,6 @@ describe('HousekeepingService', () => {
     db.accommodationTypeMaterialStandard.findMany.mockResolvedValue([
       { materialId, quantity: new Prisma.Decimal('4'), material },
     ]);
-    db.accommodationUnitMaterialAddition.findMany.mockResolvedValue([
-      { materialId, quantity: new Prisma.Decimal('2'), material },
-    ]);
     db.housekeepingMaterialBalance.findMany.mockResolvedValue([
       {
         id: 'c9b9a9aa-b3ec-4d18-b8af-d7c21fc6db5d',
@@ -409,12 +382,8 @@ describe('HousekeepingService', () => {
     const result = await service.roomInventory(unitId);
 
     expect(result.materials[0]).toMatchObject({
-      standardQuantity: '4',
-      additionQuantity: '2',
-      targetQuantity: '6',
-      roomQuantity: '4',
-      shortage: '2',
-      excess: '0',
+      requiredQuantity: '4',
+      currentQuantity: '4',
     });
   });
 
@@ -638,7 +607,7 @@ describe('HousekeepingService', () => {
     await service.cancel(
       manager,
       taskId,
-      { reason: 'Duplicate request', dispositions: [], verifyRoomReady: false },
+      { reason: 'Duplicate request', dispositions: [] },
       {},
     );
     expect(db.housekeepingTask.update).toHaveBeenCalledTimes(1);
@@ -654,7 +623,6 @@ describe('HousekeepingService', () => {
         {
           reason: 'Duplicate request',
           dispositions: [],
-          verifyRoomReady: false,
         },
         {},
       ),
@@ -662,65 +630,20 @@ describe('HousekeepingService', () => {
     expect(db.housekeepingTask.update).toHaveBeenCalledTimes(1);
   });
 
-  it('creates replacement work when the last cleaning task is cancelled', async () => {
+  it('does not create replacement work when the last cleaning task is cancelled', async () => {
     const manager = actor('MANAGER', ['housekeeping:cancel'], managerId);
     db.housekeepingTask.findUnique.mockResolvedValueOnce(task());
     db.housekeepingTask.findFirst.mockResolvedValue(null);
-    db.housekeepingTask.create.mockResolvedValue({ id: 'replacement-task-id' });
     db.housekeepingTask.update.mockResolvedValue(task('CANCELLED'));
 
     await service.cancel(
       manager,
       taskId,
-      { reason: 'Wrong assignee', dispositions: [], verifyRoomReady: false },
-      {},
-    );
-
-    expect(db.housekeepingTask.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          source: 'MANUAL',
-          reservationId: null,
-          accommodationUnitId: unitId,
-        }) as unknown,
-      }),
-    );
-    expect(audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'HOUSEKEEPING_TASK_CREATED',
-        targetId: 'replacement-task-id',
-      }),
-      db,
-    );
-  });
-
-  it('allows an administrator to verify readiness instead of creating replacement work', async () => {
-    const admin = actor('ADMIN', ['housekeeping:cancel']);
-    db.housekeepingTask.findUnique.mockResolvedValueOnce(task());
-    db.housekeepingTask.findFirst.mockResolvedValue(null);
-    db.housekeepingTask.update.mockResolvedValue(task('CANCELLED'));
-
-    await service.cancel(
-      admin,
-      taskId,
-      {
-        reason: 'Room inspected and ready',
-        dispositions: [],
-        verifyRoomReady: true,
-        readinessReason: 'Supervisor verified the room after cancellation',
-      },
+      { reason: 'Wrong assignee', dispositions: [] },
       {},
     );
 
     expect(db.housekeepingTask.create).not.toHaveBeenCalled();
-    expect(audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'HOUSEKEEPING_ROOM_READINESS_VERIFIED',
-        targetType: 'ACCOMMODATION_UNIT',
-        targetId: unitId,
-      }),
-      db,
-    );
   });
 
   it('blocks progress on ineligible retained assignments and marks open work for reassignment', async () => {
@@ -963,9 +886,6 @@ describe('HousekeepingService', () => {
     db.accommodationTypeMaterialStandard.findMany.mockResolvedValue([
       { materialId, quantity: '2' },
     ]);
-    db.accommodationUnitMaterialAddition.findMany.mockResolvedValue([
-      { materialId, quantity: '1' },
-    ]);
 
     await service.createCheckoutTasks(
       db as never,
@@ -986,21 +906,7 @@ describe('HousekeepingService', () => {
     const data = checkoutArgs.data;
     expect(
       data.map((item) => [item.materialId, item.quantity.toString()]),
-    ).toEqual([[materialId, '5']]);
-    const targetCalls = db.housekeepingTaskRoomMaterialTarget.createMany.mock
-      .calls as unknown[][];
-    const targetArgs = targetCalls[0]?.[0] as {
-      data: Array<{
-        materialId: string;
-        quantity: { toString(): string };
-      }>;
-    };
-    expect(
-      targetArgs.data.map((item) => [
-        item.materialId,
-        item.quantity.toString(),
-      ]),
-    ).toEqual([[materialId, '3']]);
+    ).toEqual([[materialId, '4']]);
   });
 
   it('does not duplicate a checkout task when the same checkout is retried', async () => {
@@ -1061,9 +967,6 @@ describe('HousekeepingService', () => {
     db.accommodationTypeMaterialStandard.findMany.mockResolvedValue([
       { materialId: towelId, quantity: '2' },
     ]);
-    db.accommodationUnitMaterialAddition.findMany.mockResolvedValue([
-      { materialId: towelId, quantity: '1' },
-    ]);
     db.housekeepingMaterial.findMany.mockResolvedValue([
       { id: soapId, status: 'ACTIVE' },
     ]);
@@ -1094,7 +997,7 @@ describe('HousekeepingService', () => {
         quantity: item.quantity.toString(),
       })),
     ).toEqual([
-      { materialId: towelId, quantity: '5' },
+      { materialId: towelId, quantity: '4' },
       { materialId: soapId, quantity: '3' },
     ]);
   });
@@ -1297,7 +1200,7 @@ describe('HousekeepingService', () => {
         sku: 'TOWEL',
         name: 'Towel',
         status: 'ACTIVE',
-        balances: [{ quantity: new Prisma.Decimal('5') }],
+        balances: [{ quantity: new Prisma.Decimal('6') }],
         unit: { code: 'PIECE', symbol: 'pc' },
       },
     ]);
@@ -1334,7 +1237,7 @@ describe('HousekeepingService', () => {
     expect(db.housekeepingTaskTypeMaterial.findMany).not.toHaveBeenCalled();
   });
 
-  it('issues only the missing room target while preserving task work supplies', async () => {
+  it('issues the saved task materials without a room inspection', async () => {
     const materialId = 'd1e3d1f8-b3a5-46e8-86b6-6f0d7f58e8e4';
     const material = {
       id: materialId,
@@ -1347,7 +1250,6 @@ describe('HousekeepingService', () => {
     const pending = {
       ...task('PENDING', employee()),
       materialRequirements: [{ material, quantity: new Prisma.Decimal('6') }],
-      roomMaterialTargets: [{ materialId, quantity: new Prisma.Decimal('4') }],
     };
     db.housekeepingTask.findUnique.mockResolvedValue(pending);
     db.housekeepingMaterial.findMany.mockResolvedValue([
@@ -1356,7 +1258,7 @@ describe('HousekeepingService', () => {
         sku: 'TOWEL',
         name: 'Towel',
         status: 'ACTIVE',
-        balances: [{ quantity: new Prisma.Decimal('5') }],
+        balances: [{ quantity: new Prisma.Decimal('6') }],
         unit: { code: 'PIECE', symbol: 'pc' },
       },
     ]);
@@ -1390,30 +1292,21 @@ describe('HousekeepingService', () => {
     await serviceWithInventory.start(
       actor('HOUSEKEEPING', ['housekeeping:update']),
       taskId,
-      {
-        inspection: [
-          {
-            materialId,
-            usableQuantity: '1',
-            missingQuantity: '3',
-            damagedQuantity: '0',
-          },
-        ],
-      },
+      {},
       {},
     );
 
     expect(inventory.createMovement).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
-        lines: [{ materialId, quantity: '5' }],
+        lines: [{ materialId, quantity: '6' }],
       }),
       {},
       db,
     );
   });
 
-  it('replenishes a room-target deficit before completing the task', async () => {
+  it('settles task allocations without replenishing a room target', async () => {
     const materialId = 'd1e3d1f8-b3a5-46e8-86b6-6f0d7f58e8e4';
     const material = {
       id: materialId,
@@ -1426,7 +1319,6 @@ describe('HousekeepingService', () => {
     const inProgress = {
       ...task('IN_PROGRESS', employee()),
       materialRequirements: [{ material, quantity: new Prisma.Decimal('4') }],
-      roomMaterialTargets: [{ materialId, quantity: new Prisma.Decimal('4') }],
     };
     db.housekeepingTask.findUnique.mockResolvedValue(inProgress);
     db.housekeepingTaskMaterialAllocation.findMany
@@ -1481,52 +1373,12 @@ describe('HousekeepingService', () => {
       db,
       { allocateToTask: false, sourceAllocationId: 'task-holding' },
     );
-    expect(inventory.createMovement).toHaveBeenNthCalledWith(
-      2,
-      expect.anything(),
-      expect.objectContaining({
-        type: 'ISSUE',
-        housekeepingTaskId: taskId,
-        destinationLocationId: roomLocation.id,
-        lines: [{ materialId, quantity: '4' }],
-      }),
-      {},
-      db,
-      { allocateToTask: false },
-    );
+    expect(inventory.createMovement).toHaveBeenCalledTimes(1);
     expect(db.housekeepingTask.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: 'COMPLETED' }) as unknown,
       }),
     );
-  });
-
-  it('requires a complete room inspection before starting a room-target task', async () => {
-    const materialId = 'd1e3d1f8-b3a5-46e8-86b6-6f0d7f58e8e4';
-    db.housekeepingTask.findUnique.mockResolvedValue({
-      ...task('PENDING', employee()),
-      materialRequirements: [],
-      roomMaterialTargets: [{ materialId, quantity: new Prisma.Decimal('4') }],
-    });
-
-    let error: unknown;
-    try {
-      await service.start(
-        actor('HOUSEKEEPING', ['housekeeping:update']),
-        taskId,
-        {},
-      );
-    } catch (caught) {
-      error = caught;
-    }
-
-    expect(error).toBeInstanceOf(ConflictException);
-    expect((error as ConflictException).getResponse()).toMatchObject({
-      code: 'HOUSEKEEPING_TASK_ROOM_INSPECTION_REQUIRED',
-      materialIds: [materialId],
-    });
-    expect(db.housekeepingTaskRoomInspection.createMany).not.toHaveBeenCalled();
-    expect(db.housekeepingTask.update).not.toHaveBeenCalled();
   });
 
   it('replays a task start with the same operation key without issuing twice', async () => {
@@ -1542,7 +1394,7 @@ describe('HousekeepingService', () => {
     await service.start(
       actor('HOUSEKEEPING', ['housekeeping:update']),
       taskId,
-      { operationKey, inspection: [] },
+      { operationKey },
       {},
     );
 
@@ -1555,7 +1407,7 @@ describe('HousekeepingService', () => {
     const result = await service.start(
       actor('HOUSEKEEPING', ['housekeeping:update']),
       taskId,
-      { operationKey, inspection: [] },
+      { operationKey },
       {},
     );
 
@@ -1588,7 +1440,6 @@ describe('HousekeepingService', () => {
         {
           operationKey: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
           expectedVersion: 1,
-          inspection: [],
         },
         {},
       );
@@ -1644,7 +1495,6 @@ describe('HousekeepingService', () => {
           expectedVersion: 1,
           reason: 'Stale preview test',
           dispositions: [],
-          verifyRoomReady: false,
         },
         {},
       );
@@ -1669,7 +1519,6 @@ describe('HousekeepingService', () => {
     const current = {
       ...task('IN_PROGRESS', employee()),
       taskType: { id: roleId, code: 'GENERAL', name: 'General' },
-      roomMaterialTargets: [],
     };
     db.housekeepingTask.findUnique.mockResolvedValue(current);
     db.housekeepingTask.update.mockResolvedValue({
@@ -1807,7 +1656,7 @@ describe('HousekeepingService', () => {
     expect(db.housekeepingTaskMaterialAllocation.update).not.toHaveBeenCalled();
   });
 
-  it('cancels with split settlement and preserves explicit administrator readiness verification', async () => {
+  it('cancels with split settlement without replacement work', async () => {
     const f = splitFixture();
     db.housekeepingTask.update.mockResolvedValue({
       ...f.current,
@@ -1818,8 +1667,6 @@ describe('HousekeepingService', () => {
       taskId,
       {
         reason: 'Work cancelled',
-        verifyRoomReady: true,
-        readinessReason: 'Room inspected',
         dispositions: [
           {
             sourceAllocationId: 'allocation-1',

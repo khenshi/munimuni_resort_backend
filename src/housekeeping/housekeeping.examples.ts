@@ -10,8 +10,6 @@ export const HOUSEKEEPING_TASK_EXAMPLE = {
     name: 'Post-Checkout Cleaning',
   },
   materials: [],
-  roomMaterialTargets: [],
-  roomInspections: [],
   dispositions: [],
   notes: 'Turnover cleaning after checkout',
   cancellationReason: null,

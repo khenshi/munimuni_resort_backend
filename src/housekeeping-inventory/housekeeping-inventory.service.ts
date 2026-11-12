@@ -66,6 +66,7 @@ const materialSelect = {
   name: true,
   description: true,
   kind: true,
+  purpose: true,
   unitId: true,
   unit: { select: materialUnitSelect },
   lowStockThreshold: true,
@@ -94,6 +95,7 @@ const movementSelect = {
   id: true,
   type: true,
   housekeepingTaskId: true,
+  reservationId: true,
   reference: true,
   reason: true,
   createdBy: {
@@ -121,6 +123,7 @@ const movementSelect = {
           sku: true,
           name: true,
           kind: true,
+          purpose: true,
           unit: { select: materialUnitSelect },
         },
       },
@@ -258,6 +261,8 @@ export class HousekeepingInventoryService {
     dto: CreateHousekeepingMaterialDto,
     context: SessionContext,
   ): Promise<HousekeepingMaterialResponseDto> {
+    if (dto.purpose === 'LINEN' && dto.kind !== 'REUSABLE')
+      throw new BadRequestException('Linen materials must be reusable');
     try {
       const material = await this.prisma.$transaction(async (tx) => {
         const unit = await this.resolveMaterialUnit(tx, dto.unitId);
@@ -267,6 +272,7 @@ export class HousekeepingInventoryService {
             name: dto.name,
             description: dto.description ?? null,
             kind: dto.kind,
+            purpose: dto.purpose,
             unitId: unit.id,
             lowStockThreshold: dto.lowStockThreshold,
           },
@@ -297,6 +303,7 @@ export class HousekeepingInventoryService {
   ): Promise<HousekeepingMaterialListResponseDto> {
     const where: Prisma.HousekeepingMaterialWhereInput = {
       kind: query.kind,
+      purpose: query.purpose,
       status: query.status,
       OR: query.search
         ? [
@@ -363,6 +370,43 @@ export class HousekeepingInventoryService {
         });
         if (!before)
           throw new NotFoundException('Housekeeping material not found');
+        if (dto.purpose === 'LINEN' && before.kind !== 'REUSABLE')
+          throw new BadRequestException('Linen materials must be reusable');
+        if (dto.purpose && dto.purpose !== before.purpose) {
+          const [
+            movementCount,
+            standardCount,
+            taskMaterialCount,
+            requirementCount,
+            inspectionLineCount,
+          ] = await Promise.all([
+            tx.housekeepingMaterialMovementLine.count({
+              where: { materialId: id },
+            }),
+            tx.accommodationTypeMaterialStandard.count({
+              where: { materialId: id },
+            }),
+            tx.housekeepingTaskTypeMaterial.count({
+              where: { materialId: id },
+            }),
+            tx.housekeepingTaskMaterialRequirement.count({
+              where: { materialId: id },
+            }),
+            tx.reservationRoomMaterialInspectionLine.count({
+              where: { materialId: id },
+            }),
+          ]);
+          if (
+            movementCount ||
+            standardCount ||
+            taskMaterialCount ||
+            requirementCount ||
+            inspectionLineCount
+          )
+            throw new ConflictException(
+              'A material purpose cannot change after the material has been used or configured',
+            );
+        }
         if (
           dto.status === 'INACTIVE' &&
           before.balances.some((balance) => balance.quantity.gt(0))
@@ -400,6 +444,7 @@ export class HousekeepingInventoryService {
             description: dto.description,
             unitId: unit?.id,
             lowStockThreshold: dto.lowStockThreshold,
+            purpose: dto.purpose,
             status: dto.status,
           },
           select: materialSelect,
@@ -540,6 +585,7 @@ export class HousekeepingInventoryService {
       sku: true,
       name: true,
       kind: true,
+      purpose: true,
       unit: { select: materialUnitSelect },
     } as const;
     const [records, total] = await this.prisma.$transaction([
@@ -951,6 +997,7 @@ export class HousekeepingInventoryService {
         data: {
           type: dto.type,
           housekeepingTaskId: dto.housekeepingTaskId ?? null,
+          reservationId: dto.reservationId ?? null,
           reference: dto.reference ?? null,
           reason: dto.reason ?? null,
           idempotencyKey: dto.idempotencyKey,
@@ -1095,6 +1142,7 @@ export class HousekeepingInventoryService {
       name: record.name,
       description: record.description,
       kind: record.kind,
+      purpose: record.purpose,
       unit: {
         id: record.unit.id,
         code: record.unit.code,
@@ -1121,6 +1169,7 @@ export class HousekeepingInventoryService {
       id: record.id,
       type: record.type,
       housekeepingTaskId: record.housekeepingTaskId,
+      reservationId: record.reservationId,
       reference: record.reference,
       reason: record.reason,
       createdBy: {
@@ -1136,6 +1185,7 @@ export class HousekeepingInventoryService {
           sku: line.material.sku,
           name: line.material.name,
           kind: line.material.kind,
+          purpose: line.material.purpose,
           unit: line.material.unit,
         },
         quantity: line.quantity.toString(),
@@ -1214,6 +1264,7 @@ export class HousekeepingInventoryService {
       sku: record.sku,
       name: record.name,
       kind: record.kind,
+      purpose: record.purpose,
       unitId: record.unitId,
       lowStockThreshold: record.lowStockThreshold.toString(),
       onHandQuantity: this.materialTotals(record).onHand.toString(),
@@ -1232,6 +1283,7 @@ export class HousekeepingInventoryService {
           actorUserId: actor.sub,
           type: dto.type,
           housekeepingTaskId: dto.housekeepingTaskId ?? null,
+          reservationId: dto.reservationId ?? null,
           sourceLocationId: dto.sourceLocationId ?? null,
           destinationLocationId: dto.destinationLocationId ?? null,
           reference: dto.reference ?? null,

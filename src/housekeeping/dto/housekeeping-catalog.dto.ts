@@ -20,6 +20,7 @@ const materialSummary = z.object({
   sku: z.string(),
   name: z.string(),
   kind: z.enum(['CONSUMABLE', 'REUSABLE']),
+  purpose: z.enum(['WORK_SUPPLY', 'LINEN']),
   unit: z.object({
     id,
     code: z.string(),
@@ -130,23 +131,6 @@ export class ReplaceAccommodationTypeMaterialStandardsDto extends createZodDto(
 export class AccommodationTypeMaterialStandardsResponseDto extends createZodDto(
   z.object({
     accommodationTypeId: id,
-    materials: z.array(roomStandard),
-  }),
-) {}
-
-export class AccommodationUnitMaterialAdditionsParamsDto extends createZodDto(
-  z.object({ id }),
-) {}
-
-export class ReplaceAccommodationUnitMaterialAdditionsDto extends createZodDto(
-  z.object({
-    materials: z.array(materialRequirement).max(100),
-  }),
-) {}
-
-export class AccommodationUnitMaterialAdditionsResponseDto extends createZodDto(
-  z.object({
-    accommodationUnitId: id,
     materials: z.array(roomStandard),
   }),
 ) {}

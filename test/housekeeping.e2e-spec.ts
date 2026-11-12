@@ -212,7 +212,7 @@ describe('Housekeeping routes (e2e)', () => {
         `/api/v1/housekeeping/tasks/${HOUSEKEEPING_TASK_EXAMPLE.id}/requirements`,
       )
       .set('Authorization', `Bearer ${await token(['housekeeping:update'])}`)
-      .send({ materials: [], reason: 'Approved shortage exception' })
+      .send({ materials: [] })
       .expect(200);
 
     await request(app.getHttpServer())
@@ -256,7 +256,7 @@ describe('Housekeeping routes (e2e)', () => {
     expect(housekeeping.amendRequirements).toHaveBeenCalledWith(
       expect.anything(),
       HOUSEKEEPING_TASK_EXAMPLE.id,
-      { materials: [], reason: 'Approved shortage exception' },
+      { materials: [] },
       expect.anything(),
     );
     expect(housekeeping.startPreview).toHaveBeenCalledWith(

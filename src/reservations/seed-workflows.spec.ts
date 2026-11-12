@@ -44,8 +44,10 @@ describe('Seed responsibilities and reset guards', () => {
       role: { upsert: jest.fn().mockResolvedValue({ id: 'role' }) },
       rolePermission: { createMany: jest.fn() },
       resortSetting: { upsert: jest.fn() },
+      housekeepingInventoryLocation: { upsert: jest.fn() },
       housekeepingMaterialUnit: { upsert: jest.fn() },
       housekeepingTaskType: { upsert: jest.fn() },
+      accommodationUnit: { findMany: jest.fn().mockResolvedValue([]) },
       user: { create: jest.fn() },
       reservation: { create: jest.fn() },
     };
@@ -68,6 +70,9 @@ describe('Seed responsibilities and reset guards', () => {
         findFirst: jest.fn().mockResolvedValue({ id: 'existing' }),
         create: jest.fn(),
       },
+      staffProfile: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'profile' }),
+      },
     };
     await seedBootstrapAccount(
       db as unknown as Prisma.TransactionClient,
@@ -81,10 +86,34 @@ describe('Seed responsibilities and reset guards', () => {
       user: {
         findFirst: jest.fn().mockResolvedValue(null),
         findUnique: jest.fn().mockResolvedValue(null),
-        create: jest.fn(),
+        create: jest.fn().mockResolvedValue({
+          id: 'new-user',
+          firstName: environment.BOOTSTRAP_ADMIN_FIRST_NAME,
+          lastName: environment.BOOTSTRAP_ADMIN_LAST_NAME,
+          email: environment.BOOTSTRAP_ADMIN_EMAIL,
+        }),
       },
       role: {
         findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'superadmin' }),
+      },
+      staffProfile: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({
+          id: 'profile',
+          employeeNumber: 'BOOTSTRAP-SUPERADMIN',
+          employmentType: 'REGULAR',
+          status: 'ACTIVE',
+          version: 1,
+        }),
+      },
+      staffDepartment: {
+        upsert: jest.fn().mockResolvedValue({ id: 'department' }),
+      },
+      staffJobTitle: {
+        upsert: jest.fn().mockResolvedValue({ id: 'job-title' }),
+      },
+      staffHistory: {
+        create: jest.fn(),
       },
     };
     await seedBootstrapAccount(
@@ -96,6 +125,12 @@ describe('Seed responsibilities and reset guards', () => {
         email: environment.BOOTSTRAP_ADMIN_EMAIL,
         passwordHash: 'hashed',
         mustChangePassword: true,
+      }) as unknown,
+    });
+    expect(db.staffProfile.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        employeeNumber: 'BOOTSTRAP-SUPERADMIN',
+        userId: 'new-user',
       }) as unknown,
     });
   });
@@ -131,7 +166,17 @@ describe('Seed responsibilities and reset guards', () => {
             ].map((key) => ({ id: key, key })),
           ),
       },
-      user: { upsert: jest.fn().mockResolvedValue({ id: 'account' }) },
+      user: {
+        upsert: jest.fn().mockResolvedValue({
+          id: 'account',
+          email: 'superadmin@test.munimuni.local',
+          firstName: 'Demo',
+          lastName: 'Superadmin',
+        }),
+      },
+      staffProfile: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'profile' }),
+      },
     };
     await seedDemoAccounts(db as unknown as Prisma.TransactionClient);
     expect(db.user.upsert).toHaveBeenCalledTimes(6);

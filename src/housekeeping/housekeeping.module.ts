@@ -8,7 +8,6 @@ import {
   HousekeepingRoomsController,
 } from './housekeeping.controller';
 import {
-  AccommodationUnitMaterialAdditionsController,
   AccommodationTypeMaterialStandardsController,
   HousekeepingTaskTypesController,
 } from './housekeeping-catalog.controller';
@@ -23,7 +22,6 @@ import { HousekeepingService } from './housekeeping.service';
     HousekeepingRoomsController,
     HousekeepingTaskTypesController,
     AccommodationTypeMaterialStandardsController,
-    AccommodationUnitMaterialAdditionsController,
   ],
   providers: [
     HousekeepingService,

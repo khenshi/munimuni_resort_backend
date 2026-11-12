@@ -1,4 +1,49 @@
-# Active Plan
+# Active Plan: checkout room-material accountability
+
+**Status:** Implemented in code; migration and full verification are the
+remaining handoff checks.
+
+## Locked workflow
+
+- Room-type standards are the only room-material configuration. Physical-unit
+  additions, housekeeping task-start room inspection, room targets, and task
+  room-inspection history are removed.
+- Materials have a `WORK_SUPPLY` or `LINEN` purpose. Only LINEN materials from
+  room standards are issued to the assigned room at check-in.
+- Checkout readiness exposes current room stock and required standard quantity.
+  Checkout accepts usable, damaged, and missing quantities only, and blocks
+  reservation completion until every required line is accounted for.
+- Usable linen transfers to LAUNDRY automatically; damaged linen creates an
+  explicit `DISPOSE` movement; missing linen creates an explicit
+  `ADJUSTMENT_OUT` movement. Nothing is silently discarded.
+- Checkout commits the inspection and reservation state in one transaction and
+  creates no housekeeping task in that transaction. A separate post-commit
+  action creates one idempotent CHECKOUT housekeeping task per released room.
+- Housekeeping task start issues only the saved task materials and accepts no
+  room-inspection payload. Post-checkout task snapshots use task templates and
+  room standards; physical-unit additions are not read.
+- Cancelling a task settles its issued materials and never creates replacement
+  work. Cancelling the last open task makes the room ready by the derived room
+  status; another open task still keeps the room not ready.
+
+## Database and contract changes
+
+Migration `20261112100000_checkout_room_material_accountability` adds material
+purpose, reservation-linked inventory movements, reservation room inspection
+and line tables, and a unique checkout-task identity. It removes the obsolete
+room-target, task-inspection, and physical-unit-addition tables. Development
+reset is supported; compatibility adapters are intentionally not provided.
+
+The admin contract now includes checkout room inspection lines in stay
+readiness and checkout, while task detail/start responses expose saved task
+materials and room requirements without target or inspection sections.
+
+## Verification
+
+Run Prisma formatting/generation, backend build, focused backend tests, and the
+frontend typecheck, focused tests, format check, lint, and production build.
+
+# Archived plans
 
 ## Payment method and account handling
 
@@ -13,7 +58,7 @@ unrelated Windows symlink-permission failures in the existing local-media
 provider tests, and the Nest build is blocked by its existing Windows
 `dist/hris` cleanup error.
 
-## Unified Housekeeping and Room Inventory
+## Archived: Unified Housekeeping and Room Inventory
 
 **Location inventory replacement (2026-11-10):** The active stock model is now
 `HousekeepingMaterialBalance`, unique by material and physical location. Movement
@@ -140,7 +185,7 @@ are implementation targets, not additional feature modules:
 | HousekeepingTaskRoomMaterialTarget   | Task/material unique pair; snapshotted room target used for delta issue                              |
 | HousekeepingTaskRoomInspection       | Task/material unique pair; committed usable, missing, and damaged room count                         |
 | HousekeepingTaskDisposition          | Completion operation, source holding, quantity, disposition, and movement reference where applicable |
-| HousekeepingTaskOperation            | Persisted operation identity, intent fingerprint, actor, and replay record for task mutations       |
+| HousekeepingTaskOperation            | Persisted operation identity, intent fingerprint, actor, and replay record for task mutations        |
 
 Add task type, version, and legacy handling fields to HousekeepingTask. Snapshot
 task type name/code and default priority when created. Snapshot room targets and

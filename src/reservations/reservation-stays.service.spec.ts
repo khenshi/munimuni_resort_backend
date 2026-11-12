@@ -70,7 +70,12 @@ describe('Reservation stay actions (mocked persistence)', () => {
   };
   const audit = { record: jest.fn() },
     management = { findOne: jest.fn() },
-    housekeeping = { createCheckoutTasks: jest.fn() };
+    housekeeping = {
+      createCheckoutTasks: jest.fn(),
+      roomMaterialCheckoutPreview: jest.fn(),
+      issueRoomMaterialsAtCheckIn: jest.fn(),
+      inspectRoomMaterialsAtCheckout: jest.fn(),
+    };
   const notifications = { publish: jest.fn().mockResolvedValue(undefined) };
   const service = new ReservationStaysService(
     tx as unknown as PrismaService,
@@ -222,6 +227,10 @@ describe('Reservation stay actions (mocked persistence)', () => {
     tx.reservationUnitOccupancy.findMany.mockResolvedValue([]);
     tx.reservationUnitAssignment.findFirst.mockResolvedValue(null);
     tx.housekeepingTask.findFirst.mockResolvedValue(null);
+    housekeeping.roomMaterialCheckoutPreview.mockResolvedValue({
+      rooms: [],
+      inspectionComplete: true,
+    });
     management.findOne.mockImplementation(() =>
       Promise.resolve({ status: record.status }),
     );

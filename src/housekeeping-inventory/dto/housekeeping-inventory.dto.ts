@@ -14,6 +14,7 @@ const decimalThreshold = z
 const nullableText = (max: number) =>
   z.string().trim().max(max).nullable().optional();
 const materialKind = z.enum(['CONSUMABLE', 'REUSABLE']);
+const materialPurpose = z.enum(['WORK_SUPPLY', 'LINEN']);
 const materialStatus = z.enum(['ACTIVE', 'INACTIVE']);
 const materialUnitResponse = z.object({
   id,
@@ -56,6 +57,7 @@ const materialSummary = z.object({
   sku: z.string(),
   name: z.string(),
   kind: materialKind,
+  purpose: materialPurpose,
   unit: materialUnitResponse,
 });
 
@@ -96,6 +98,7 @@ const materialResponse = z.object({
   name: z.string(),
   description: z.string().nullable(),
   kind: materialKind,
+  purpose: materialPurpose,
   unit: materialUnitResponse,
   lowStockThreshold: z.string(),
   onHandQuantity: z.string(),
@@ -111,6 +114,7 @@ const movementResponse = z.object({
   id,
   type: movementType,
   housekeepingTaskId: id.nullable(),
+  reservationId: id.nullable(),
   reference: z.string().nullable(),
   reason: z.string().nullable(),
   createdBy: userSummary,
@@ -182,6 +186,7 @@ export class CreateHousekeepingMaterialDto extends createZodDto(
     name: z.string().trim().min(1).max(150),
     description: nullableText(1000),
     kind: materialKind,
+    purpose: materialPurpose.default('WORK_SUPPLY'),
     unitId: id,
     lowStockThreshold: decimalThreshold.default('0'),
   }),
@@ -194,6 +199,7 @@ export class UpdateHousekeepingMaterialDto extends createZodDto(
       description: nullableText(1000),
       unitId: id.optional(),
       lowStockThreshold: decimalThreshold.optional(),
+      purpose: materialPurpose.optional(),
       status: materialStatus.optional(),
     })
     .refine(
@@ -206,6 +212,7 @@ export class ListHousekeepingMaterialsQueryDto extends createZodDto(
   z.object({
     search: z.string().trim().min(1).max(150).optional(),
     kind: materialKind.optional(),
+    purpose: materialPurpose.optional(),
     status: materialStatus.optional(),
     stockState: stockState.optional(),
     page: z.coerce.number().int().positive().default(1),
@@ -219,6 +226,7 @@ export class CreateHousekeepingMaterialMovementDto extends createZodDto(
       type: movementType,
       idempotencyKey: id,
       housekeepingTaskId: id.nullable().optional(),
+      reservationId: id.nullable().optional(),
       sourceLocationId: id.optional(),
       destinationLocationId: id.optional(),
       reference: nullableText(150),

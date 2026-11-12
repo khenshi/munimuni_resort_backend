@@ -36,19 +36,13 @@ const previewMaterialSummary = z.object({
   sku: z.string(),
   name: z.string(),
   kind: z.enum(['CONSUMABLE', 'REUSABLE']),
+  purpose: z.enum(['WORK_SUPPLY', 'LINEN']),
   unit: z.object({
     id,
     code: z.string(),
     symbol: z.string().nullable(),
   }),
   isActive: z.boolean(),
-});
-const previewBalance = z.object({
-  id,
-  material: previewMaterialSummary,
-  quantity: z.string(),
-  availableQuantity: z.string(),
-  location: inventoryLocationResponse,
 });
 const previewAllocation = z.object({
   id,
@@ -103,17 +97,13 @@ const materialQuantity = z
   .trim()
   .regex(/^\d{1,11}(\.\d{1,3})?$/, 'Use a quantity with at most 3 decimals')
   .refine((value) => Number(value) > 0, 'Quantity must be greater than zero');
-const nonNegativeMaterialQuantity = z
-  .string()
-  .trim()
-  .regex(/^\d{1,11}(\.\d{1,3})?$/, 'Use a quantity with at most 3 decimals')
-  .refine((value) => Number(value) >= 0, 'Quantity must not be negative');
 const taskMaterialRequirement = z.object({
   material: z.object({
     id,
     sku: z.string(),
     name: z.string(),
     kind: z.enum(['CONSUMABLE', 'REUSABLE']),
+    purpose: z.enum(['WORK_SUPPLY', 'LINEN']),
     unit: z.object({
       id,
       code: z.string(),
@@ -127,23 +117,6 @@ const taskMaterialInput = z.object({
   materialId: id,
   quantity: materialQuantity,
 });
-const roomInspectionInput = z.object({
-  materialId: id,
-  usableQuantity: nonNegativeMaterialQuantity,
-  missingQuantity: nonNegativeMaterialQuantity.default('0'),
-  damagedQuantity: nonNegativeMaterialQuantity.default('0'),
-  note: z.string().trim().max(500).nullable().optional(),
-});
-const roomInspectionResponse = z.object({
-  materialId: id,
-  usableQuantity: z.string(),
-  missingQuantity: z.string(),
-  damagedQuantity: z.string(),
-  note: z.string().nullable(),
-  createdByUserId: id,
-  createdAt: z.iso.datetime(),
-});
-
 const taskStartPreviewMaterial = z.object({
   material: previewMaterialSummary,
   required: z.string(),
@@ -157,17 +130,8 @@ const taskStartPreview = z.object({
   version: z.number().int().positive(),
   status: taskStatus,
   canStart: z.boolean(),
-  requiresInspection: z.boolean(),
   blockers: z.array(previewBlocker),
   materials: z.array(taskStartPreviewMaterial),
-  roomTargets: z.array(
-    z.object({
-      materialId: id,
-      targetQuantity: z.string(),
-      currentRoomQuantity: z.string(),
-    }),
-  ),
-  roomBalances: z.array(previewBalance),
 });
 
 const taskCompletionPreview = z.object({
@@ -181,13 +145,8 @@ const taskCompletionPreview = z.object({
 
 const roomInventoryMaterial = z.object({
   material: previewMaterialSummary,
-  standardQuantity: z.string(),
-  additionQuantity: z.string(),
-  targetQuantity: z.string(),
-  roomQuantity: z.string(),
-  shortage: z.string(),
-  excess: z.string(),
-  balances: z.array(previewBalance),
+  requiredQuantity: z.string(),
+  currentQuantity: z.string(),
 });
 
 const roomInventory = z.object({
@@ -203,10 +162,6 @@ export const housekeepingTaskSchema = z.object({
   priority: taskPriority,
   taskType: taskTypeSummary.nullable(),
   materials: z.array(taskMaterialRequirement),
-  roomMaterialTargets: z.array(
-    z.object({ materialId: id, quantity: z.string() }),
-  ),
-  roomInspections: z.array(roomInspectionResponse),
   dispositions: z.array(dispositionResponse),
   notes: z.string().nullable(),
   cancellationReason: z.string().nullable(),
@@ -253,7 +208,6 @@ export class ReplaceHousekeepingTaskMaterialsDto extends createZodDto(
 export class AmendHousekeepingTaskRequirementsDto extends createZodDto(
   z.object({
     materials: z.array(taskMaterialInput).max(100),
-    reason: z.string().trim().min(1).max(500),
     expectedVersion: z.number().int().positive().optional(),
   }),
 ) {}
@@ -266,7 +220,6 @@ export class StartHousekeepingTaskDto extends createZodDto(
   z.object({
     operationKey: id.optional(),
     expectedVersion: z.number().int().positive().optional(),
-    inspection: z.array(roomInspectionInput).max(100).default([]),
   }),
 ) {}
 
@@ -312,23 +265,12 @@ const taskDispositionInput = z
   });
 
 export class CancelHousekeepingTaskDto extends createZodDto(
-  z
-    .object({
-      operationKey: id.optional(),
-      expectedVersion: z.number().int().positive().optional(),
-      reason: z.string().trim().min(1).max(500),
-      dispositions: z.array(taskDispositionInput).max(100).default([]),
-      verifyRoomReady: z.boolean().default(false),
-      readinessReason: z.string().trim().min(1).max(500).optional(),
-    })
-    .superRefine((data, context) => {
-      if (data.verifyRoomReady && !data.readinessReason)
-        context.addIssue({
-          code: 'custom',
-          path: ['readinessReason'],
-          message: 'Room readiness verification requires a reason',
-        });
-    }),
+  z.object({
+    operationKey: id.optional(),
+    expectedVersion: z.number().int().positive().optional(),
+    reason: z.string().trim().min(1).max(500),
+    dispositions: z.array(taskDispositionInput).max(100).default([]),
+  }),
 ) {}
 
 export class CompleteHousekeepingTaskDto extends createZodDto(

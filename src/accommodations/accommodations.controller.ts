@@ -47,6 +47,7 @@ import { AccommodationsService } from './accommodations.service';
 import {
   AccommodationTypeListResponseDto,
   AccommodationTypeResponseDto,
+  AccommodationUnitBookingsResponseDto,
   AccommodationUnitListResponseDto,
   AccommodationUnitResponseDto,
   AmenityListResponseDto,
@@ -235,6 +236,23 @@ export class AccommodationUnitsController {
     @Query() query: ListAccommodationUnitsQueryDto,
   ): Promise<AccommodationUnitListResponseDto> {
     return this.accommodations.listUnits(query);
+  }
+
+  @Get(':id/bookings')
+  @RequirePermissions('accommodations:read')
+  @ApiOperation({
+    summary: 'List upcoming and checked-in bookings for a physical unit',
+  })
+  @ApiValidationError()
+  @ApiNotFoundError('Accommodation unit not found')
+  @ZodResponse({
+    status: HttpStatus.OK,
+    type: AccommodationUnitBookingsResponseDto,
+  })
+  listBookings(
+    @Param() params: ResourceIdParamsDto,
+  ): Promise<AccommodationUnitBookingsResponseDto> {
+    return this.accommodations.listUnitBookings(params.id);
   }
 
   @Get(':id')

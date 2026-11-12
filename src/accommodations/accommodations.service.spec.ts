@@ -20,6 +20,10 @@ const actor = {
 describe('AccommodationsService', () => {
   const findAccommodationTypes = jest.fn<Promise<unknown[]>, [unknown]>();
   const findAccommodationUnit = jest.fn<Promise<unknown>, [unknown]>();
+  const findAccommodationUnitBookings = jest.fn<
+    Promise<unknown[]>,
+    [unknown]
+  >();
   const database = {
     accommodationType: {
       create: jest.fn(),
@@ -36,7 +40,11 @@ describe('AccommodationsService', () => {
       count: jest.fn(),
       update: jest.fn(),
     },
-    reservationUnitAssignment: { count: jest.fn(), findFirst: jest.fn() },
+    reservationUnitAssignment: {
+      count: jest.fn(),
+      findFirst: jest.fn(),
+      findMany: findAccommodationUnitBookings,
+    },
     reservationUnitOccupancy: { count: jest.fn(), findUnique: jest.fn() },
     amenity: { count: jest.fn() },
     package: { count: jest.fn() },
@@ -725,6 +733,53 @@ describe('AccommodationsService', () => {
       'select.accommodationType.select.images.orderBy',
       [{ position: 'asc' }, { id: 'asc' }],
     );
+  });
+
+  it('lists current and upcoming bookings assigned to a unit', async () => {
+    findAccommodationUnit.mockResolvedValue({ id: 'unit-1' });
+    findAccommodationUnitBookings.mockResolvedValue([
+      {
+        id: 'assignment-1',
+        startDate: new Date('2026-11-20T00:00:00.000Z'),
+        endDate: new Date('2026-11-22T00:00:00.000Z'),
+        reservationRequirement: {
+          reservation: {
+            id: 'reservation-1',
+            bookingReference: 'MUNI-001',
+            status: 'CONFIRMED',
+            packageName: 'Overnight package',
+            contactFirstName: 'Maria',
+            contactLastName: 'Santos',
+            guestCount: 2,
+          },
+        },
+      },
+    ]);
+
+    await expect(service.listUnitBookings('unit-1')).resolves.toEqual({
+      data: [
+        {
+          id: 'reservation-1',
+          bookingReference: 'MUNI-001',
+          status: 'CONFIRMED',
+          packageName: 'Overnight package',
+          guestName: 'Maria Santos',
+          guestCount: 2,
+          startDate: '2026-11-20',
+          endDate: '2026-11-22',
+        },
+      ],
+    });
+    expect(findAccommodationUnitBookings.mock.calls[0]?.[0]).toMatchObject({
+      where: {
+        accommodationUnitId: 'unit-1',
+        blocksAvailability: true,
+        reservationRequirement: {
+          reservation: { status: { in: ['CONFIRMED', 'CHECKED_IN'] } },
+        },
+      },
+      orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
+    });
   });
 });
 

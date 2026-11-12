@@ -22,6 +22,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   AccommodationTypeListResponseDto,
   AccommodationTypeResponseDto,
+  AccommodationUnitBookingsResponseDto,
   CreateAccommodationTypeResponseDto,
   AccommodationUnitListResponseDto,
   AccommodationUnitResponseDto,
@@ -123,6 +124,27 @@ const unitSelect = {
   updatedAt: true,
 } satisfies Prisma.AccommodationUnitSelect;
 
+const unitBookingSelect = {
+  id: true,
+  startDate: true,
+  endDate: true,
+  reservationRequirement: {
+    select: {
+      reservation: {
+        select: {
+          id: true,
+          bookingReference: true,
+          status: true,
+          packageName: true,
+          contactFirstName: true,
+          contactLastName: true,
+          guestCount: true,
+        },
+      },
+    },
+  },
+} satisfies Prisma.ReservationUnitAssignmentSelect;
+
 const generatedUnitSelect = {
   id: true,
   code: true,
@@ -139,6 +161,9 @@ type AccommodationTypeRecord = Prisma.AccommodationTypeGetPayload<{
 }>;
 type AccommodationUnitRecord = Prisma.AccommodationUnitGetPayload<{
   select: typeof unitSelect;
+}>;
+type UnitBookingRecord = Prisma.ReservationUnitAssignmentGetPayload<{
+  select: typeof unitBookingSelect;
 }>;
 type GeneratedAccommodationUnitRecord = Prisma.AccommodationUnitGetPayload<{
   select: typeof generatedUnitSelect;
@@ -695,6 +720,34 @@ export class AccommodationsService {
     return this.toUnitResponse(unit);
   }
 
+  async listUnitBookings(
+    id: string,
+  ): Promise<AccommodationUnitBookingsResponseDto> {
+    const unit = await this.prisma.accommodationUnit.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!unit) throw new NotFoundException('Accommodation unit not found');
+
+    const records = await this.prisma.reservationUnitAssignment.findMany({
+      where: {
+        accommodationUnitId: id,
+        blocksAvailability: true,
+        reservationRequirement: {
+          reservation: {
+            status: { in: ['CONFIRMED', 'CHECKED_IN'] },
+          },
+        },
+      },
+      select: unitBookingSelect,
+      orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
+    });
+
+    return {
+      data: records.map((record) => this.toUnitBookingResponse(record)),
+    };
+  }
+
   async updateUnit(
     actor: AccessTokenPayload,
     id: string,
@@ -924,6 +977,25 @@ export class AccommodationsService {
     };
   }
 
+  private toUnitBookingResponse(
+    record: UnitBookingRecord,
+  ): AccommodationUnitBookingsResponseDto['data'][number] {
+    const reservation = record.reservationRequirement?.reservation;
+    if (!reservation) {
+      throw new Error('Accommodation unit booking is missing its reservation');
+    }
+    return {
+      id: reservation.id,
+      bookingReference: reservation.bookingReference,
+      status: reservation.status as 'CONFIRMED' | 'CHECKED_IN',
+      packageName: reservation.packageName,
+      guestName: `${reservation.contactFirstName} ${reservation.contactLastName}`,
+      guestCount: reservation.guestCount,
+      startDate: this.toDateString(record.startDate),
+      endDate: this.toDateString(record.endDate),
+    };
+  }
+
   private amenitySnapshot(record: AmenityRecord): Prisma.InputJsonObject {
     return {
       name: record.name,
@@ -970,6 +1042,10 @@ export class AccommodationsService {
         totalPages: Math.ceil(total / query.limit),
       },
     };
+  }
+
+  private toDateString(value: Date): string {
+    return value.toISOString().slice(0, 10);
   }
 
   private throwIfUniqueConflict(error: unknown, message: string): void {

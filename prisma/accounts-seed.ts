@@ -4,16 +4,96 @@ import { BootstrapEnvironment } from '../src/config/bootstrap-environment.schema
 
 export const DEMO_PASSWORD = 'MuniMuni-Test-2026!';
 
+const SUPERADMIN_DEPARTMENT = 'Administration';
+const SUPERADMIN_JOB_TITLE = 'System Administrator';
+
+async function linkSuperadminStaffProfile(
+  transaction: Prisma.TransactionClient,
+  user: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+  },
+  employeeNumber: string,
+): Promise<void> {
+  const linkedProfile = await transaction.staffProfile.findUnique({
+    where: { userId: user.id },
+    select: { id: true },
+  });
+  if (linkedProfile) return;
+
+  const department = await transaction.staffDepartment.upsert({
+    where: { name: SUPERADMIN_DEPARTMENT },
+    update: { active: true },
+    create: { name: SUPERADMIN_DEPARTMENT },
+  });
+  const jobTitle = await transaction.staffJobTitle.upsert({
+    where: { name: SUPERADMIN_JOB_TITLE },
+    update: { active: true },
+    create: { name: SUPERADMIN_JOB_TITLE },
+  });
+
+  const existingProfile = await transaction.staffProfile.findUnique({
+    where: { employeeNumber },
+    select: { id: true, userId: true },
+  });
+  if (existingProfile?.userId && existingProfile.userId !== user.id) {
+    throw new Error(
+      `Seed staff profile ${employeeNumber} is already linked to another account`,
+    );
+  }
+  if (existingProfile) {
+    await transaction.staffProfile.update({
+      where: { id: existingProfile.id },
+      data: { userId: user.id },
+    });
+    return;
+  }
+
+  const profile = await transaction.staffProfile.create({
+    data: {
+      employeeNumber,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      email: user.email,
+      departmentId: department.id,
+      jobTitleId: jobTitle.id,
+      employmentType: 'REGULAR',
+      startDate: new Date(),
+      userId: user.id,
+    },
+  });
+  await transaction.staffHistory.create({
+    data: {
+      staffId: profile.id,
+      version: profile.version,
+      actorId: user.id,
+      reason: 'Seeded superadmin staff profile',
+      snapshot: {
+        employeeNumber: profile.employeeNumber,
+        employmentType: profile.employmentType,
+        status: profile.status,
+      },
+    },
+  });
+}
+
 export async function seedBootstrapAccount(
   transaction: Prisma.TransactionClient,
   environment: BootstrapEnvironment,
 ): Promise<void> {
   const existingSuperadmin = await transaction.user.findFirst({
     where: { role: { key: 'SUPERADMIN' } },
-    select: { id: true },
+    select: { id: true, firstName: true, lastName: true, email: true },
   });
 
   if (existingSuperadmin) {
+    await linkSuperadminStaffProfile(
+      transaction,
+      existingSuperadmin,
+      'BOOTSTRAP-SUPERADMIN',
+    );
     return;
   }
 
@@ -32,7 +112,7 @@ export async function seedBootstrapAccount(
     type: argon2id,
   });
 
-  await transaction.user.create({
+  const user = await transaction.user.create({
     data: {
       email: environment.BOOTSTRAP_ADMIN_EMAIL,
       passwordHash,
@@ -46,6 +126,7 @@ export async function seedBootstrapAccount(
       ).id,
     },
   });
+  await linkSuperadminStaffProfile(transaction, user, 'BOOTSTRAP-SUPERADMIN');
 }
 
 export async function seedDemoAccounts(prisma: Prisma.TransactionClient) {
@@ -88,6 +169,10 @@ export async function seedDemoAccounts(prisma: Prisma.TransactionClient) {
       }),
     ),
   );
+
+  const [superadmin] = staff;
+  if (!superadmin) throw new Error('Demo superadmin account was not seeded');
+  await linkSuperadminStaffProfile(prisma, superadmin, 'DEMO-SUPERADMIN');
 
   await prisma.user.upsert({
     where: { email: 'suspended@test.munimuni.local' },

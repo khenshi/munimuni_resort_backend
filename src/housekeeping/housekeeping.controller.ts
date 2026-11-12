@@ -231,7 +231,7 @@ export class HousekeepingController {
   start(
     @CurrentUser() actor: AccessTokenPayload,
     @Param() params: HousekeepingTaskIdParamsDto,
-    @Body() dto: StartHousekeepingTaskDto = { inspection: [] },
+    @Body() dto: StartHousekeepingTaskDto = {},
     @Req() request: Request,
   ) {
     return this.housekeeping.start(

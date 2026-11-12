@@ -27,14 +27,17 @@ resort settings only. `npm run seed:accounts:bootstrap` creates the configured
 bootstrap account after foundation seeding. Its password remains environment
 configured and must be changed on first login.
 
-Account-only seeds preserve existing account passwords and profiles. Foundation
-seeding preserves existing resort settings and additional role grants. Demo
-account seeding requires `NODE_ENV=development` or `NODE_ENV=test` and rejects
-production. Never use it on a deployed database treated as production.
+Account-only seeds preserve existing account passwords and profiles. They also
+ensure the bootstrap/demo Superadmin has a linked administrative staff profile.
+Foundation seeding preserves existing resort settings and additional role
+grants. Demo account seeding requires `NODE_ENV=development` or
+`NODE_ENV=test` and rejects production. Never use it on a deployed database
+treated as production.
 
 The complete reset links the housekeeping login to active staff profile
 `TEST-2` and assigns housekeeping tasks to it; `TEST-1` links to front desk.
-Account-only seeding does not create staff profiles, links, or task assignments.
+Account-only seeding creates only the administrative profile for the seeded
+Superadmin; it does not create housekeeping profiles or task assignments.
 
 ## Public booking test records
 
