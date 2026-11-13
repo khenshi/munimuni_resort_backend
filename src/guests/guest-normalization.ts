@@ -4,7 +4,10 @@ const normalizedGuestPhoneSchema = z
   .string()
   .min(7)
   .max(16)
-  .regex(/^\+?\d{7,15}$/, 'Use a valid phone number with 7 to 15 digits');
+  .regex(
+    /^(?:09\d{9}|\+639\d{9}|0[2-8]\d{8}|\+63[2-8]\d{8})$/,
+    'Use a valid Philippine phone number',
+  );
 
 export const guestPhoneInputSchema = z
   .string()

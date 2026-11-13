@@ -125,11 +125,13 @@ export const AUDIT_LOG_LIST_EXAMPLE = {
       action: 'ROLE_PERMISSIONS_UPDATED',
       targetType: 'ROLE',
       targetId: 'c0cc0389-4b87-481a-a769-1d8244906d52',
+      targetLabel: 'Manager (MANAGER)',
       details: {
         before: ['users:read'],
         after: ['roles:read', 'users:read'],
         sessionsRevoked: 2,
       },
+      detailLabels: {},
       ipAddress: '127.0.0.1',
       userAgent: 'Mozilla/5.0',
       createdAt: '2026-08-20T08:45:00.000Z',

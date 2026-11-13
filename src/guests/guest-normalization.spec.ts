@@ -11,10 +11,21 @@ describe('guestPhoneInputSchema', () => {
     expect(guestPhoneInputSchema.parse('0917 123 4567')).toBe('09171234567');
   });
 
-  it.each(['123', '+63-ABC-1234', '++639171234567', '639171234567#'])(
-    'rejects invalid phone input %s',
+  it.each(['+63 2 8123 4567', '02 8123 4567'])(
+    'accepts Philippine landlines %s',
     (phone) => {
-      expect(() => guestPhoneInputSchema.parse(phone)).toThrow();
+      expect(() => guestPhoneInputSchema.parse(phone)).not.toThrow();
     },
   );
+
+  it.each([
+    '123',
+    '+14155552671',
+    '0917123456',
+    '+63-ABC-1234',
+    '++639171234567',
+    '639171234567#',
+  ])('rejects invalid phone input %s', (phone) => {
+    expect(() => guestPhoneInputSchema.parse(phone)).toThrow();
+  });
 });

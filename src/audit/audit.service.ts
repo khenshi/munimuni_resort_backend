@@ -7,6 +7,7 @@ import type {
   AuditLogListResponseDto,
   ListAuditLogsQueryDto,
 } from './dto/audit.dto';
+import { resolveAuditDisplay } from './audit-display';
 
 const auditLogSelect = {
   id: true,
@@ -86,13 +87,24 @@ export class AuditService {
       }),
       this.prisma.auditLog.count({ where }),
     ]);
+    const display = await resolveAuditDisplay(
+      this.prisma,
+      logs.map((log) => ({
+        action: log.action as AuditAction,
+        targetType: log.targetType as AuditTargetType,
+        targetId: log.targetId,
+        details: log.details,
+      })),
+    );
 
     return {
-      data: logs.map((log) => ({
+      data: logs.map((log, index) => ({
         ...log,
         action: log.action as AuditAction,
         targetType: log.targetType as AuditTargetType,
+        targetLabel: display[index]?.targetLabel ?? null,
         details: this.toDetails(log.details),
+        detailLabels: display[index]?.detailLabels ?? {},
         createdAt: log.createdAt.toISOString(),
       })),
       pagination: {
