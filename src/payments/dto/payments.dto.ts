@@ -219,3 +219,7 @@ export class PaymentMutationResponseDto extends createZodDto(
 export class RefundEvidenceResponseDto extends createZodDto(
   z.object({ url: z.url(), expiresAt: z.iso.datetime() }),
 ) {}
+
+export class PaymentEvidenceResponseDto extends createZodDto(
+  z.object({ url: z.url(), expiresAt: z.iso.datetime() }),
+) {}

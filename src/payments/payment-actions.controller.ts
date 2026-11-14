@@ -1,7 +1,10 @@
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ImageUploadErrorInterceptor } from '../media/image-upload-error.interceptor';
 import { MAX_IMAGE_SIZE_BYTES } from '../media/media.types';
-import { RefundEvidenceResponseDto } from './dto/payments.dto';
+import {
+  PaymentEvidenceResponseDto,
+  RefundEvidenceResponseDto,
+} from './dto/payments.dto';
 import {
   Body,
   Get,
@@ -54,6 +57,17 @@ import { PaymentsService } from './payments.service';
 @Controller('payments')
 export class PaymentActionsController {
   constructor(private readonly payments: PaymentsService) {}
+
+  @Get(':id/evidence')
+  @RequirePermissions('payments:read')
+  @ApiOperation({
+    summary: 'Retrieve a short-lived private payment evidence link',
+  })
+  @ApiNotFoundError('Payment evidence not found')
+  @ZodResponse({ status: HttpStatus.OK, type: PaymentEvidenceResponseDto })
+  evidence(@Param() params: FinancialRecordIdParamsDto) {
+    return this.payments.paymentEvidence(params.id);
+  }
 
   @Post(':id/void')
   @HttpCode(HttpStatus.OK)

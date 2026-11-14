@@ -109,6 +109,8 @@ export const movementSchema = z.object({
   includedInTotals: z.boolean(),
   paymentId: z.uuid(),
   paymentReference: z.string(),
+  externalReference: z.string().nullable(),
+  hasEvidence: z.boolean(),
   reservationId: z.uuid().nullable(),
   bookingReference: z.string().nullable(),
   equipmentRentalId: z.uuid().nullable(),

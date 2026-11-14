@@ -100,6 +100,8 @@ describe('Revenue reporting', () => {
         amount: '100',
         movementAt: new Date('2026-10-01T00:00:00Z'),
         voidedAt: new Date('2026-10-02T00:00:00Z'),
+        externalReference: 'BANK-VOIDED-1',
+        hasEvidence: true,
       },
     ]);
     const result = await service.transactions(
@@ -110,6 +112,8 @@ describe('Revenue reporting', () => {
       status: 'VOIDED',
       includedInTotals: false,
       movementAt: '2026-10-01T00:00:00.000Z',
+      externalReference: 'BANK-VOIDED-1',
+      hasEvidence: true,
     });
     expect(result.pagination.total).toBe(1);
   });

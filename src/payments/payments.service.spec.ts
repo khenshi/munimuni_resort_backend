@@ -81,6 +81,7 @@ describe('PaymentsService', () => {
       create: jest.fn(),
       update: jest.fn(),
     },
+    paymentEvidence: { findUnique: jest.fn() },
     auditLog: { create: jest.fn() },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
@@ -704,6 +705,26 @@ describe('PaymentsService', () => {
       ),
     ).rejects.toThrow('idempotency');
     expect(media.uploadAuthenticatedImage).not.toHaveBeenCalled();
+  });
+  it('returns a short-lived private link for payment evidence', async () => {
+    database.paymentEvidence.findUnique.mockResolvedValue({
+      publicId: 'private/payment-proof',
+      format: 'jpg',
+    });
+    media.createAuthenticatedImageUrl.mockReturnValue(
+      'https://media.example/payment-proof',
+    );
+
+    await expect(
+      evidenceService.paymentEvidence(paymentRecord().id),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        url: 'https://media.example/payment-proof',
+      }),
+    );
+    expect(database.paymentEvidence.findUnique).toHaveBeenCalledWith({
+      where: { paymentId: paymentRecord().id },
+    });
   });
   it('rejects completed payouts recorded after checkout under the reservation lock', async () => {
     database.payment.findUnique.mockResolvedValue(paymentRecord());

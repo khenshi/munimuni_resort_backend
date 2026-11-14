@@ -60,7 +60,7 @@ export class RevenueController {
     summary:
       'Paginated receipts and completed refunds, including voided records',
     description:
-      'Voided rows retain original dates and amounts and are excluded from financial totals. Refund method is the payout method. Private evidence, contact data and internal reasons are excluded.',
+      'Voided rows retain original dates and amounts and are excluded from financial totals. Refund method is the payout method. Private evidence contents and URLs, contact data and internal reasons are excluded; hasEvidence indicates whether a private image is available.',
   })
   @ApiSuccessExample(RevenueTransactionsResponseDto, revenueTransactionsExample)
   @ZodResponse({ status: 200, type: RevenueTransactionsResponseDto })

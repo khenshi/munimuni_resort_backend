@@ -64,6 +64,8 @@ export const revenueTransactionsExample = {
       includedInTotals: false,
       paymentId: '9bd846a6-13e0-47d3-8fd8-f79bfa2215bc',
       paymentReference: 'PAY-A1B2C3D4E5F60708',
+      externalReference: null,
+      hasEvidence: false,
       reservationId: 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80',
       bookingReference: 'MUNI-A1B2C3D4E5F60708',
       equipmentRentalId: null,

@@ -47,3 +47,12 @@ transfer and e-wallet refunds also require `paymentAccountId`. The selected
 account is the resort payout account and may differ from the account used for
 the original payment. Refund responses expose `payoutAccountId` and
 `payoutAccountSnapshot`.
+
+## Finance transaction details
+
+`GET /api/v1/revenue/transactions` includes the saved non-cash
+`externalReference` and a boolean `hasEvidence` for each receipt or refund.
+It does not return private media URLs. Staff with `payments:read` may request a
+short-lived evidence URL from `GET /api/v1/payments/:paymentId/evidence` or
+`GET /api/v1/payment-refunds/:refundId/evidence`. Cash transactions do not need
+an evidence request, and clients must not persist the returned private URL.

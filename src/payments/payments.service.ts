@@ -973,6 +973,22 @@ export class PaymentsService {
     };
   }
 
+  async paymentEvidence(id: string) {
+    const evidence = await this.prisma.paymentEvidence.findUnique({
+      where: { paymentId: id },
+    });
+    if (!evidence) throw new NotFoundException('Payment evidence not found');
+    const expiresAt = new Date(Date.now() + 300000);
+    return {
+      url: this.media!.createAuthenticatedImageUrl(
+        evidence.publicId,
+        evidence.format,
+        Math.floor(+expiresAt / 1000),
+      ),
+      expiresAt: expiresAt.toISOString(),
+    };
+  }
+
   private fingerprint(reservationId: string, dto: RecordPaymentDto): string {
     return createHash('sha256')
       .update(
