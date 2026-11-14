@@ -80,8 +80,9 @@ const publicReservationResponse = z.object({
     type: packageType,
     pricingMode,
     basePrice: money.nullable(),
+    additionalGuestPrice: money.nullable(),
     entrancePricePerGuest: money.nullable(),
-    includedGuests: z.number().int().positive().nullable(),
+    includedGuests: z.number().int().nonnegative().nullable(),
     inclusions: z.array(z.string()),
     accommodationRequirements: z.array(
       z.object({
@@ -115,8 +116,10 @@ const publicReservationResponse = z.object({
   pricing: z.object({
     breakdown: pricingBreakdownSchema.nullable(),
     chargedEntranceGuestCount: z.number().int().nonnegative(),
+    chargedAdditionalGuestCount: z.number().int().nonnegative(),
     packageSubtotal: money,
     entranceSubtotal: money,
+    additionalGuestSubtotal: money,
     extrasSubtotal: money,
     voucher: voucherSnapshotSchema.nullable().optional(),
     discountAmount: money,
@@ -239,6 +242,9 @@ export class PublicReservationQuoteResponseDto extends createZodDto(
       name: z.string(),
       type: packageType,
       pricingMode,
+      additionalGuestPrice: money.nullable(),
+      includedGuests: z.number().int().nonnegative().nullable(),
+      maxGuests: z.number().int().positive().nullable(),
     }),
     stay: z.object({
       startDate: date,
@@ -271,8 +277,10 @@ export class PublicReservationQuoteResponseDto extends createZodDto(
       basePricePerNight: money.nullable(),
       breakdown: pricingBreakdownSchema,
       chargedEntranceGuestCount: z.number().int().nonnegative(),
+      chargedAdditionalGuestCount: z.number().int().nonnegative(),
       packageSubtotal: money,
       entranceSubtotal: money,
+      additionalGuestSubtotal: money,
       extrasSubtotal: money,
       voucher: voucherSnapshotSchema.nullable().optional(),
       discountAmount: money,

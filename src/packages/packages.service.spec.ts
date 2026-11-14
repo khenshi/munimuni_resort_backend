@@ -187,6 +187,46 @@ describe('PackagesService', () => {
     expect(database.accommodationType.findMany).not.toHaveBeenCalled();
   });
 
+  it('allows a fixed day-tour package to include zero guests', async () => {
+    database.package.create.mockResolvedValue({
+      id: '1dd95db8-50b9-439d-b42a-78d29ba7412b',
+      name: 'Entrance Add-on Day Tour',
+      slug: 'entrance-add-on-day-tour',
+      shortDescription: null,
+      description: null,
+      type: 'DAY_TOUR',
+      pricingMode: 'FIXED',
+      basePrice: new Prisma.Decimal('1500.00'),
+      additionalGuestPrice: null,
+      includedGuests: 0,
+      maxGuests: null,
+      status: 'DRAFT',
+      requirements: [],
+      inclusions: [],
+      images: [],
+      createdAt: new Date('2026-08-25T08:00:00.000Z'),
+      updatedAt: new Date('2026-08-25T08:00:00.000Z'),
+    });
+
+    await expect(
+      service.create(
+        actor,
+        {
+          name: 'Entrance Add-on Day Tour',
+          slug: 'entrance-add-on-day-tour',
+          type: 'DAY_TOUR',
+          pricingMode: 'FIXED',
+          basePrice: '1500.00',
+          includedGuests: 0,
+          status: 'DRAFT',
+          requirements: [],
+          inclusions: [],
+        },
+        context,
+      ),
+    ).resolves.toEqual(expect.objectContaining({ includedGuests: 0 }));
+  });
+
   it('rejects activation when an accommodation type is unavailable', async () => {
     database.accommodationType.findMany.mockResolvedValue([
       {
@@ -207,6 +247,8 @@ describe('PackagesService', () => {
           type: 'OVERNIGHT',
           pricingMode: 'FIXED',
           basePrice: '12000.00',
+          additionalGuestPrice: '500.00',
+          includedGuests: 4,
           maxGuests: 8,
           status: 'ACTIVE',
           requirements: [{ accommodationTypeId, quantity: 2 }],
@@ -238,6 +280,8 @@ describe('PackagesService', () => {
           type: 'OVERNIGHT',
           pricingMode: 'FIXED',
           basePrice: '6000.00',
+          additionalGuestPrice: '500.00',
+          includedGuests: 4,
           maxGuests: 5,
           status: 'DRAFT',
           requirements: [{ accommodationTypeId, quantity: 1 }],

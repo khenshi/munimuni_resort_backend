@@ -122,7 +122,9 @@ describe('ReservationsService availability', () => {
       type: 'OVERNIGHT',
       pricingMode: 'FIXED',
       basePrice: '1200.00',
+      additionalGuestPrice: '300.00',
       entrancePricePerGuest: null,
+      includedGuests: 2,
       inclusions: [{ text: 'Saved inclusion', position: 0 }],
       accommodationRequirements: [
         {
@@ -136,8 +138,10 @@ describe('ReservationsService availability', () => {
     stay: { ...paidSnapshot.stay, numberOfNights: 1 },
     pricing: {
       chargedEntranceGuestCount: 0,
+      chargedAdditionalGuestCount: 0,
       packageSubtotal: '1200.00',
       entranceSubtotal: '0.00',
+      additionalGuestSubtotal: '0.00',
       extrasSubtotal: '0.00',
       totalAmount: '1200.00',
     },
@@ -241,8 +245,8 @@ describe('ReservationsService availability', () => {
       type: 'OVERNIGHT',
       pricingMode: 'FIXED',
       basePrice: new Prisma.Decimal('1200.00'),
-
-      includedGuests: null,
+      additionalGuestPrice: new Prisma.Decimal('300.00'),
+      includedGuests: 0,
       maxGuests: 1,
       requirements: [
         {
@@ -809,7 +813,7 @@ describe('ReservationsService availability', () => {
       expect(result).toMatchObject({
         available: status === 'ACTIVE',
         snapshot: {
-          version: 5,
+          version: 6,
           schedule: { checkInTime: '08:00', checkOutTime: '17:00' },
           pricing: { totalAmount: '1200.00' },
           policy: { fullPaymentRequired: true },
@@ -1012,8 +1016,8 @@ describe('ReservationsService availability', () => {
       type: 'OVERNIGHT',
       pricingMode: 'FIXED',
       basePrice: new Prisma.Decimal('12500.00'),
-
-      includedGuests: null,
+      additionalGuestPrice: new Prisma.Decimal('750.00'),
+      includedGuests: 4,
       maxGuests: 8,
       inclusions: [],
       requirements: [],
@@ -1030,16 +1034,18 @@ describe('ReservationsService availability', () => {
     expect(result.pricing).toMatchObject({
       basePricePerNight: '12500.00',
       chargedEntranceGuestCount: 0,
-      packageSubtotal: '37500.00',
+      chargedAdditionalGuestCount: 4,
+      packageSubtotal: '46500.00',
       entranceSubtotal: '0.00',
+      additionalGuestSubtotal: '9000.00',
       extrasSubtotal: '0.00',
-      totalAmount: '37500.00',
+      totalAmount: '46500.00',
     });
     expect(result.payment).toEqual({
       fullPaymentRequired: false,
       downpaymentPercentage: 50,
-      fullAmount: '37500.00',
-      requiredAmount: '18750.00',
+      fullAmount: '46500.00',
+      requiredAmount: '23250.00',
     });
     expect(result).not.toHaveProperty('deposit');
   });
@@ -1054,8 +1060,8 @@ describe('ReservationsService availability', () => {
       type: 'OVERNIGHT',
       pricingMode: 'FIXED',
       basePrice: new Prisma.Decimal('12500.00'),
-
-      includedGuests: null,
+      additionalGuestPrice: new Prisma.Decimal('750.00'),
+      includedGuests: 2,
       maxGuests: 8,
       inclusions: [],
       requirements: [],
@@ -1163,8 +1169,8 @@ describe('ReservationsService availability', () => {
       type: 'OVERNIGHT',
       pricingMode: 'FIXED',
       basePrice: new Prisma.Decimal(2500),
-
-      includedGuests: null,
+      additionalGuestPrice: new Prisma.Decimal('300.00'),
+      includedGuests: 2,
       maxGuests: 8,
       status: 'ACTIVE',
       inclusions: [],
@@ -1228,7 +1234,8 @@ describe('ReservationsService availability', () => {
       type: 'OVERNIGHT',
       pricingMode: 'FIXED',
       basePrice: new Prisma.Decimal('2500.00'),
-      includedGuests: null,
+      additionalGuestPrice: new Prisma.Decimal('300.00'),
+      includedGuests: 2,
       maxGuests: 8,
       status: 'ACTIVE',
       inclusions: [],
@@ -1242,6 +1249,7 @@ describe('ReservationsService availability', () => {
       ruleKind: 'BASE' as const,
       rateName: 'Regular price',
       unit: 'PER_NIGHT' as const,
+      chargeType: 'PACKAGE' as const,
       unitPrice: '1200.00',
       quantity: 1,
       subtotal: '1200.00',
@@ -1289,8 +1297,8 @@ describe('ReservationsService availability', () => {
       type: 'OVERNIGHT',
       pricingMode: 'FIXED',
       basePrice: new Prisma.Decimal(2500),
-
-      includedGuests: null,
+      additionalGuestPrice: new Prisma.Decimal('300.00'),
+      includedGuests: 2,
       maxGuests: 8,
       status: 'ACTIVE',
       inclusions: [],

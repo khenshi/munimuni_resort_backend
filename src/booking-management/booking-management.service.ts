@@ -342,8 +342,25 @@ export class BookingManagementService {
     const voucherEvidence = b.voucherSnapshot
       ? voucherEvidenceSchema.parse(b.voucherSnapshot)
       : null;
+    const hasGuestPricingV6 =
+      (b.additionalGuestPrice !== null &&
+        b.additionalGuestPrice !== undefined) ||
+      b.chargedAdditionalGuestCount > 0 ||
+      (Array.isArray(b.pricingBreakdown) &&
+        b.pricingBreakdown.some(
+          (entry) =>
+            typeof entry === 'object' &&
+            entry !== null &&
+            'chargeType' in entry,
+        ));
     return bookingPaymentSnapshotSchema.parse({
-      version: b.pricingBreakdown === null ? 3 : voucherEvidence ? 5 : 4,
+      version: hasGuestPricingV6
+        ? 6
+        : b.pricingBreakdown === null
+          ? 3
+          : voucherEvidence
+            ? 5
+            : 4,
       schedule: { checkInTime: b.checkInTime, checkOutTime: b.checkOutTime },
       package: {
         id: b.packageId,
@@ -351,6 +368,7 @@ export class BookingManagementService {
         type: b.packageType,
         pricingMode: b.pricingMode,
         basePrice: b.packageBasePrice?.toFixed(2) ?? null,
+        additionalGuestPrice: b.additionalGuestPrice?.toFixed(2) ?? null,
         entrancePricePerGuest: b.entrancePricePerGuest?.toFixed(2) ?? null,
         includedGuests: b.includedGuests,
         inclusions: b.inclusions.map((x) => ({
@@ -395,8 +413,11 @@ export class BookingManagementService {
       pricing: {
         breakdown: b.pricingBreakdown ?? undefined,
         chargedEntranceGuestCount: b.chargedEntranceGuestCount,
+        chargedAdditionalGuestCount: b.chargedAdditionalGuestCount,
         packageSubtotal: b.packageSubtotal.toFixed(2),
         entranceSubtotal: b.entranceSubtotal.toFixed(2),
+        additionalGuestSubtotal:
+          b.additionalGuestSubtotal?.toFixed(2) ?? '0.00',
         extrasSubtotal: b.extrasSubtotal.toFixed(2),
         voucher: voucherEvidence
           ? voucherSnapshotSchema.parse(voucherEvidence)
@@ -430,8 +451,12 @@ export class BookingManagementService {
       extras: [...snapshot.extras].sort((a, b) => a.id.localeCompare(b.id)),
       pricing: {
         chargedEntranceGuestCount: snapshot.pricing.chargedEntranceGuestCount,
+        chargedAdditionalGuestCount:
+          snapshot.pricing.chargedAdditionalGuestCount ?? 0,
         packageSubtotal: snapshot.pricing.packageSubtotal,
         entranceSubtotal: snapshot.pricing.entranceSubtotal,
+        additionalGuestSubtotal:
+          snapshot.pricing.additionalGuestSubtotal ?? '0.00',
         extrasSubtotal: snapshot.pricing.extrasSubtotal,
         voucher: snapshot.pricing.voucher ?? null,
         discountAmount: snapshot.pricing.discountAmount ?? '0.00',
@@ -1398,12 +1423,16 @@ export class BookingManagementService {
           contactPhone: d.contact.phone,
           specialRequests: d.specialRequests,
           packageBasePrice: d.package.basePrice,
+          additionalGuestPrice: d.package.additionalGuestPrice ?? null,
           entrancePricePerGuest: d.package.entrancePricePerGuest,
           includedGuests: d.package.includedGuests,
           chargedEntranceGuestCount: d.pricing.chargedEntranceGuestCount,
+          chargedAdditionalGuestCount:
+            d.pricing.chargedAdditionalGuestCount ?? 0,
           pricingBreakdown: d.pricing.breakdown ?? Prisma.DbNull,
           packageSubtotal: d.pricing.packageSubtotal,
           entranceSubtotal: d.pricing.entranceSubtotal,
+          additionalGuestSubtotal: d.pricing.additionalGuestSubtotal ?? '0.00',
           extrasSubtotal: d.pricing.extrasSubtotal,
           discountAmount: d.pricing.discountAmount ?? '0.00',
           voucherSnapshot: d.pricing.voucher

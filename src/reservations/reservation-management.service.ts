@@ -63,12 +63,15 @@ const staffReservationSelect = {
   specialRequests: true,
   internalNotes: true,
   packageBasePrice: true,
+  additionalGuestPrice: true,
   entrancePricePerGuest: true,
   includedGuests: true,
   chargedEntranceGuestCount: true,
+  chargedAdditionalGuestCount: true,
   pricingBreakdown: true,
   packageSubtotal: true,
   entranceSubtotal: true,
+  additionalGuestSubtotal: true,
   extrasSubtotal: true,
   discountAmount: true,
   voucherSnapshot: true,
@@ -491,6 +494,7 @@ export class ReservationManagementService {
         type: record.packageType,
         pricingMode: record.pricingMode,
         basePrice: record.packageBasePrice?.toFixed(2) ?? null,
+        additionalGuestPrice: record.additionalGuestPrice?.toFixed(2) ?? null,
         entrancePricePerGuest: record.entrancePricePerGuest?.toFixed(2) ?? null,
         includedGuests: record.includedGuests,
         inclusions: record.inclusions.map(({ text }) => text),
@@ -562,8 +566,11 @@ export class ReservationManagementService {
             ? null
             : pricingBreakdownSchema.parse(record.pricingBreakdown),
         chargedEntranceGuestCount: record.chargedEntranceGuestCount,
+        chargedAdditionalGuestCount: record.chargedAdditionalGuestCount ?? 0,
         packageSubtotal: record.packageSubtotal.toFixed(2),
         entranceSubtotal: record.entranceSubtotal.toFixed(2),
+        additionalGuestSubtotal:
+          record.additionalGuestSubtotal?.toFixed(2) ?? '0.00',
         extrasSubtotal: record.extrasSubtotal.toFixed(2),
         voucher: record.voucherSnapshot
           ? voucherSnapshotSchema.parse(record.voucherSnapshot)

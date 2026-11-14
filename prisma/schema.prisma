@@ -534,26 +534,27 @@ model AccommodationTypeAmenity {
 }
 
 model Package {
-  id               String                            @id @default(uuid()) @db.Uuid
-  name             String                            @unique @db.VarChar(150)
-  slug             String                            @unique @db.VarChar(160)
-  shortDescription String?                           @map("short_description") @db.VarChar(300)
-  description      String?                           @db.VarChar(3000)
-  type             PackageType
-  pricingMode      PackagePricingMode                @map("pricing_mode")
-  basePrice        Decimal                           @map("base_price") @db.Decimal(12, 2)
-  includedGuests   Int?                              @map("included_guests")
-  maxGuests        Int?                              @map("max_guests")
-  status           PackageStatus                     @default(DRAFT)
-  priceRules       PackagePriceRule[]
-  voucherTargets   VoucherPackageTarget[]
-  requirements     PackageAccommodationRequirement[]
-  inclusions       PackageInclusion[]
-  images           PackageImage[]
-  reservations     Reservation[]
-  checkoutHolds    CheckoutHold[]
-  createdAt        DateTime                          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime                          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                   String                            @id @default(uuid()) @db.Uuid
+  name                 String                            @unique @db.VarChar(150)
+  slug                 String                            @unique @db.VarChar(160)
+  shortDescription     String?                           @map("short_description") @db.VarChar(300)
+  description          String?                           @db.VarChar(3000)
+  type                 PackageType
+  pricingMode          PackagePricingMode                @map("pricing_mode")
+  basePrice            Decimal                           @map("base_price") @db.Decimal(12, 2)
+  additionalGuestPrice Decimal?                          @map("additional_guest_price") @db.Decimal(12, 2)
+  includedGuests       Int?                              @map("included_guests")
+  maxGuests            Int?                              @map("max_guests")
+  status               PackageStatus                     @default(DRAFT)
+  priceRules           PackagePriceRule[]
+  voucherTargets       VoucherPackageTarget[]
+  requirements         PackageAccommodationRequirement[]
+  inclusions           PackageInclusion[]
+  images               PackageImage[]
+  reservations         Reservation[]
+  checkoutHolds        CheckoutHold[]
+  createdAt            DateTime                          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([status])
   @@index([type, status])
@@ -725,14 +726,17 @@ model Reservation {
   specialRequests               String?                               @map("special_requests") @db.VarChar(2000)
   internalNotes                 String?                               @map("internal_notes") @db.VarChar(2000)
   packageBasePrice              Decimal?                              @map("package_base_price") @db.Decimal(12, 2)
+  additionalGuestPrice          Decimal?                              @map("additional_guest_price") @db.Decimal(12, 2)
   entrancePricePerGuest         Decimal?                              @map("entrance_price_per_guest") @db.Decimal(12, 2)
   includedGuests                Int?                                  @map("included_guests")
   chargedEntranceGuestCount     Int                                   @default(0) @map("charged_entrance_guest_count")
+  chargedAdditionalGuestCount   Int                                   @default(0) @map("charged_additional_guest_count")
   pricingBreakdown              Json?                                 @map("pricing_breakdown") @db.JsonB
   discountAmount                Decimal                               @default(0) @map("discount_amount") @db.Decimal(12, 2)
   voucherSnapshot               Json?                                 @map("voucher_snapshot") @db.JsonB
   packageSubtotal               Decimal                               @map("package_subtotal") @db.Decimal(12, 2)
   entranceSubtotal              Decimal                               @map("entrance_subtotal") @db.Decimal(12, 2)
+  additionalGuestSubtotal       Decimal                               @default(0) @map("additional_guest_subtotal") @db.Decimal(12, 2)
   extrasSubtotal                Decimal                               @default(0) @map("extras_subtotal") @db.Decimal(12, 2)
   totalAmount                   Decimal                               @map("total_amount") @db.Decimal(12, 2)
   paymentOption                 BookingPaymentOption                  @default(FULL) @map("payment_option")

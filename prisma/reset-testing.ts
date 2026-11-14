@@ -617,6 +617,8 @@ export async function seedDemoData(
       type: PackageType.OVERNIGHT,
       pricingMode: PackagePricingMode.FIXED,
       basePrice: decimal('12500.00'),
+      additionalGuestPrice: decimal('750.00'),
+      includedGuests: 4,
       maxGuests: 8,
       status: PackageStatus.ACTIVE,
       requirements: {
@@ -639,6 +641,8 @@ export async function seedDemoData(
       type: PackageType.OVERNIGHT,
       pricingMode: PackagePricingMode.FIXED,
       basePrice: decimal('18000.00'),
+      additionalGuestPrice: decimal('1000.00'),
+      includedGuests: 4,
       maxGuests: 8,
       status: PackageStatus.DRAFT,
       requirements: {

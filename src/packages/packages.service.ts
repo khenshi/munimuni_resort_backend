@@ -49,6 +49,7 @@ const packageSelect = {
   type: true,
   pricingMode: true,
   basePrice: true,
+  additionalGuestPrice: true,
   includedGuests: true,
   maxGuests: true,
   status: true,
@@ -94,6 +95,7 @@ type PackageConfiguration = {
   type: PackageType;
   pricingMode: PackagePricingMode;
   basePrice: string;
+  additionalGuestPrice: string | null;
   includedGuests: number | null;
   maxGuests: number | null;
   status: PackageStatus;
@@ -120,6 +122,7 @@ export class PackagesService {
             type: dto.type,
             pricingMode: dto.pricingMode,
             basePrice: dto.basePrice,
+            additionalGuestPrice: dto.additionalGuestPrice ?? null,
             includedGuests: dto.includedGuests ?? null,
             maxGuests: dto.maxGuests ?? null,
             status: dto.status,
@@ -134,6 +137,7 @@ export class PackagesService {
               type: dto.type,
               pricingMode: dto.pricingMode,
               basePrice: dto.basePrice,
+              additionalGuestPrice: dto.additionalGuestPrice,
               includedGuests: dto.includedGuests,
               maxGuests: dto.maxGuests,
               status: dto.status,
@@ -284,6 +288,10 @@ export class PackagesService {
             type: dto.type ?? before.type,
             pricingMode: dto.pricingMode ?? before.pricingMode,
             basePrice: dto.basePrice ?? before.basePrice.toFixed(2),
+            additionalGuestPrice:
+              dto.additionalGuestPrice === undefined
+                ? (before.additionalGuestPrice?.toFixed(2) ?? null)
+                : dto.additionalGuestPrice,
             includedGuests:
               dto.includedGuests === undefined
                 ? before.includedGuests
@@ -319,6 +327,7 @@ export class PackagesService {
               type: dto.type,
               pricingMode: dto.pricingMode,
               basePrice: dto.basePrice,
+              additionalGuestPrice: dto.additionalGuestPrice,
               includedGuests: dto.includedGuests,
               maxGuests: dto.maxGuests,
               status: dto.status,
@@ -371,6 +380,7 @@ export class PackagesService {
     const {
       type,
       pricingMode,
+      additionalGuestPrice,
       includedGuests,
       maxGuests,
       status,
@@ -405,25 +415,36 @@ export class PackagesService {
             'Per-person day tours do not use included guests',
           );
         }
+        if (additionalGuestPrice !== null) {
+          throw new BadRequestException(
+            'Per-person day tours do not use an additional-guest rate',
+          );
+        }
       } else {
         if (includedGuests === null) {
           throw new BadRequestException(
             'Fixed day-tour packages require a good-for guest count',
           );
         }
+        // A fixed day-tour may use the Basic Day Tour rate when no override is set.
       }
     } else {
       if (pricingMode !== PackagePricingMode.FIXED) {
         throw new BadRequestException('Overnight packages use fixed pricing');
       }
-      if (includedGuests !== null) {
+      if (includedGuests === null) {
         throw new BadRequestException(
-          'Overnight guests do not pay an entrance fee',
+          'Overnight packages require an included guest count',
         );
       }
       if (maxGuests === null) {
         throw new BadRequestException(
           'Overnight packages require a maximum guest count',
+        );
+      }
+      if (maxGuests > includedGuests && additionalGuestPrice === null) {
+        throw new BadRequestException(
+          'Overnight packages with additional capacity require an additional-guest rate',
         );
       }
       if (requirements.length === 0) {
@@ -491,6 +512,7 @@ export class PackagesService {
       type: record.type,
       pricingMode: record.pricingMode,
       basePrice: record.basePrice.toFixed(2),
+      additionalGuestPrice: record.additionalGuestPrice?.toFixed(2) ?? null,
       includedGuests: record.includedGuests,
       maxGuests: record.maxGuests,
       status: record.status,
@@ -526,6 +548,7 @@ export class PackagesService {
       type: response.type,
       pricingMode: response.pricingMode,
       basePrice: response.basePrice,
+      additionalGuestPrice: response.additionalGuestPrice,
       includedGuests: response.includedGuests,
       maxGuests: response.maxGuests,
       requirements: response.requirements.map(
@@ -576,6 +599,7 @@ export class PackagesService {
       type: record.type,
       pricingMode: record.pricingMode,
       basePrice: record.basePrice.toFixed(2),
+      additionalGuestPrice: record.additionalGuestPrice?.toFixed(2) ?? null,
       includedGuests: record.includedGuests,
       maxGuests: record.maxGuests,
       status: record.status,

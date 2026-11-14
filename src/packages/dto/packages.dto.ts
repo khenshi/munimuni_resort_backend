@@ -34,7 +34,8 @@ const packageFields = z.object({
   type: packageType,
   pricingMode,
   basePrice: money,
-  includedGuests: z.number().int().min(1).max(1000).nullable().optional(),
+  additionalGuestPrice: money.nullable().optional(),
+  includedGuests: z.number().int().min(0).max(1000).nullable().optional(),
   maxGuests: z.number().int().min(1).max(100).nullable().optional(),
   status: packageStatus,
   requirements: z.array(requirementInput).max(100),
@@ -84,6 +85,16 @@ const validatePackageRules = (
           message: 'Per-person day tours do not use included guests',
         });
       }
+      if (
+        data.additionalGuestPrice !== null &&
+        data.additionalGuestPrice !== undefined
+      ) {
+        context.addIssue({
+          code: 'custom',
+          path: ['additionalGuestPrice'],
+          message: 'Per-person day tours do not use an additional-guest rate',
+        });
+      }
     } else {
       if (data.includedGuests === null || data.includedGuests === undefined) {
         context.addIssue({
@@ -102,11 +113,11 @@ const validatePackageRules = (
         message: 'Overnight packages use fixed pricing',
       });
     }
-    if (data.includedGuests !== null && data.includedGuests !== undefined) {
+    if (data.includedGuests === null || data.includedGuests === undefined) {
       context.addIssue({
         code: 'custom',
         path: ['includedGuests'],
-        message: 'Overnight guests do not pay an entrance fee',
+        message: 'Overnight packages require an included guest count',
       });
     }
     if (data.maxGuests === null || data.maxGuests === undefined) {
@@ -121,6 +132,22 @@ const validatePackageRules = (
         code: 'custom',
         path: ['requirements'],
         message: 'Overnight packages require accommodation',
+      });
+    }
+    if (
+      data.maxGuests !== null &&
+      data.maxGuests !== undefined &&
+      data.includedGuests !== null &&
+      data.includedGuests !== undefined &&
+      data.maxGuests > data.includedGuests &&
+      (data.additionalGuestPrice === null ||
+        data.additionalGuestPrice === undefined)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['additionalGuestPrice'],
+        message:
+          'Overnight packages with additional capacity require an additional-guest rate',
       });
     }
   }
@@ -175,7 +202,8 @@ const packageResponse = z.object({
   type: packageType,
   pricingMode,
   basePrice: z.string(),
-  includedGuests: z.number().int().positive().nullable(),
+  additionalGuestPrice: z.string().nullable(),
+  includedGuests: z.number().int().nonnegative().nullable(),
   maxGuests: z.number().int().positive().nullable(),
   status: packageStatus,
   requirements: z.array(

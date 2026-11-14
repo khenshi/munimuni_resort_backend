@@ -1,9 +1,157 @@
-# Active Plan: checkout room-material accountability
+# Active plans
+
+## Package guest pricing and additional-guest charges
+
+**Status:** Implemented in backend and admin frontend; disposable migration and
+focused verification pass on 2026-11-14. The plan remains active until the
+feature is accepted and deployed.
+
+### Objective
+
+Make guest pricing explicit for both package types while keeping the backend
+quote and saved pricing snapshot authoritative across public bookings, staff
+holds, walk-ins, payment review, reservations, and amendments.
+
+### Product rules
+
+| Package configuration | Base price | Included guests | Additional guests | Capacity |
+| --- | --- | --- | --- | --- |
+| Day tour + per guest | Per guest, one service date | Not used | No separate surcharge; every guest uses the package rate | Existing shared day-tour capacity |
+| Day tour + fixed | Per package, one service date | Required; zero allowed and free of charge | `guestCount - includedGuests`; use the package override when set, otherwise the active Basic Day Tour per-guest rate for that service date | Existing shared day-tour capacity |
+| Overnight | Per night | Required; zero allowed and free of entrance charge | `guestCount - includedGuests`; use the package's configured additional-guest rate | `guestCount <= maxGuests` |
+
+- Fixed day-tour packages retain their current “good for” behavior. The
+  additional-guest rate is an optional package override; when blank, the quote
+  resolves the active Basic Day Tour `PER_GUEST` rate for the service date.
+- Overnight packages retain fixed per-night base pricing, but add an included
+  guest count and a configured additional-guest rate. Included guests do not
+  create a surcharge.
+- Included guest counts are non-negative, so zero is valid. With zero included
+  guests, every booked guest is treated as an additional guest.
+- `maxGuests` remains a hard capacity limit, not a pricing field. A quote,
+  hold, walk-in, payment request, or amendment above it is rejected.
+- Overnight additional-guest pricing is charged per guest per night, matching
+  the overnight package's per-night unit.
+
+### Confirmed implementation decisions
+
+1. Overnight additional-guest pricing is per guest per night.
+2. The overnight additional-guest rate is required whenever
+   `maxGuests > includedGuests`; it is not required when included guests equal
+   capacity.
+3. Package-specific additional-guest prices are regular scalar rates. Seasonal
+   rules continue to apply only to package base rates and Basic Day Tour
+   fallback rates.
+
+### Backend and database changes
+
+- Add nullable `additional_guest_price` as `Decimal(12,2)` to `Package`.
+- Extend package DTOs, Prisma selects, responses, Swagger examples, audit
+  snapshots, seed/reset fixtures, and frontend package types.
+- Validate combinations centrally in package configuration:
+  - per-guest day tours cannot set included guests or an additional-guest rate;
+  - fixed day tours require a non-negative included-guest count and allow a
+    nullable positive override;
+  - overnight packages require a non-negative included-guest count, require
+    `includedGuests <= maxGuests`, and require a positive surcharge when there
+    is additional capacity.
+- Keep `PackagePriceRule` compatibility unchanged: overnight base rules remain
+  `PER_NIGHT`, fixed day-tour base rules remain `PER_PACKAGE`, and Basic Day
+  Tour fallback rules remain `PER_GUEST`.
+- Refactor the shared reservation pricing calculation so every entry point
+  computes the same additional-guest quantity and subtotal. Do not duplicate
+  pricing in controllers or the admin frontend.
+- Extend pricing breakdown evidence to identify package, entrance, and
+  additional-guest lines. Overnight surcharge lines must be represented per
+  charged night when the recommended per-night decision is accepted.
+- Add the new package pricing fields and surcharge totals/counts to quote,
+  hold, payment-request, reservation, booking-change preview, and payment
+  review contracts. Existing scalar totals remain decimal strings.
+- Version the booking-payment snapshot for the new semantics (next snapshot
+  version after the current version 5), while continuing to parse historical
+  snapshots without additional-guest fields. New holds and reservations must
+  save the resolved surcharge rate/source and breakdown so later catalog edits
+  cannot change an existing balance.
+
+### Frontend changes
+
+- Package create/edit modal:
+  - day tour + per guest: show only per-guest base pricing;
+  - day tour + fixed: show included guests, allowing zero, and optional
+    additional-guest price override with “blank uses Basic Day Tour rate”
+    guidance;
+  - overnight: show base price per night, included guests, additional-guest
+    price, and maximum guests;
+  - show the capacity relationship and block invalid values before submission.
+- Package details/listing should label overnight prices as “per night” and show
+  included guests, additional-guest rate, and maximum guests distinctly.
+- Quote and payment/review screens should render server-provided package,
+  included-guest, additional-guest, per-night, subtotal, and total lines. The
+  frontend must not calculate payable amounts.
+- Booking amendment and reservation detail views should display the saved
+  surcharge evidence and distinguish an old saved rate from the current
+  package configuration.
+- Update response validators, fixtures, focused UI tests, frontend integration
+  documentation, and QA scenarios.
+
+### Migration and reset strategy
+
+- Forward Prisma migration `20261114100000_package_guest_pricing` adds
+  `packages.additional_guest_price`, reservation pricing evidence columns, and
+  a positive-value check constraint for package overrides.
+- Preserve existing package data: current fixed day-tour behavior maps to a
+  null override and continues using Basic Day Tour; current overnight packages
+  need an explicit included-guest value and surcharge policy before activation.
+- If the configured database is the approved disposable development database,
+  update reset/seed fixtures directly and run migration plus seed. Do not reset
+  or mutate an operational database as part of this plan.
+- No compatibility adapter or client-side fallback may invent a surcharge when
+  the backend does not provide one. Existing historical snapshots remain
+  authoritative.
+
+### Verification matrix
+
+- Package validation covers every type/mode combination, zero/non-negative
+  included guests, null/positive rates, included guests equal to capacity,
+  included guests below capacity, and all over-capacity rejections.
+- Pricing tests cover fixed day-tour base-only, fixed day-tour extra guests
+  using the Basic Day Tour fallback, fixed day-tour override, per-guest day
+  tour, overnight base-only, overnight included guests, overnight surcharge,
+  and the exact maximum-capacity boundary.
+- Multi-night tests cover the recommended per-night surcharge and differing
+  Basic Day Tour/base seasonal rates without per-night query loops.
+- Workflow tests cover public quotes, customer payment holds, staff holds,
+  walk-ins, payment-request approval, reservation creation, booking changes,
+  saved snapshot reuse, and balance/check-in gates.
+- Contract tests cover DTOs, Swagger examples, frontend validators, pricing
+  breakdowns, audit before/after details, and decimal-safe totals.
+- Run Prisma format/generation, focused backend tests, backend build/lint,
+  frontend typecheck/lint/focused tests/build, migration verification against
+  the disposable database, and `git diff --check`.
+
+### Explicit non-goals
+
+- No age categories, child pricing, room-specific guest tiers, gateway
+  automation, automatic refunds, or retroactive repricing.
+- No seasonal additional-guest override rules in this milestone unless the
+  owner selects that as a separate requirement.
+- No frontend-side total calculation or duplicate availability authority.
+
+### Stop condition
+
+Stop when package configuration, every booking/payment entry point, saved
+pricing evidence, admin presentation, migration/reset fixtures, and focused
+tests agree on the confirmed surcharge cadence and capacity rules. Do not add
+new pricing modes or extra pricing abstractions beyond those acceptance cases.
+
+# Archived plans
+
+## Archived: checkout room-material accountability
 
 **Status:** Implemented in code; migration and full verification are the
 remaining handoff checks.
 
-## Locked workflow
+### Locked workflow
 
 - Room-type standards are the only room-material configuration. Physical-unit
   additions, housekeeping task-start room inspection, room targets, and task
@@ -26,7 +174,7 @@ remaining handoff checks.
   work. Cancelling the last open task makes the room ready by the derived room
   status; another open task still keeps the room not ready.
 
-## Database and contract changes
+### Database and contract changes
 
 Migration `20261112100000_checkout_room_material_accountability` adds material
 purpose, reservation-linked inventory movements, reservation room inspection
@@ -38,12 +186,10 @@ The admin contract now includes checkout room inspection lines in stay
 readiness and checkout, while task detail/start responses expose saved task
 materials and room requirements without target or inspection sections.
 
-## Verification
+### Verification
 
 Run Prisma formatting/generation, backend build, focused backend tests, and the
 frontend typecheck, focused tests, format check, lint, and production build.
-
-# Archived plans
 
 ## Payment method and account handling
 

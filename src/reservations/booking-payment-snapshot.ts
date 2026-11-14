@@ -26,6 +26,7 @@ export const pricingBreakdownEntrySchema = z
     ruleKind: z.enum(['BASE', 'DATE_RANGE', 'WEEKDAY']),
     rateName: z.string(),
     unit: z.enum(['PER_PACKAGE', 'PER_NIGHT', 'PER_GUEST']),
+    chargeType: z.enum(['PACKAGE', 'ENTRANCE', 'ADDITIONAL_GUEST']).optional(),
     unitPrice: money,
     quantity: z.number().int().positive(),
     subtotal: money,
@@ -51,6 +52,14 @@ export const pricingBreakdownEntrySchema = z
       });
   });
 export const pricingBreakdownSchema = z.array(pricingBreakdownEntrySchema);
+
+function chargeTypeOf(
+  entry: z.infer<typeof pricingBreakdownEntrySchema>,
+): 'PACKAGE' | 'ENTRANCE' | 'ADDITIONAL_GUEST' {
+  return (
+    entry.chargeType ?? (entry.unit === 'PER_GUEST' ? 'ENTRANCE' : 'PACKAGE')
+  );
+}
 
 export const voucherSnapshotSchema = z.object({
   id: z.uuid(),
@@ -86,6 +95,7 @@ const snapshotFields = z.object({
     z.literal(3),
     z.literal(4),
     z.literal(5),
+    z.literal(6),
   ]),
   schedule: stayTimePolicySchema.optional(),
   package: z.object({
@@ -94,8 +104,9 @@ const snapshotFields = z.object({
     type: z.enum(['DAY_TOUR', 'OVERNIGHT']),
     pricingMode: z.enum(['PER_PERSON', 'FIXED']),
     basePrice: money.nullable(),
+    additionalGuestPrice: money.nullable().optional(),
     entrancePricePerGuest: money.nullable(),
-    includedGuests: z.number().int().positive().nullable(),
+    includedGuests: z.number().int().nonnegative().nullable(),
     inclusions: z.array(
       z.object({ text: z.string(), position: z.number().int() }),
     ),
@@ -125,8 +136,10 @@ const snapshotFields = z.object({
   pricing: z.object({
     breakdown: pricingBreakdownSchema.optional(),
     chargedEntranceGuestCount: z.number().int().nonnegative(),
+    chargedAdditionalGuestCount: z.number().int().nonnegative().optional(),
     packageSubtotal: money,
     entranceSubtotal: money,
+    additionalGuestSubtotal: money.optional(),
     extrasSubtotal: money.default('0.00'),
     voucher: voucherSnapshotSchema.nullable().optional(),
     discountAmount: money.optional(),
@@ -183,10 +196,10 @@ export const bookingPaymentSnapshotSchema = snapshotFields.superRefine(
           message: 'Version 5 requires a pricing breakdown',
         });
       const packageSubtotal = (entries ?? [])
-        .filter((entry) => entry.unit !== 'PER_GUEST')
+        .filter((entry) => chargeTypeOf(entry) !== 'ENTRANCE')
         .reduce((sum, entry) => sum + cents(entry.subtotal), 0n);
       const entranceSubtotal = (entries ?? [])
-        .filter((entry) => entry.unit === 'PER_GUEST')
+        .filter((entry) => chargeTypeOf(entry) === 'ENTRANCE')
         .reduce((sum, entry) => sum + cents(entry.subtotal), 0n);
       if (
         packageSubtotal !== cents(snapshot.pricing.packageSubtotal) ||
@@ -225,6 +238,109 @@ export const bookingPaymentSnapshotSchema = snapshotFields.superRefine(
         BigInt(snapshot.pricing.totalAmount.replace('.', '')) !==
         gross - discount
       )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'totalAmount'],
+          message: 'Total must equal gross amount less discount',
+        });
+      const voucher = snapshot.pricing.voucher;
+      if (!voucher && discount !== 0n)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'voucher'],
+          message: 'A discount requires voucher evidence',
+        });
+      if (!voucher && (snapshot.pricing.discountAllocations?.length ?? 0) > 0)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'discountAllocations'],
+          message: 'Discount allocations require voucher evidence',
+        });
+      if (voucher)
+        validateVoucherEvidence(snapshot, entries ?? [], discount, ctx);
+    }
+    if (snapshot.version === 6) {
+      const entries = snapshot.pricing.breakdown;
+      if (!entries?.length)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'breakdown'],
+          message: 'Version 6 requires a pricing breakdown',
+        });
+      if (entries?.some((entry) => entry.chargeType === undefined))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'breakdown'],
+          message: 'Version 6 requires charge type evidence',
+        });
+      if (snapshot.package.additionalGuestPrice === undefined)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['package', 'additionalGuestPrice'],
+          message: 'Version 6 requires additional-guest price evidence',
+        });
+      if (snapshot.pricing.chargedAdditionalGuestCount === undefined)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'chargedAdditionalGuestCount'],
+          message: 'Version 6 requires additional-guest count evidence',
+        });
+      if (snapshot.pricing.additionalGuestSubtotal === undefined)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'additionalGuestSubtotal'],
+          message: 'Version 6 requires additional-guest subtotal evidence',
+        });
+      const packageSubtotal = (entries ?? [])
+        .filter((entry) => chargeTypeOf(entry) !== 'ENTRANCE')
+        .reduce((sum, entry) => sum + cents(entry.subtotal), 0n);
+      const entranceSubtotal = (entries ?? [])
+        .filter((entry) => chargeTypeOf(entry) === 'ENTRANCE')
+        .reduce((sum, entry) => sum + cents(entry.subtotal), 0n);
+      const additionalGuestSubtotal = (entries ?? [])
+        .filter((entry) => chargeTypeOf(entry) === 'ADDITIONAL_GUEST')
+        .reduce((sum, entry) => sum + cents(entry.subtotal), 0n);
+      if (
+        packageSubtotal !== cents(snapshot.pricing.packageSubtotal) ||
+        entranceSubtotal !== cents(snapshot.pricing.entranceSubtotal) ||
+        additionalGuestSubtotal !==
+          cents(snapshot.pricing.additionalGuestSubtotal ?? '0.00')
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'breakdown'],
+          message: 'Breakdown must equal the saved pricing subtotals',
+        });
+      const extrasSubtotal = snapshot.extras.reduce((sum, extra) => {
+        if (
+          cents(extra.unitPrice) * BigInt(extra.quantity) !==
+          cents(extra.subtotal)
+        )
+          ctx.addIssue({
+            code: 'custom',
+            path: ['extras'],
+            message: 'Extra subtotal does not match unit price and quantity',
+          });
+        return sum + cents(extra.subtotal);
+      }, 0n);
+      if (extrasSubtotal !== cents(snapshot.pricing.extrasSubtotal))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'extrasSubtotal'],
+          message: 'Extras must equal the saved extras subtotal',
+        });
+      const discount = cents(snapshot.pricing.discountAmount ?? '0.00');
+      const gross =
+        cents(snapshot.pricing.packageSubtotal) +
+        cents(snapshot.pricing.entranceSubtotal) +
+        cents(snapshot.pricing.extrasSubtotal);
+      if (discount > gross)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['pricing', 'discountAmount'],
+          message: 'Discount cannot exceed the gross booking amount',
+        });
+      if (cents(snapshot.pricing.totalAmount) !== gross - discount)
         ctx.addIssue({
           code: 'custom',
           path: ['pricing', 'totalAmount'],
@@ -341,7 +457,7 @@ function validateVoucherEvidence(
   const inStay = (date: string) =>
     date >= snapshot.stay.startDate && date < snapshot.stay.endDate;
   const lines: ExpectedLine[] = entries.map((entry) => ({
-    type: entry.unit === 'PER_GUEST' ? 'ENTRANCE' : 'PACKAGE',
+    type: chargeTypeOf(entry) === 'ENTRANCE' ? 'ENTRANCE' : 'PACKAGE',
     lineId: entry.sourcePackageId,
     date: entry.date,
     eligible: cents(entry.subtotal),
@@ -371,7 +487,11 @@ function validateVoucherEvidence(
     });
   if (
     voucher.applicationBasis === 'PER_NIGHT' &&
-    entries.some((entry) => entry.unit !== 'PER_NIGHT')
+    entries.some(
+      (entry) =>
+        entry.unit !== 'PER_NIGHT' &&
+        chargeTypeOf(entry) !== 'ADDITIONAL_GUEST',
+    )
   )
     ctx.addIssue({
       code: 'custom',
