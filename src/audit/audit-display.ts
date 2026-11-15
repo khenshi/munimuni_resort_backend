@@ -30,7 +30,8 @@ type ReferenceKind =
   | 'materialUnit'
   | 'taskType'
   | 'materialMovement'
-  | 'inventoryLocation';
+  | 'inventoryLocation'
+  | 'bookingDateBlock';
 
 const referenceKinds: ReferenceKind[] = [
   'user',
@@ -62,6 +63,7 @@ const referenceKinds: ReferenceKind[] = [
   'taskType',
   'materialMovement',
   'inventoryLocation',
+  'bookingDateBlock',
 ];
 
 type AuditLogForDisplay = {
@@ -154,6 +156,8 @@ function targetReferenceKind(
       return 'materialMovement';
     case 'PAYMENT_ACCOUNT':
       return 'paymentAccount';
+    case 'BOOKING_DATE_BLOCK':
+      return 'bookingDateBlock';
     default:
       return null;
   }
@@ -205,6 +209,7 @@ function detailReferenceKind(
   if (normalized === 'checkoutholdid') return 'checkoutHold';
   if (normalized === 'bookingchangeid' || normalized === 'changeid')
     return 'bookingChange';
+  if (normalized === 'bookingdateblockid') return 'bookingDateBlock';
   if (normalized === 'additionalchargeid') return 'additionalCharge';
   if (normalized === 'roleid') return 'role';
   if (normalized === 'permissionid') return 'permission';
@@ -332,6 +337,7 @@ export async function resolveAuditDisplay(
     taskTypeLabels,
     materialMovementLabels,
     inventoryLocationLabels,
+    bookingDateBlockLabels,
   ] = await Promise.all([
     lookupLabels(
       ids.user,
@@ -615,6 +621,16 @@ export async function resolveAuditDisplay(
         }),
       (row) => `${row.name} (${row.key})`,
     ),
+    lookupLabels(
+      ids.bookingDateBlock,
+      (values) =>
+        prisma.bookingDateBlock.findMany({
+          where: { id: { in: values } },
+          select: { id: true, startDate: true, endDate: true },
+        }),
+      (row) =>
+        `Booking block · ${dateOnly(row.startDate)} through ${dateOnly(addDays(row.endDate, -1))}`,
+    ),
   ]);
 
   const labels: Record<ReferenceKind, Map<string, string>> = {
@@ -647,6 +663,7 @@ export async function resolveAuditDisplay(
     taskType: taskTypeLabels,
     materialMovement: materialMovementLabels,
     inventoryLocation: inventoryLocationLabels,
+    bookingDateBlock: bookingDateBlockLabels,
   };
 
   return logs.map((log, index) => {
@@ -662,4 +679,14 @@ export async function resolveAuditDisplay(
     }
     return { targetLabel, detailLabels };
   });
+}
+
+function dateOnly(value: Date): string {
+  return value.toISOString().slice(0, 10);
+}
+
+function addDays(value: Date, days: number): Date {
+  const result = new Date(value);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result;
 }

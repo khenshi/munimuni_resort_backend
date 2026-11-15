@@ -123,6 +123,11 @@ enum PackageStatus {
   INACTIVE
 }
 
+enum BookingDateBlockStatus {
+  ACTIVE
+  INACTIVE
+}
+
 enum VoucherStatus {
   ACTIVE
   INACTIVE
@@ -321,6 +326,8 @@ model User {
   housekeepingTaskDispositions       HousekeepingTaskDisposition[]       @relation("HousekeepingTaskDispositionActor")
   reservationRoomMaterialInspections ReservationRoomMaterialInspection[] @relation("ReservationRoomMaterialInspectionActor")
   housekeepingTaskOperations         HousekeepingTaskOperation[]         @relation("HousekeepingTaskOperationActor")
+  bookingDateBlocksCreated           BookingDateBlock[]                  @relation("BookingDateBlockCreator")
+  bookingDateBlocksDeactivated       BookingDateBlock[]                  @relation("BookingDateBlockDeactivator")
   reservationsCheckedIn              Reservation[]                       @relation("ReservationCheckInActor")
   reservationsCheckedOut             Reservation[]                       @relation("ReservationCheckOutActor")
   lastLoginAt                        DateTime?                           @map("last_login_at") @db.Timestamptz(3)
@@ -378,6 +385,25 @@ model ResortSetting {
   updatedAt                         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("resort_settings")
+}
+
+model BookingDateBlock {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  startDate           DateTime               @map("start_date") @db.Date
+  endDate             DateTime               @map("end_date") @db.Date
+  reason              String?                @db.VarChar(500)
+  status              BookingDateBlockStatus @default(ACTIVE)
+  createdByUserId     String                 @map("created_by_user_id") @db.Uuid
+  createdBy           User                   @relation("BookingDateBlockCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  deactivatedByUserId String?                @map("deactivated_by_user_id") @db.Uuid
+  deactivatedBy       User?                  @relation("BookingDateBlockDeactivator", fields: [deactivatedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  deactivatedAt       DateTime?              @map("deactivated_at") @db.Timestamptz(3)
+  updatedAt           DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status, startDate, endDate])
+  @@index([createdByUserId, createdAt])
+  @@map("booking_date_blocks")
 }
 
 model RolePermission {

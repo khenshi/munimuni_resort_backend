@@ -27,6 +27,77 @@ const models = [...schema.matchAll(/model (\w+) \{([^}]+)\}/g)].map(
     })),
   }),
 );
+
+const STRING_STATUS_COVERAGE = [
+  {
+    model: 'StaffProfile',
+    table: 'staff_profiles',
+    column: 'status',
+    values: ['ACTIVE', 'ENDED'],
+  },
+  {
+    model: 'NotificationEmailDelivery',
+    table: 'notification_email_deliveries',
+    column: 'status',
+    values: ['PENDING', 'SENDING', 'ACCEPTED', 'FAILED'],
+  },
+  {
+    model: 'StaffAttendance',
+    table: 'staff_attendance',
+    column: 'outcome',
+    values: ['PRESENT', 'ABSENT', 'EXCUSED'],
+  },
+  {
+    model: 'StaffLeave',
+    table: 'staff_leaves',
+    column: 'status',
+    values: ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'WITHDRAWN'],
+  },
+  {
+    model: 'AttendanceCorrection',
+    table: 'attendance_corrections',
+    column: 'status',
+    values: ['PENDING', 'APPROVED', 'REJECTED'],
+  },
+  {
+    model: 'HrisRequestEvent',
+    table: 'hris_request_events',
+    column: 'status',
+    values: ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'WITHDRAWN'],
+  },
+  {
+    model: 'BookingChange',
+    table: 'booking_changes',
+    column: 'status',
+    values: [
+      'PENDING',
+      'AWAITING_CONTACT',
+      'AWAITING_PAYMENT',
+      'APPROVED',
+      'REJECTED',
+      'WITHDRAWN',
+      'SUPERSEDED',
+      'EXPIRED',
+    ],
+  },
+] as const;
+
+const MINIMUM_COVERAGE = 2;
+
+type SeedClock = {
+  baseDate: Date;
+  volatileNow: Date;
+};
+
+let activeSeedClock: SeedClock | undefined;
+
+export function missingCoverageValues(
+  values: readonly string[],
+  counts: ReadonlyMap<string, number>,
+  minimum = MINIMUM_COVERAGE,
+): string[] {
+  return values.filter((value) => (counts.get(value) ?? 0) < minimum);
+}
 import {
   PrismaClient,
   AccommodationTypeStatus,
@@ -80,11 +151,12 @@ export async function main(
       adapter: createDatabaseAdapter(connection, process.env.DATABASE_PROVIDER),
     }),
 ) {
+  const baseDate = parseDemoBaseDate(process.env.DEMO_BASE_DATE);
   if (process.argv.includes('--preview')) {
     if (!process.env.DIRECT_URL) throw new Error('DIRECT_URL is required.');
     const target = new URL(process.env.DIRECT_URL);
     process.stdout.write(
-      `Reset target: ${target.hostname}${target.pathname}\nNo database connection or changes made.\n`,
+      `Reset target: ${target.hostname}${target.pathname}\nDemo base date: ${baseDate.toISOString().slice(0, 10)}\nNo database connection or changes made.\n`,
     );
     return;
   }
@@ -108,6 +180,8 @@ export async function main(
     );
   }
   const db = connect(connection);
+  const previousSeedClock = activeSeedClock;
+  activeSeedClock = { baseDate, volatileNow: new Date() };
   try {
     const report = await db.$transaction(
       async (tx) => {
@@ -185,44 +259,29 @@ export async function main(
             `SELECT count(*) FROM ${quote(table)}`,
           );
           counts[table] = Number(row.count);
-          if (
-            [
-              'package_price_rules',
-              'reservation_room_material_inspections',
-              'reservation_room_material_inspection_lines',
-            ].includes(table)
-          ) {
-            if (counts[table]) throw new Error(`${table} must not be seeded`);
-            continue;
-          }
           if (!counts[table])
             throw new Error(`Seed coverage missing table: ${table}`);
           for (const field of model.fields.filter(
-            (item) => enums.has(item.type) && !item.isList,
+            (item) =>
+              enums.has(item.type) && !item.isList && /Status$/.test(item.type),
           )) {
             const values = enums.get(field.type)!;
-            if (!/Status$|Conflict$|Condition$/.test(field.type)) continue;
-            const found = await tx.$queryRawUnsafe<{ value: string }[]>(
-              `SELECT DISTINCT ${quote(field.dbName ?? field.name)}::text AS value FROM ${quote(table)}`,
+            const found = await tx.$queryRawUnsafe<
+              { value: string; count: bigint }[]
+            >(
+              `SELECT ${quote(field.dbName ?? field.name)}::text AS value, count(*) AS count FROM ${quote(table)} GROUP BY ${quote(field.dbName ?? field.name)}`,
             );
-            const missing = values.filter(
-              (value) => !found.some((item) => item.value === value),
+            const missing = missingCoverageValues(
+              values,
+              new Map(found.map((item) => [item.value, Number(item.count)])),
             );
             if (missing.length)
               throw new Error(
-                `Seed coverage missing ${model.name}.${field.name}: ${missing.join(', ')}`,
+                `Seed coverage below ${MINIMUM_COVERAGE} for ${model.name}.${field.name}: ${missing.join(', ')}`,
               );
           }
         }
         for (const [type, values] of enums) {
-          if (
-            [
-              'PackagePriceUnit',
-              'PackagePriceRuleKind',
-              'PackagePriceRuleStatus',
-            ].includes(type)
-          )
-            continue;
           const found = new Set<string>();
           for (const model of models) {
             for (const field of model.fields.filter(
@@ -244,34 +303,19 @@ export async function main(
               `Seed coverage missing ${type}: ${missing.join(', ')}`,
             );
         }
-        for (const [table, column, values] of [
-          ['staff_profiles', 'status', ['ACTIVE', 'ENDED']],
-          [
-            'notification_email_deliveries',
-            'status',
-            ['PENDING', 'SENDING', 'ACCEPTED', 'FAILED'],
-          ],
-          ['staff_attendance', 'outcome', ['PRESENT', 'ABSENT', 'EXCUSED']],
-          [
-            'staff_leaves',
-            'status',
-            ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'WITHDRAWN'],
-          ],
-          [
-            'attendance_corrections',
-            'status',
-            ['PENDING', 'APPROVED', 'REJECTED'],
-          ],
-        ] as const) {
-          const rows = await tx.$queryRawUnsafe<{ value: string }[]>(
-            `SELECT DISTINCT ${quote(column)} AS value FROM ${quote(table)}`,
+        for (const { model, table, column, values } of STRING_STATUS_COVERAGE) {
+          const rows = await tx.$queryRawUnsafe<
+            { value: string; count: bigint }[]
+          >(
+            `SELECT ${quote(column)} AS value, count(*) AS count FROM ${quote(table)} GROUP BY ${quote(column)}`,
           );
-          const missing = values.filter(
-            (value) => !rows.some((row) => row.value === value),
+          const missing = missingCoverageValues(
+            values,
+            new Map(rows.map((row) => [row.value, Number(row.count)])),
           );
           if (missing.length)
             throw new Error(
-              `Seed coverage missing ${table}.${column}: ${missing.join(', ')}`,
+              `Seed coverage below ${MINIMUM_COVERAGE} for ${model}.${column}: ${missing.join(', ')}`,
             );
         }
         const [unlinkedRentalPayments] = await tx.$queryRawUnsafe<
@@ -283,7 +327,11 @@ export async function main(
           throw new Error(
             `Seed coverage missing equipment rental ledger links: ${unlinkedRentalPayments.count.toString()}`,
           );
-        return { preservedPhotos, counts };
+        return {
+          preservedPhotos,
+          counts,
+          demoBaseDate: baseDate.toISOString().slice(0, 10),
+        };
       },
       { timeout: 300000, maxWait: 10000 },
     );
@@ -291,6 +339,7 @@ export async function main(
       `${JSON.stringify(report, null, 2)}\nTesting reset completed.\n`,
     );
   } finally {
+    activeSeedClock = previousSeedClock;
     await db.$disconnect();
   }
 }
@@ -549,6 +598,13 @@ export async function seedDemoData(
             name: 'Family Room 5',
             status: AccommodationUnitStatus.MAINTENANCE,
           },
+          {
+            code: 'ROOM-06',
+            name: 'Family Room 6',
+            status: AccommodationUnitStatus.MAINTENANCE,
+          },
+          { code: 'ROOM-07', name: 'Family Room 7' },
+          { code: 'ROOM-08', name: 'Family Room 8' },
         ],
       },
     },
@@ -565,6 +621,23 @@ export async function seedDemoData(
           {
             code: 'VILLA-01',
             name: 'Garden Villa 1',
+            status: AccommodationUnitStatus.INACTIVE,
+          },
+        ],
+      },
+    },
+  });
+  await prisma.accommodationType.create({
+    data: {
+      name: 'Lakeside Villa (Inactive)',
+      description: 'Second inactive accommodation profile for demo filtering',
+      maxGuests: 8,
+      status: AccommodationTypeStatus.INACTIVE,
+      units: {
+        create: [
+          {
+            code: 'VILLA-02',
+            name: 'Lakeside Villa 1',
             status: AccommodationUnitStatus.INACTIVE,
           },
         ],
@@ -663,6 +736,23 @@ export async function seedDemoData(
   });
   await prisma.package.create({
     data: {
+      name: 'Draft Sunset Villa',
+      slug: 'draft-sunset-villa',
+      shortDescription: 'Second draft package for the presentation catalog',
+      type: PackageType.OVERNIGHT,
+      pricingMode: PackagePricingMode.FIXED,
+      basePrice: decimal('15000.00'),
+      additionalGuestPrice: decimal('900.00'),
+      includedGuests: 2,
+      maxGuests: 6,
+      status: PackageStatus.DRAFT,
+      requirements: {
+        create: [{ accommodationTypeId: room.id, quantity: 1 }],
+      },
+    },
+  });
+  await prisma.package.create({
+    data: {
       name: 'Inactive Couples Day Tour',
       slug: 'inactive-couples-day-tour',
       shortDescription: 'Inactive package for admin filtering',
@@ -677,8 +767,21 @@ export async function seedDemoData(
       },
     },
   });
+  await prisma.package.create({
+    data: {
+      name: 'Inactive Garden Picnic',
+      slug: 'inactive-garden-picnic',
+      shortDescription: 'Second inactive package for admin filtering',
+      type: PackageType.DAY_TOUR,
+      pricingMode: PackagePricingMode.FIXED,
+      basePrice: decimal('2200.00'),
+      includedGuests: 4,
+      status: PackageStatus.INACTIVE,
+      inclusions: { create: [{ text: 'Garden access', position: 0 }] },
+    },
+  });
 
-  await prisma.voucher.create({
+  const dayTourVoucher = await prisma.voucher.create({
     data: {
       code: 'STAY10',
       name: 'Overnight discount',
@@ -689,6 +792,19 @@ export async function seedDemoData(
       chargeScope: 'PACKAGE_ONLY',
       packageType: PackageType.OVERNIGHT,
       targets: { create: [{ packageId: overnight.id }] },
+    },
+  });
+  await prisma.voucher.create({
+    data: {
+      code: 'DAY15',
+      name: 'Day tour welcome discount',
+      status: 'ACTIVE',
+      discountType: 'PERCENTAGE',
+      value: decimal('15.00'),
+      applicationBasis: 'SUBTOTAL',
+      chargeScope: 'PACKAGE_ONLY',
+      packageType: PackageType.DAY_TOUR,
+      targets: { create: [{ packageId: basicDayTour.id }] },
     },
   });
   const retiredVoucher = await prisma.voucher.create({
@@ -724,6 +840,32 @@ export async function seedDemoData(
       status: 'INACTIVE',
       discountType: 'AMOUNT',
       value: decimal('500.00'),
+      applicationBasis: 'SUBTOTAL',
+      chargeScope: 'PACKAGE_ONLY',
+      packageType: PackageType.OVERNIGHT,
+      targets: { create: [{ packageId: overnight.id }] },
+    },
+  });
+  const secondConsumedVoucher = await prisma.voucher.create({
+    data: {
+      code: 'USED6',
+      name: 'Second consumed overnight discount',
+      status: 'INACTIVE',
+      discountType: 'AMOUNT',
+      value: decimal('300.00'),
+      applicationBasis: 'SUBTOTAL',
+      chargeScope: 'PACKAGE_ONLY',
+      packageType: PackageType.OVERNIGHT,
+      targets: { create: [{ packageId: overnight.id }] },
+    },
+  });
+  const secondReleasedVoucher = await prisma.voucher.create({
+    data: {
+      code: 'RELEASED6',
+      name: 'Second released overnight discount',
+      status: 'INACTIVE',
+      discountType: 'AMOUNT',
+      value: decimal('300.00'),
       applicationBasis: 'SUBTOTAL',
       chargeScope: 'PACKAGE_ONLY',
       packageType: PackageType.OVERNIGHT,
@@ -796,6 +938,16 @@ export async function seedDemoData(
         price: decimal('750.00'),
         effect: BookingExtraEffect.NONE,
       },
+      {
+        name: 'Retired Bonfire Setup',
+        slug: 'retired-bonfire-setup',
+        description: 'Second inactive catalog item for admin filtering.',
+        status: BookingExtraStatus.INACTIVE,
+        applicablePackageTypes: [PackageType.OVERNIGHT],
+        pricingMode: BookingExtraPricingMode.FLAT,
+        price: decimal('900.00'),
+        effect: BookingExtraEffect.NONE,
+      },
     ],
   });
 
@@ -828,6 +980,11 @@ export async function seedDemoData(
             condition: EquipmentAssetCondition.DAMAGED,
             status: EquipmentAssetStatus.RETIRED,
           },
+          {
+            code: 'KAYAK-005',
+            condition: EquipmentAssetCondition.DAMAGED,
+            status: EquipmentAssetStatus.RETIRED,
+          },
         ],
       },
     },
@@ -854,6 +1011,19 @@ export async function seedDemoData(
       trackingMode: EquipmentTrackingMode.QUANTITY,
       capacity: 2,
       rentalPrice: decimal('500.00'),
+      pricingMode: EquipmentPricingMode.PER_HOUR,
+      totalQuantity: 0,
+      unavailableQuantity: 0,
+      status: EquipmentTypeStatus.INACTIVE,
+    },
+  });
+  await prisma.equipmentType.create({
+    data: {
+      name: 'Inactive Paddle Board',
+      description: 'Inactive rental awaiting inventory delivery',
+      trackingMode: EquipmentTrackingMode.QUANTITY,
+      capacity: 1,
+      rentalPrice: decimal('450.00'),
       pricingMode: EquipmentPricingMode.PER_HOUR,
       totalQuantity: 0,
       unavailableQuantity: 0,
@@ -956,6 +1126,46 @@ export async function seedDemoData(
     checkedOutAt: instant(-3, '10:45'),
     checkedOutByUserId: frontDesk.id,
   });
+  const checkedInSecond = await createReservation(prisma, {
+    reference: 'MUNI-1000000000000008',
+    guest: liza,
+    packageRecord: overnight,
+    startOffset: 0,
+    endOffset: 1,
+    guestCount: 2,
+    basePrice: '12500.00',
+    packageSubtotal: '12500.00',
+    total: '12500.00',
+    status: ReservationStatus.CHECKED_IN,
+    createdOffset: -3,
+    fullPayment: true,
+    inclusions: ['Two family rooms', 'Swimming pool access'],
+    requirement: { type: room, quantity: 1 },
+    occupants: 2,
+    checkedInAt: instant(0, '07:00'),
+    checkedInByUserId: frontDesk.id,
+  });
+  const checkedOutSecond = await createReservation(prisma, {
+    reference: 'MUNI-1000000000000009',
+    guest: paolo,
+    packageRecord: overnight,
+    startOffset: -6,
+    endOffset: -5,
+    guestCount: 2,
+    basePrice: '12500.00',
+    packageSubtotal: '12500.00',
+    total: '12500.00',
+    status: ReservationStatus.CHECKED_OUT,
+    createdOffset: -12,
+    fullPayment: true,
+    inclusions: ['Two family rooms', 'Swimming pool access'],
+    requirement: { type: room, quantity: 1 },
+    occupants: 2,
+    checkedInAt: instant(-6, '14:00'),
+    checkedInByUserId: frontDesk.id,
+    checkedOutAt: instant(-5, '11:00'),
+    checkedOutByUserId: frontDesk.id,
+  });
   const confirmedRejectedBalanceProof = await createReservation(prisma, {
     reference: 'MUNI-1000000000000005',
     guest: liza,
@@ -1006,12 +1216,28 @@ export async function seedDemoData(
   await assignReservation(prisma, confirmed, room.units.slice(0, 2), true);
   await assignReservation(prisma, checkedIn, room.units.slice(2, 4), true);
   await assignReservation(prisma, checkedOut, room.units.slice(0, 2), true);
+  await assignReservation(
+    prisma,
+    checkedInSecond,
+    room.units.slice(0, 1),
+    true,
+  );
+  await assignReservation(
+    prisma,
+    checkedOutSecond,
+    room.units.slice(2, 3),
+    true,
+  );
   await prisma.reservationUnitOccupancy.createMany({
-    data: room.units.slice(2, 4).map((unit) => ({
-      accommodationUnitId: unit.id,
-      reservationId: checkedIn.id,
-      occupiedAt: instant(0, '06:30'),
-    })),
+    data: room.units
+      .slice(0, 1)
+      .concat(room.units.slice(2, 4))
+      .map((unit) => ({
+        accommodationUnitId: unit.id,
+        reservationId:
+          unit.id === room.units[0].id ? checkedInSecond.id : checkedIn.id,
+        occupiedAt: instant(0, '06:30'),
+      })),
   });
 
   const confirmedPayment = await createPayment(
@@ -1048,6 +1274,24 @@ export async function seedDemoData(
     '12500.00',
     manager.id,
     -10,
+    paymentAccounts.bank,
+  );
+  await createPayment(
+    prisma,
+    checkedInSecond.id,
+    'PAY-DEMO-CHECKED-IN-2',
+    '12500.00',
+    frontDesk.id,
+    -3,
+    paymentAccounts.wallet,
+  );
+  const checkedOutSecondPayment = await createPayment(
+    prisma,
+    checkedOutSecond.id,
+    'PAY-DEMO-CHECKED-OUT-2',
+    '12500.00',
+    manager.id,
+    -12,
     paymentAccounts.bank,
   );
   const cancelledPayment = await createPayment(
@@ -1133,6 +1377,37 @@ export async function seedDemoData(
     }),
   ])
     await prisma.paymentSubmission.create({ data });
+  for (const data of [
+    proofSubmission({
+      reservationId: checkedInSecond.id,
+      key: 'pending-2',
+      amount: '500.00',
+      status: PaymentSubmissionStatus.PENDING,
+      submittedOffset: 0,
+    }),
+    proofSubmission({
+      reservationId: confirmedRejectedBalanceProof.id,
+      key: 'rejected-2',
+      amount: '1200.00',
+      status: PaymentSubmissionStatus.REJECTED,
+      submittedOffset: -4,
+      reviewedOffset: -3,
+      reviewedByUserId: admin.id,
+      rejectionReason: 'Second presentation rejection example',
+    }),
+    proofSubmission({
+      reservationId: checkedOutSecond.id,
+      key: 'approved-2',
+      amount: '12500.00',
+      status: PaymentSubmissionStatus.APPROVED,
+      method: paymentAccounts.bank.method,
+      submittedOffset: -12,
+      reviewedOffset: -12,
+      reviewedByUserId: admin.id,
+      paymentId: checkedOutSecondPayment.id,
+    }),
+  ])
+    await prisma.paymentSubmission.create({ data });
 
   const approvedSnapshot = bookingSnapshot({
     packageRecord: overnight,
@@ -1206,8 +1481,35 @@ export async function seedDemoData(
       endDate: dateAt(11),
     })),
   });
+  await prisma.bookingPaymentRequest.create({
+    data: bookingRequestData({
+      sequence: '0000000000000009',
+      status: BookingPaymentRequestStatus.PENDING_REVIEW,
+      packageRecord: basicDayTour,
+      guest: maria,
+      startOffset: 18,
+      endOffset: 19,
+      guestCount: 2,
+      snapshot: bookingSnapshot({
+        packageRecord: basicDayTour,
+        guest: maria,
+        startOffset: 18,
+        endOffset: 19,
+        guestCount: 2,
+        entrancePrice: '250.00',
+        chargedGuests: 2,
+        entranceSubtotal: '500.00',
+        total: '500.00',
+        inclusions: ['Swimming pool access'],
+      }),
+      quotedTotal: '500.00',
+      total: '500.00',
+      amount: '500.00',
+      submittedOffset: 0,
+    }),
+  });
 
-  const activeHoldCreatedAt = new Date(Date.now() - 60_000);
+  const activeHoldCreatedAt = new Date(seedVolatileNow().getTime() - 60_000);
   const activeCheckoutHold = await prisma.checkoutHold.create({
     data: {
       reference: 'HOLD-0000000000000010',
@@ -1290,6 +1592,70 @@ export async function seedDemoData(
     },
   });
   void expiredCheckoutHold;
+  await prisma.checkoutHold.create({
+    data: {
+      reference: 'HOLD-0000000000000012',
+      status: 'ACTIVE',
+      package: { connect: { id: overnight.id } },
+      packageType: overnight.type,
+      startDate: dateAt(24),
+      endDate: dateAt(25),
+      guestCount: 4,
+      contactEmail: paolo.email!,
+      bookingSnapshot: bookingSnapshot({
+        packageRecord: overnight,
+        guest: paolo,
+        startOffset: 24,
+        endOffset: 25,
+        guestCount: 4,
+        packageSubtotal: '12500.00',
+        total: '12500.00',
+        inclusions: ['Two family rooms', 'Swimming pool access'],
+        requirement: { type: room, quantity: 2 },
+      }),
+      totalAmount: decimal('12500.00'),
+      paymentOption: 'FULL',
+      downpaymentPercentage: 50,
+      requiredInitialAmount: decimal('12500.00'),
+      createdAt: activeHoldCreatedAt,
+      expiresAt: new Date(activeHoldCreatedAt.getTime() + 9 * 60_000),
+      idempotencyKey: randomUUID(),
+      idempotencyFingerprint: fingerprint('demo-active-checkout-hold-2'),
+    },
+  });
+  const secondExpiredHoldAt = instant(-2, '08:00');
+  await prisma.checkoutHold.create({
+    data: {
+      reference: 'HOLD-0000000000000013',
+      status: 'EXPIRED',
+      package: { connect: { id: overnight.id } },
+      packageType: overnight.type,
+      startDate: dateAt(26),
+      endDate: dateAt(27),
+      guestCount: 4,
+      contactEmail: maria.email!,
+      bookingSnapshot: bookingSnapshot({
+        packageRecord: overnight,
+        guest: maria,
+        startOffset: 26,
+        endOffset: 27,
+        guestCount: 4,
+        packageSubtotal: '12500.00',
+        total: '12500.00',
+        inclusions: ['Two family rooms', 'Swimming pool access'],
+        requirement: { type: room, quantity: 2 },
+      }),
+      totalAmount: decimal('12500.00'),
+      paymentOption: 'FULL',
+      downpaymentPercentage: 50,
+      requiredInitialAmount: decimal('12500.00'),
+      createdAt: secondExpiredHoldAt,
+      expiresAt: new Date(secondExpiredHoldAt.getTime() + 10 * 60_000),
+      expiredAt: new Date(secondExpiredHoldAt.getTime() + 10 * 60_000),
+      idempotencyKey: randomUUID(),
+      idempotencyFingerprint: fingerprint('demo-expired-checkout-hold-2'),
+    },
+  });
 
   await prisma.voucherRedemption.createMany({
     data: [
@@ -1303,14 +1669,46 @@ export async function seedDemoData(
         voucherId: consumedVoucher.id,
         status: 'CONSUMED',
         reservationId: confirmed.id,
-        consumedAt: new Date(),
+        consumedAt: instant(0, '09:30'),
       },
       {
         voucherId: releasedVoucher.id,
         status: 'RELEASED',
         checkoutHoldId: expiredCheckoutHold.id,
         heldAt: expiredHoldAt,
-        releasedAt: new Date(),
+        releasedAt: instant(-1, '09:30'),
+        releaseReason: 'Fixture release',
+      },
+    ],
+  });
+  const secondActiveHold = await prisma.checkoutHold.findUniqueOrThrow({
+    where: { reference: 'HOLD-0000000000000012' },
+    select: { id: true },
+  });
+  const secondExpiredHold = await prisma.checkoutHold.findUniqueOrThrow({
+    where: { reference: 'HOLD-0000000000000013' },
+    select: { id: true },
+  });
+  await prisma.voucherRedemption.createMany({
+    data: [
+      {
+        voucherId: dayTourVoucher.id,
+        status: 'HELD',
+        checkoutHoldId: secondActiveHold.id,
+        heldAt: activeHoldCreatedAt,
+      },
+      {
+        voucherId: secondConsumedVoucher.id,
+        status: 'CONSUMED',
+        reservationId: checkedInSecond.id,
+        consumedAt: instant(0, '09:30'),
+      },
+      {
+        voucherId: secondReleasedVoucher.id,
+        status: 'RELEASED',
+        checkoutHoldId: secondExpiredHold.id,
+        heldAt: secondExpiredHoldAt,
+        releasedAt: instant(-1, '09:30'),
         releaseReason: 'Fixture release',
       },
     ],
@@ -1496,7 +1894,7 @@ export async function seedDemoData(
   ])
     await prisma.bookingPaymentRequest.create({ data });
 
-  const issuedRentalOffset = new Date() >= instant(0, '07:00') ? 0 : -1;
+  const issuedRentalOffset = seedVolatileNow() >= instant(0, '07:00') ? 0 : -1;
   const issuedRental = await prisma.equipmentRental.create({
     data: {
       reference: 'RENT-DEMO-ISSUED',
@@ -1715,6 +2113,12 @@ export async function seedDemoData(
   });
 
   await seedWalkInFixtures(prisma);
+  await seedPriceRuleFixtures(prisma, {
+    basicDayTour,
+    cottageDayTour,
+    overnight,
+  });
+  await seedBookingDateBlockFixtures(prisma, superadmin.id, admin.id);
 
   await prisma.auditLog.createMany({
     data: [
@@ -1733,6 +2137,151 @@ export async function seedDemoData(
         action: 'RESORT_SETTINGS_UPDATED',
         targetType: 'RESORT_SETTINGS',
         details: { dayTourDailyCapacity: 100 },
+      },
+    ],
+  });
+}
+
+async function seedPriceRuleFixtures(
+  db: Prisma.TransactionClient,
+  packages: {
+    basicDayTour: { id: string };
+    cottageDayTour: { id: string };
+    overnight: { id: string };
+  },
+) {
+  await db.packagePriceRule.createMany({
+    data: [
+      {
+        packageId: packages.basicDayTour.id,
+        name: 'Presentation weekday entrance rate',
+        unit: 'PER_GUEST',
+        amount: decimal('300.00'),
+        kind: 'WEEKDAY',
+        dayOfWeek: 5,
+        status: 'ACTIVE',
+        createdAt: instant(-6, '09:00'),
+      },
+      {
+        packageId: packages.cottageDayTour.id,
+        name: 'Presentation cottage weekend rate',
+        unit: 'PER_PACKAGE',
+        amount: decimal('3800.00'),
+        kind: 'WEEKDAY',
+        dayOfWeek: 6,
+        status: 'ACTIVE',
+        createdAt: instant(-5, '09:00'),
+      },
+      {
+        packageId: packages.overnight.id,
+        name: 'Presentation overnight peak rate',
+        unit: 'PER_NIGHT',
+        amount: decimal('14000.00'),
+        kind: 'DATE_RANGE',
+        startDate: dateAt(30),
+        endDate: dateAt(32),
+        status: 'ACTIVE',
+        createdAt: instant(-4, '09:00'),
+      },
+      {
+        packageId: packages.basicDayTour.id,
+        name: 'Presentation weekday shoulder rate',
+        unit: 'PER_GUEST',
+        amount: decimal('275.00'),
+        kind: 'DATE_RANGE',
+        startDate: dateAt(33),
+        endDate: dateAt(35),
+        status: 'ACTIVE',
+        createdAt: instant(-3, '09:00'),
+      },
+      {
+        packageId: packages.basicDayTour.id,
+        name: 'Retired entrance weekday rate',
+        unit: 'PER_GUEST',
+        amount: decimal('220.00'),
+        kind: 'WEEKDAY',
+        dayOfWeek: 1,
+        status: 'INACTIVE',
+        createdAt: instant(-20, '09:00'),
+      },
+      {
+        packageId: packages.cottageDayTour.id,
+        name: 'Retired cottage date range rate',
+        unit: 'PER_PACKAGE',
+        amount: decimal('3000.00'),
+        kind: 'DATE_RANGE',
+        startDate: dateAt(40),
+        endDate: dateAt(42),
+        status: 'INACTIVE',
+        createdAt: instant(-19, '09:00'),
+      },
+      {
+        packageId: packages.overnight.id,
+        name: 'Retired overnight weekday rate',
+        unit: 'PER_NIGHT',
+        amount: decimal('11000.00'),
+        kind: 'WEEKDAY',
+        dayOfWeek: 2,
+        status: 'INACTIVE',
+        createdAt: instant(-18, '09:00'),
+      },
+      {
+        packageId: packages.overnight.id,
+        name: 'Retired overnight date range rate',
+        unit: 'PER_NIGHT',
+        amount: decimal('10000.00'),
+        kind: 'DATE_RANGE',
+        startDate: dateAt(43),
+        endDate: dateAt(45),
+        status: 'INACTIVE',
+        createdAt: instant(-17, '09:00'),
+      },
+    ],
+  });
+}
+
+async function seedBookingDateBlockFixtures(
+  db: Prisma.TransactionClient,
+  activeActorId: string,
+  inactiveActorId: string,
+) {
+  await db.bookingDateBlock.createMany({
+    data: [
+      {
+        startDate: dateAt(60),
+        endDate: dateAt(62),
+        reason: 'Private resort event',
+        status: 'ACTIVE',
+        createdByUserId: activeActorId,
+        createdAt: instant(-4, '09:00'),
+      },
+      {
+        startDate: dateAt(70),
+        endDate: dateAt(72),
+        reason: 'Annual maintenance shutdown',
+        status: 'ACTIVE',
+        createdByUserId: inactiveActorId,
+        createdAt: instant(-3, '09:00'),
+      },
+      {
+        startDate: dateAt(80),
+        endDate: dateAt(82),
+        reason: 'Past event block',
+        status: 'INACTIVE',
+        createdByUserId: activeActorId,
+        createdAt: instant(-10, '09:00'),
+        deactivatedByUserId: inactiveActorId,
+        deactivatedAt: instant(-2, '09:00'),
+      },
+      {
+        startDate: dateAt(90),
+        endDate: dateAt(92),
+        reason: 'Released date block',
+        status: 'INACTIVE',
+        createdByUserId: inactiveActorId,
+        createdAt: instant(-9, '09:00'),
+        deactivatedByUserId: activeActorId,
+        deactivatedAt: instant(-1, '09:00'),
       },
     ],
   });
@@ -2247,20 +2796,46 @@ function fingerprint(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-function manilaToday(): Date {
+export function parseDemoBaseDate(
+  value = process.env.DEMO_BASE_DATE,
+  now = new Date(),
+): Date {
+  if (value !== undefined) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value))
+      throw new Error('DEMO_BASE_DATE must use YYYY-MM-DD format');
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    if (
+      Number.isNaN(parsed.getTime()) ||
+      parsed.toISOString().slice(0, 10) !== value
+    )
+      throw new Error('DEMO_BASE_DATE must be a valid calendar date');
+    return parsed;
+  }
+  return manilaToday(now);
+}
+
+function manilaToday(now: Date): Date {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Manila',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).formatToParts(new Date());
+  }).formatToParts(now);
   const value = (type: Intl.DateTimeFormatPartTypes) =>
     Number(parts.find((part) => part.type === type)?.value);
   return new Date(Date.UTC(value('year'), value('month') - 1, value('day')));
 }
 
+function seedBaseDate(): Date {
+  return activeSeedClock?.baseDate ?? parseDemoBaseDate();
+}
+
+function seedVolatileNow(): Date {
+  return activeSeedClock?.volatileNow ?? new Date();
+}
+
 function dateAt(offset: number): Date {
-  return new Date(manilaToday().getTime() + offset * DAY_MS);
+  return new Date(seedBaseDate().getTime() + offset * DAY_MS);
 }
 
 function dateText(offset: number): string {
@@ -2303,6 +2878,7 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
     'CONTRACT',
     'SEASONAL',
     'PART_TIME',
+    'PART_TIME',
   ].entries()) {
     const record = await db.staffProfile.create({
       data: {
@@ -2312,9 +2888,9 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
         departmentId: department.id,
         jobTitleId: title.id,
         employmentType,
-        startDate: new Date('2026-01-01'),
-        status: index === 4 ? 'ENDED' : 'ACTIVE',
-        endDate: index === 4 ? new Date('2026-09-01') : null,
+        startDate: dateAt(-365),
+        status: index >= 4 ? 'ENDED' : 'ACTIVE',
+        endDate: index >= 4 ? dateAt(-30 + (index - 4) * 2) : null,
         userId: index === 0 ? employee.id : index === 1 ? housekeeper.id : null,
       },
     });
@@ -2344,10 +2920,8 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       },
     });
   }
-  const today = new Date(
-    `${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })}T00:00:00Z`,
-  );
-  const day = (offset: number) => new Date(today.getTime() + offset * 86400000);
+  const today = dateAt(0);
+  const day = (offset: number) => dateAt(offset);
   const monday = day(-((today.getUTCDay() + 6) % 7) - 7);
   const roster = await db.dutyRoster.create({
     data: {
@@ -2358,7 +2932,14 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       draft: [],
     },
   });
-  for (const [index, outcome] of ['PRESENT', 'ABSENT', 'EXCUSED'].entries()) {
+  for (const [index, outcome] of [
+    'PRESENT',
+    'ABSENT',
+    'EXCUSED',
+    'ABSENT',
+    'EXCUSED',
+    'PRESENT',
+  ].entries()) {
     const date = new Date(monday.getTime() + index * 86400000);
     const startsAt = new Date(date.getTime());
     const endsAt = new Date(date.getTime() + 9 * 3600000);
@@ -2391,7 +2972,7 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
         snapshot: { outcome },
       },
     });
-    const status = ['APPROVED', 'PENDING', 'REJECTED'][index];
+    const status = ['APPROVED', 'PENDING', 'REJECTED'][index % 3];
     const correction = await db.attendanceCorrection.create({
       data: {
         attendanceId: attendance.id,
@@ -2422,13 +3003,13 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
     data: {
       staffId: staff[0].id,
       rosterId: roster.id,
-      date: new Date(monday.getTime() + 3 * 86400000),
+      date: new Date(monday.getTime() + 6 * 86400000),
       kind: 'DAY_OFF',
       released: true,
     },
   });
   for (const [index, incomplete] of [false, true].entries()) {
-    const date = new Date(monday.getTime() + (4 + index) * 86400000);
+    const date = new Date(monday.getTime() + (7 + index) * 86400000);
     const duty = await db.staffDuty.create({
       data: {
         staffId: staff[0].id,
@@ -2477,6 +3058,11 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
     },
   });
   for (const [index, status] of [
+    'PENDING',
+    'APPROVED',
+    'REJECTED',
+    'CANCELLED',
+    'WITHDRAWN',
     'PENDING',
     'APPROVED',
     'REJECTED',
@@ -2555,6 +3141,36 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       }),
     );
   }
+  for (const [index, status] of [
+    'PENDING',
+    'IN_PROGRESS',
+    'COMPLETED',
+    'CANCELLED',
+  ].entries()) {
+    await db.housekeepingTask.create({
+      data: {
+        accommodationUnitId: units[(index + 1) % units.length].id,
+        createdByUserId: actor.id,
+        assignedToStaffId: staff[1].id,
+        status: status as 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED',
+        source: 'MANUAL',
+        priority: 'NORMAL',
+        notes: `Presentation ${status.toLowerCase()} task`,
+        startedAt: ['IN_PROGRESS', 'COMPLETED'].includes(status)
+          ? day(-2)
+          : null,
+        startedByUserId: ['IN_PROGRESS', 'COMPLETED'].includes(status)
+          ? actor.id
+          : null,
+        completedAt: status === 'COMPLETED' ? today : null,
+        completedByUserId: status === 'COMPLETED' ? actor.id : null,
+        cancelledAt: status === 'CANCELLED' ? today : null,
+        cancelledByUserId: status === 'CANCELLED' ? actor.id : null,
+        cancellationReason:
+          status === 'CANCELLED' ? 'Presentation duplicate task' : null,
+      },
+    });
+  }
   const pieceUnit = await db.housekeepingMaterialUnit.findUnique({
     where: { code: 'PIECE' },
     select: { id: true },
@@ -2594,6 +3210,16 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       sku: 'TEST-SOAP',
       name: 'Retired Soap',
       kind: 'CONSUMABLE',
+      status: 'INACTIVE',
+      unitId: bottleUnit.id,
+    },
+  });
+  await db.housekeepingMaterial.create({
+    data: {
+      sku: 'TEST-OLD-SHAMPOO',
+      name: 'Retired Shampoo',
+      kind: 'CONSUMABLE',
+      purpose: 'WORK_SUPPLY',
       status: 'INACTIVE',
       unitId: bottleUnit.id,
     },
@@ -2814,6 +3440,34 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
   );
   await seedMaterialMovement(consumable.id, 'CONSUME', '6', general.id);
   await seedMaterialMovement(consumable.id, 'RETURN_TO_STOCK', '4', general.id);
+  for (const [index, unit] of units.slice(0, 2).entries()) {
+    await db.reservationRoomMaterialInspection.create({
+      data: {
+        reservationId: checkedOut.id,
+        accommodationUnitId: unit.id,
+        inspectedByUserId: actor.id,
+        inspectedAt: instant(-3 + index, '15:00'),
+        lines: {
+          create: [
+            {
+              materialId: material.id,
+              usableQuantity: index ? '3' : '4',
+              damagedQuantity: index ? '1' : '0',
+              missingQuantity: '0',
+              note: index ? 'One towel needs replacement' : null,
+            },
+            {
+              materialId: consumable.id,
+              usableQuantity: '1',
+              damagedQuantity: '0',
+              missingQuantity: '0',
+              note: null,
+            },
+          ],
+        },
+      },
+    });
+  }
   const reservation = await db.reservation.findFirstOrThrow({
     where: { status: 'CHECKED_IN' },
   });
@@ -2835,7 +3489,7 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       purpose: 'RESERVATION_ADDITIONAL',
       amount: '100',
       method: 'CARD',
-      receivedAt: new Date(),
+      receivedAt: instant(0, '11:00'),
       recordedByUserId: actor.id,
     },
   });
@@ -2859,6 +3513,28 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
         create: {
           providerAssetId: 'test-superseded-proof',
           publicId: 'munimuni/demo/superseded-proof',
+          format: submissionEvidence.format,
+          mimeType: submissionEvidence.mimeType,
+          width: submissionEvidence.width,
+          height: submissionEvidence.height,
+          sizeBytes: submissionEvidence.sizeBytes,
+        },
+      },
+    },
+  });
+  await db.paymentSubmission.create({
+    data: {
+      ...proof,
+      externalReference: 'DEMO-SUPERSEDED-2',
+      status: 'SUPERSEDED',
+      idempotencyKey: randomUUID(),
+      idempotencyFingerprint: createHash('sha256')
+        .update('test-superseded-proof-2')
+        .digest('hex'),
+      evidence: {
+        create: {
+          providerAssetId: 'test-superseded-proof-2',
+          publicId: 'munimuni/demo/superseded-proof-2',
           format: submissionEvidence.format,
           mimeType: submissionEvidence.mimeType,
           width: submissionEvidence.width,
@@ -2962,6 +3638,37 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       idempotencyFingerprint: fingerprint('test-rental-payment'),
     },
   });
+  const returnedQuantityType = await db.equipmentType.findFirstOrThrow({
+    where: { trackingMode: 'QUANTITY', status: 'ACTIVE' },
+  });
+  await db.equipmentRental.create({
+    data: {
+      reference: 'RENT-TEST-RETURNED',
+      reservationId: checkedOut.id,
+      equipmentTypeId: returnedQuantityType.id,
+      equipmentTypeName: returnedQuantityType.name,
+      trackingMode: 'QUANTITY',
+      quantity: 2,
+      returnedQuantity: 2,
+      status: 'RETURNED',
+      serviceDate: dateAt(-2),
+      openingTime: '06:00',
+      cutoffTime: '17:00',
+      issuedAt: instant(-2, '07:00'),
+      dueAt: instant(-2, '10:00'),
+      returnedAt: instant(-2, '09:45'),
+      issuedByUserId: actor.id,
+      returnedByUserId: actor.id,
+      returnIdempotencyKey: randomUUID(),
+      returnIdempotencyFingerprint: fingerprint('test-returned-rental-return'),
+      returnAssessment: {
+        damagedQuantity: 0,
+        note: 'All quantity-tracked equipment returned in good condition',
+      },
+      idempotencyKey: randomUUID(),
+      idempotencyFingerprint: fingerprint('test-returned-rental'),
+    },
+  });
   await db.payment.create({
     data: {
       reference: 'PAY-TEST-BALANCE',
@@ -2969,9 +3676,9 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       purpose: 'RESERVATION_BALANCE',
       amount: '50',
       method: 'OTHER',
-      receivedAt: new Date(),
+      receivedAt: instant(0, '11:30'),
       recordedByUserId: actor.id,
-      voidedAt: new Date(),
+      voidedAt: instant(0, '11:45'),
       voidedByUserId: actor.id,
       voidReason: 'Test corrected balance payment',
     },
@@ -3002,8 +3709,8 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
     data: {
       userId: employee.id,
       challengeId: randomUUID(),
-      lastSentAt: new Date(Date.now() - 2 * DAY_MS),
-      windowStartedAt: new Date(Date.now() - 2 * DAY_MS),
+      lastSentAt: instant(-2, '09:00'),
+      windowStartedAt: instant(-2, '09:00'),
       sendCount: 0,
       failedAttempts: 0,
     },
@@ -3023,11 +3730,8 @@ export async function seedWalkInFixtures(
   const settings = await db.resortSetting.findUniqueOrThrow({
     where: { id: 1 },
   });
-  const todayText = new Date().toLocaleDateString('en-CA', {
-    timeZone: 'Asia/Manila',
-  });
-  const start = new Date(`${todayText}T00:00:00Z`);
-  const end = new Date(start.getTime() + 86400000);
+  const start = dateAt(0);
+  const end = dateAt(1);
   for (const [index, scenario] of [
     {
       slug: 'basic-day-tour',
@@ -3106,7 +3810,7 @@ export async function seedWalkInFixtures(
         bookingReference,
         bookingType: 'WALK_IN',
         status: 'CONFIRMED',
-        confirmedAt: new Date(),
+        confirmedAt: instant(0, '09:00'),
         guestProfileId: guest.id,
         packageId: pkg.id,
         packageName: pkg.name,
@@ -3219,7 +3923,7 @@ export async function seedWalkInFixtures(
             ? null
             : `SEED-WALK-IN-TRANSFER-${sequence}`,
         recordedByUserId: actor.id,
-        receivedAt: new Date(),
+        receivedAt: instant(0, '09:15'),
         idempotencyKey: randomUUID(),
         idempotencyFingerprint: createHash('sha256')
           .update(`seed-walk-in-${sequence}`)
@@ -3262,8 +3966,12 @@ export async function seedNotificationFixtures(
 ) {
   if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test')
     throw new Error('Notification fixtures require development or test mode');
-  const createdAt = new Date(Date.now() - 2 * DAY_MS);
+  const createdAt = instant(-2, '09:00');
   for (const [index, status] of [
+    'PENDING',
+    'SENDING',
+    'ACCEPTED',
+    'FAILED',
     'PENDING',
     'SENDING',
     'ACCEPTED',
@@ -3271,7 +3979,7 @@ export async function seedNotificationFixtures(
   ].entries()) {
     await db.notificationEvent.create({
       data: {
-        deduplicationKey: `fixture:notification:${status}`,
+        deduplicationKey: `fixture:notification:${status}:${index + 1}`,
         type: 'BOOKING_CONFIRMED',
         resourceType: 'RESERVATION',
         resourceId: reservationId,
@@ -3282,7 +3990,7 @@ export async function seedNotificationFixtures(
           create: {
             userId,
             requiredPermission: 'reservations:read',
-            readAt: index % 2 ? new Date() : null,
+            readAt: index % 2 ? instant(-1, '09:00') : null,
             createdAt,
           },
         },
@@ -3318,7 +4026,7 @@ async function seedBookingChangeFixtures(tx: Prisma.TransactionClient) {
       extras: true,
     },
   });
-  const expired = new Date(Date.now() - 172800000);
+  const expired = instant(-2, '09:00');
   const amendmentProposal: Prisma.InputJsonObject = {
     version: 3,
     schedule: {
@@ -3458,6 +4166,74 @@ async function seedBookingChangeFixtures(tx: Prisma.TransactionClient) {
       decidedAt: expired,
     },
   });
+  const changeReservations = await tx.reservation.findMany({
+    where: {
+      id: { not: reservation.id },
+      changes: {
+        none: { status: { in: ['PENDING', 'AWAITING_CONTACT'] } },
+      },
+    },
+    select: { id: true },
+    orderBy: { bookingReference: 'asc' },
+    take: 6,
+  });
+  if (changeReservations.length < 6)
+    throw new Error('Booking change fixtures require six reservations');
+  let openReservationIndex = 0;
+  for (const [index, status] of [
+    'PENDING',
+    'AWAITING_CONTACT',
+    'AWAITING_PAYMENT',
+    'REJECTED',
+    'WITHDRAWN',
+    'SUPERSEDED',
+    'APPROVED',
+    'EXPIRED',
+    'PENDING',
+    'AWAITING_CONTACT',
+    'AWAITING_PAYMENT',
+    'REJECTED',
+    'WITHDRAWN',
+    'SUPERSEDED',
+    'APPROVED',
+    'EXPIRED',
+  ].entries()) {
+    const terminal = ['APPROVED', 'REJECTED', 'EXPIRED'].includes(status);
+    const targetReservationId = [
+      'PENDING',
+      'AWAITING_CONTACT',
+      'AWAITING_PAYMENT',
+    ].includes(status)
+      ? changeReservations[openReservationIndex++].id
+      : changeReservations[index % 6].id;
+    await tx.bookingChange.create({
+      data: {
+        reservationId: targetReservationId,
+        kind: status === 'AWAITING_CONTACT' ? 'REVISION_HOLD' : 'AMENDMENT',
+        status,
+        source: index % 2 ? 'GUEST' : 'STAFF',
+        bookingVersion: index + 1,
+        proposal: amendmentProposal,
+        paymentOption: status === 'AWAITING_PAYMENT' ? 'FULL' : null,
+        paymentRequiredAmount: status === 'AWAITING_PAYMENT' ? '500.00' : null,
+        paymentFullAmount: status === 'AWAITING_PAYMENT' ? '500.00' : null,
+        paymentDueAt:
+          status === 'AWAITING_PAYMENT' ? instant(1, '12:00') : null,
+        approvedAt: status === 'APPROVED' ? instant(-1, '10:00') : null,
+        approvedByUserId:
+          status === 'APPROVED' ? reservation.checkedOutByUserId : null,
+        guestReason: index % 2 ? 'Presentation guest request' : null,
+        internalReason: `Presentation ${status.toLowerCase()} change`,
+        guestMessage: 'Presentation fixture booking change',
+        idempotencyKey: randomUUID(),
+        fingerprint: createHash('sha256')
+          .update(`presentation-booking-change-${index}`)
+          .digest('hex'),
+        createdAt: instant(-6 + index, '09:00'),
+        decidedAt: terminal ? instant(-5 + index, '10:00') : null,
+      },
+    });
+  }
   await tx.bookingManagement.create({
     data: {
       reservationId: reservation.id,

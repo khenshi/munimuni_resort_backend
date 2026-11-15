@@ -27,6 +27,7 @@ import { UsersModule } from './users/users.module';
 import { PaymentsModule } from './payments/payments.module';
 import { SettingsModule } from './settings/settings.module';
 import { BookingExtrasModule } from './booking-extras/booking-extras.module';
+import { BookingDateBlocksModule } from './booking-date-blocks/booking-date-blocks.module';
 import { HousekeepingModule } from './housekeeping/housekeeping.module';
 import { HousekeepingInventoryModule } from './housekeeping-inventory/housekeeping-inventory.module';
 import {
@@ -101,6 +102,7 @@ import {
     NotificationsModule,
     HrisModule,
     BookingExtrasModule,
+    BookingDateBlocksModule,
     HousekeepingModule,
     HousekeepingInventoryModule,
     AccommodationsModule,

@@ -6,6 +6,8 @@ import {
 } from '../../prisma/accounts-seed';
 import {
   main as reset,
+  missingCoverageValues,
+  parseDemoBaseDate,
   preparePreservedGalleryRow,
   seedNotificationFixtures,
 } from '../../prisma/reset-testing';
@@ -150,7 +152,7 @@ describe('Seed responsibilities and reset guards', () => {
     ).rejects.toThrow('non-superadmin');
   });
 
-  it('creates the six existing demo accounts without updating existing accounts', async () => {
+  it('creates the seven existing demo accounts without updating existing accounts', async () => {
     process.env.NODE_ENV = 'test';
     const db = {
       role: {
@@ -179,7 +181,7 @@ describe('Seed responsibilities and reset guards', () => {
       },
     };
     await seedDemoAccounts(db as unknown as Prisma.TransactionClient);
-    expect(db.user.upsert).toHaveBeenCalledTimes(6);
+    expect(db.user.upsert).toHaveBeenCalledTimes(7);
     for (const [args] of db.user.upsert.mock.calls as [{ update: unknown }][])
       expect(args.update).toEqual({});
   });
@@ -215,11 +217,42 @@ describe('Seed responsibilities and reset guards', () => {
   it('previews without connecting or exposing credentials', async () => {
     process.argv = ['node', 'reset-testing.ts', '--preview'];
     process.env.DIRECT_URL = environment.DIRECT_URL;
+    process.env.DEMO_BASE_DATE = '2026-12-01';
     const write = jest.spyOn(process.stdout, 'write').mockReturnValue(true);
     await reset();
     expect(write).toHaveBeenCalledWith(
-      'Reset target: example.invalid/testing\nNo database connection or changes made.\n',
+      'Reset target: example.invalid/testing\nDemo base date: 2026-12-01\nNo database connection or changes made.\n',
     );
+  });
+  it('parses an explicit Manila presentation date without timezone drift', () => {
+    expect(parseDemoBaseDate('2026-12-01').toISOString()).toBe(
+      '2026-12-01T00:00:00.000Z',
+    );
+  });
+  it('defaults to the current Manila calendar date', () => {
+    expect(
+      parseDemoBaseDate(undefined, new Date('2026-12-01T16:00:00.000Z'))
+        .toISOString()
+        .slice(0, 10),
+    ).toBe('2026-12-02');
+  });
+  it.each(['2026-2-01', '2026-02-30', 'not-a-date'])(
+    'rejects invalid DEMO_BASE_DATE value %s',
+    (value) => {
+      expect(() => parseDemoBaseDate(value)).toThrow('DEMO_BASE_DATE');
+    },
+  );
+  it('reports every status below the minimum coverage threshold', () => {
+    expect(
+      missingCoverageValues(
+        ['ACTIVE', 'INACTIVE', 'MAINTENANCE'],
+        new Map([
+          ['ACTIVE', 2],
+          ['INACTIVE', 1],
+          ['MAINTENANCE', 0],
+        ]),
+      ),
+    ).toEqual(['INACTIVE', 'MAINTENANCE']);
   });
   it('preserves image content while replacing provider ownership', () => {
     const row = {
@@ -290,6 +323,10 @@ describe('Seed responsibilities and reset guards', () => {
       },
     ][];
     expect(calls.map(([input]) => input.data.delivery.create.status)).toEqual([
+      'PENDING',
+      'SENDING',
+      'ACCEPTED',
+      'FAILED',
       'PENDING',
       'SENDING',
       'ACCEPTED',

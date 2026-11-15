@@ -19,6 +19,10 @@ export const permissions = [
     key: 'reservations:cancel',
     description: 'Cancel bookings with a required reason',
   },
+  {
+    key: 'reservations:block-dates',
+    description: 'Block and reopen resort booking dates',
+  },
   { key: 'staff:read', description: 'View operational staff profiles' },
   {
     key: 'staff:manage',
@@ -286,6 +290,7 @@ export const roles = [
       'reservations:review_requests',
       'reservations:amend',
       'reservations:cancel',
+      'reservations:block-dates',
       'staff:read',
       'staff:manage',
       'hris:read',

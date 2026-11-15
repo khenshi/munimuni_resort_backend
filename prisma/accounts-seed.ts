@@ -187,6 +187,19 @@ export async function seedDemoAccounts(prisma: Prisma.TransactionClient) {
       mustChangePassword: false,
     },
   });
+  await prisma.user.upsert({
+    where: { email: 'suspended-manager@test.munimuni.local' },
+    update: {},
+    create: {
+      email: 'suspended-manager@test.munimuni.local',
+      passwordHash,
+      firstName: 'Suspended',
+      lastName: 'Manager',
+      roleId: roleId('MANAGER'),
+      status: UserStatus.SUSPENDED,
+      mustChangePassword: false,
+    },
+  });
 
   return staff;
 }

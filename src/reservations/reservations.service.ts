@@ -24,6 +24,7 @@ import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
 import {
   AccommodationUnitStatus,
+  BookingDateBlockStatus,
   BookingExtraEffect,
   BookingExtraPricingMode,
   BookingExtraStatus,
@@ -32,6 +33,7 @@ import {
   PackageType,
   ReservationStatus,
 } from '../generated/prisma/enums';
+import { lockBookingDateBlocks } from '../booking-date-blocks/booking-date-blocks.constants';
 import { PrismaService } from '../prisma/prisma.service';
 import { GuestProfilesService } from '../guests/guest-profiles.service';
 import { SettingsService } from '../settings/settings.service';
@@ -230,6 +232,7 @@ export class ReservationsService {
     const { startDate, endDate } = this.resolveDates(packageRecord, dto);
     if (!saved)
       await this.lockAvailability(transaction, packageRecord, startDate);
+    else await lockBookingDateBlocks(transaction);
     const settings = await this.settings.get(transaction);
     const downpaymentPercentage =
       settings.reservationDownpaymentPercentage ?? 50;
@@ -986,6 +989,11 @@ export class ReservationsService {
       },
       this.toDatabaseDate(snapshot.stay.startDate),
     );
+    await this.assertDatesNotBlocked(
+      transaction,
+      this.toDatabaseDate(snapshot.stay.startDate),
+      this.toDatabaseDate(snapshot.stay.endDate),
+    );
     const holds = await transaction.reservationUnitAssignment.findMany({
       where: { bookingPaymentRequestId: requestId },
       select: { id: true, accommodationUnitId: true },
@@ -1025,6 +1033,11 @@ export class ReservationsService {
       },
       this.toDatabaseDate(snapshot.stay.startDate),
     );
+    await this.assertDatesNotBlocked(
+      transaction,
+      this.toDatabaseDate(snapshot.stay.startDate),
+      this.toDatabaseDate(snapshot.stay.endDate),
+    );
     const holds = await transaction.reservationUnitAssignment.findMany({
       where: { checkoutHoldId: holdId },
       select: { id: true, accommodationUnitId: true },
@@ -1056,6 +1069,25 @@ export class ReservationsService {
     await transaction.$queryRaw(
       Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`accommodation-unit:${unitId}`}, 0))::text AS lock`,
     );
+  }
+
+  private async assertDatesNotBlocked(
+    transaction: Prisma.TransactionClient,
+    startDate: Date,
+    endDate: Date,
+  ): Promise<void> {
+    const block = await transaction.bookingDateBlock.findFirst({
+      where: {
+        status: BookingDateBlockStatus.ACTIVE,
+        startDate: { lt: endDate },
+        endDate: { gt: startDate },
+      },
+      select: { id: true },
+    });
+    if (block)
+      throw new ConflictException(
+        'The selected dates are blocked for new bookings',
+      );
   }
 
   async checkPackageAvailability(
@@ -1142,6 +1174,7 @@ export class ReservationsService {
         availability: {
           available: availability.available,
           unavailableReasons: availability.unavailableReasons,
+          bookingDateBlock: availability.bookingDateBlock,
           dayTourCapacity: availability.dayTourCapacity,
           accommodationCapacity: availability.accommodationCapacity,
         },
@@ -1233,6 +1266,7 @@ export class ReservationsService {
     },
     startDate: Date,
   ): Promise<void> {
+    await lockBookingDateBlocks(transaction);
     const keys = packageRecord.requirements.map(
       ({ accommodationType }) => `accommodation-type:${accommodationType.id}`,
     );
@@ -1256,6 +1290,14 @@ export class ReservationsService {
     dayTourDailyCapacity: number,
     checkAccommodation = true,
   ): Promise<PackageAvailabilityResponseDto> {
+    const bookingDateBlock = await database.bookingDateBlock.findFirst({
+      where: {
+        status: BookingDateBlockStatus.ACTIVE,
+        startDate: { lt: endDate },
+        endDate: { gt: startDate },
+      },
+      select: { startDate: true, endDate: true },
+    });
     if (packageRecord.type === PackageType.DAY_TOUR) {
       return this.checkDayTourAvailability(
         database,
@@ -1265,6 +1307,7 @@ export class ReservationsService {
         guestCount,
         dayTourDailyCapacity,
         checkAccommodation,
+        bookingDateBlock,
       );
     }
     return this.checkOvernightAvailability(
@@ -1274,6 +1317,7 @@ export class ReservationsService {
       endDate,
       guestCount,
       checkAccommodation,
+      bookingDateBlock,
     );
   }
 
@@ -1285,6 +1329,7 @@ export class ReservationsService {
     guestCount: number,
     dayTourDailyCapacity: number,
     checkAccommodation: boolean,
+    bookingDateBlock: { startDate: Date; endDate: Date } | null,
   ): Promise<PackageAvailabilityResponseDto> {
     const totals = await database.reservation.aggregate({
       where: {
@@ -1330,7 +1375,9 @@ export class ReservationsService {
         )
       : [];
     const unavailableReasons: Array<
-      'DAY_TOUR_CAPACITY_EXCEEDED' | 'ACCOMMODATION_UNAVAILABLE'
+      | 'DAY_TOUR_CAPACITY_EXCEEDED'
+      | 'ACCOMMODATION_UNAVAILABLE'
+      | 'BOOKING_DATE_BLOCKED'
     > = [];
     if (guestCount > remaining) {
       unavailableReasons.push('DAY_TOUR_CAPACITY_EXCEEDED');
@@ -1342,6 +1389,7 @@ export class ReservationsService {
     ) {
       unavailableReasons.push('ACCOMMODATION_UNAVAILABLE');
     }
+    if (bookingDateBlock) unavailableReasons.push('BOOKING_DATE_BLOCKED');
 
     return {
       package: {
@@ -1354,6 +1402,12 @@ export class ReservationsService {
       requestedGuests: guestCount,
       available: unavailableReasons.length === 0,
       unavailableReasons,
+      bookingDateBlock: bookingDateBlock
+        ? {
+            startDate: this.toDateString(bookingDateBlock.startDate),
+            endDate: this.toDateString(bookingDateBlock.endDate),
+          }
+        : null,
       dayTourCapacity: {
         limit: dayTourDailyCapacity,
         reserved,
@@ -1370,6 +1424,7 @@ export class ReservationsService {
     endDate: Date,
     guestCount: number,
     checkAccommodation: boolean,
+    bookingDateBlock: { startDate: Date; endDate: Date } | null,
   ): Promise<PackageAvailabilityResponseDto> {
     const accommodationCapacity = checkAccommodation
       ? await this.accommodationCapacity(
@@ -1380,7 +1435,9 @@ export class ReservationsService {
         )
       : [];
     const unavailableReasons: Array<
-      'GUEST_LIMIT_EXCEEDED' | 'ACCOMMODATION_UNAVAILABLE'
+      | 'GUEST_LIMIT_EXCEEDED'
+      | 'ACCOMMODATION_UNAVAILABLE'
+      | 'BOOKING_DATE_BLOCKED'
     > = [];
     if (
       packageRecord.maxGuests === null ||
@@ -1395,6 +1452,7 @@ export class ReservationsService {
     ) {
       unavailableReasons.push('ACCOMMODATION_UNAVAILABLE');
     }
+    if (bookingDateBlock) unavailableReasons.push('BOOKING_DATE_BLOCKED');
 
     return {
       package: {
@@ -1407,6 +1465,12 @@ export class ReservationsService {
       requestedGuests: guestCount,
       available: unavailableReasons.length === 0,
       unavailableReasons,
+      bookingDateBlock: bookingDateBlock
+        ? {
+            startDate: this.toDateString(bookingDateBlock.startDate),
+            endDate: this.toDateString(bookingDateBlock.endDate),
+          }
+        : null,
       dayTourCapacity: null,
       accommodationCapacity,
     };

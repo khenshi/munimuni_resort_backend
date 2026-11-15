@@ -19,6 +19,7 @@ Password: MuniMuni-Test-2026!
 | Front Desk | `frontdesk@test.munimuni.local`    | Bookings, guests, assignments, and payments  |
 | Housekeeping | `housekeeping@test.munimuni.local` | Bookings, guests, assignments, and payments  |
 | Suspended  | `suspended@test.munimuni.local`    | Suspended-account authentication handling    |
+| Suspended  | `suspended-manager@test.munimuni.local` | Suspended manager authentication handling |
 
 `npm run prisma:seed` creates foundation records and the bootstrap Superadmin
 configured through `BOOTSTRAP_ADMIN_*`. It creates no demo accounts or bookings.
@@ -52,6 +53,8 @@ These do not require a customer account:
 | `MUNI-1000000000000005` | `liza.garcia@example.com`   | Confirmed day tour with rejected balance proof |
 | `MUNI-1000000000000006` | `nico.ramos@example.com`    | Cancelled booking with refund history |
 | `MUNI-1000000000000007` | `bea.flores@example.com`    | Cancelled past-date day tour          |
+| `MUNI-1000000000000008` | `sara.lim@example.com`      | Checked-in overnight stay             |
+| `MUNI-1000000000000009` | `anton.delacruz@example.com` | Checked-out overnight stay          |
 
 ## Booking payment request test records
 
@@ -62,12 +65,13 @@ These do not require a customer account:
 | `PAYREQ-0000000000000003` | `bea.flores@example.com`   | Rejected price-mismatch proof |
 | `PAYREQ-0000000000000004` | `liza.garcia@example.com`  | Rejected payment proof          |
 
-The seed includes active, draft, inactive, maintenance, and suspended catalog
-or account examples where supported. It also covers every supported reservation,
-booking payment request, and payment-proof status; booking extras and snapshots;
-unit holds and occupancy; active and voided payments/refunds; issued and
-returned equipment rentals; audit events; resort settings; and an expired
-revoked session.
+The seed includes at least two readable examples for every supported status in
+each status-bearing table or lifecycle field, plus active, draft, inactive,
+maintenance, and suspended catalog or account examples where supported. It also
+covers non-status enum values, booking extras and snapshots, unit holds and
+occupancy, active and voided payments/refunds, price rules, booking-date blocks,
+room-material inspections, issued and returned equipment rentals, audit events,
+resort settings, and an expired revoked session.
 
 The Rental Equipment catalog contains only priced rental types: Single Kayak,
 Adult Life Vest, and the inactive Double Kayak awaiting stock. There is no
@@ -88,7 +92,8 @@ Updated development seeds add `MUNI-F100000000000001` through
 `MUNI-F100000000000004`: cash day tour without email, online day tour with
 screenshot metadata and corkage, reference-only online day tour with registered
 occupants, and an assigned overnight cash booking without email. Each starts
-on the Manila date of its initial seed and is fully paid/confirmed. Reruns
+on `DEMO_BASE_DATE`, or the current Manila date when it is omitted, and is fully
+paid/confirmed. Reruns
 preserve existing fixture records rather than moving dates or rewriting money.
 Private evidence metadata is synthetic; no proof images are uploaded. Client
 payment-request and balance-submission fixtures use the same evidence table.

@@ -53,7 +53,12 @@ const availabilityReason = z.enum([
   'GUEST_LIMIT_EXCEEDED',
   'DAY_TOUR_CAPACITY_EXCEEDED',
   'ACCOMMODATION_UNAVAILABLE',
+  'BOOKING_DATE_BLOCKED',
 ]);
+const bookingDateBlockRange = z.object({
+  startDate: date,
+  endDate: date,
+});
 const occupantRegistrationSummary = z.object({
   expectedCount: z.number().int().positive(),
   registeredCount: z.number().int().nonnegative(),
@@ -215,6 +220,7 @@ export class PackageAvailabilityResponseDto extends createZodDto(
     requestedGuests: z.number().int().positive(),
     available: z.boolean(),
     unavailableReasons: z.array(availabilityReason),
+    bookingDateBlock: bookingDateBlockRange.nullable(),
     dayTourCapacity: z
       .object({
         limit: z.number().int().positive(),
@@ -255,6 +261,7 @@ export class PublicReservationQuoteResponseDto extends createZodDto(
     availability: z.object({
       available: z.boolean(),
       unavailableReasons: z.array(availabilityReason),
+      bookingDateBlock: bookingDateBlockRange.nullable(),
       dayTourCapacity: z
         .object({
           limit: z.number().int().positive(),

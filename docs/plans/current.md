@@ -1,10 +1,204 @@
 # Active plans
 
-## Package guest pricing and additional-guest charges
+## Presentation-ready demo seed
 
-**Status:** Implemented in backend and admin frontend; disposable migration and
-focused verification pass on 2026-11-14. The plan remains active until the
-feature is accepted and deployed.
+**Status:** Implemented in the guarded testing reset on 2026-11-15. Focused
+seed tests, formatting/lint/build checks, and a disposable PostgreSQL reset with
+`DEMO_BASE_DATE=2026-12-01` passed.
+
+### Delivered
+
+- Added strict `DEMO_BASE_DATE=YYYY-MM-DD` parsing with Manila-date defaulting;
+  preview and completed reset reports display the selected date.
+- Anchored presentation fixtures and historical timestamps to that date while
+  keeping active holds relative to the actual reset time.
+- Populated every application table, including price rules, booking-date blocks,
+  and room-material inspections.
+- Enforced two records per value for typed status fields and documented string
+  lifecycle fields, plus global coverage for valid non-status enum values.
+- Added readable fixtures for catalog, reservation, payment, hold, rental,
+  housekeeping, notification, HRIS, and booking-change lifecycle coverage.
+
+The reset remains destructive and development/test-only; the normal foundation
+`prisma:seed` workflow and application APIs are unchanged.
+
+## Booking date blocks for booking availability
+
+**Status:** Implemented in backend and admin frontend on 2026-11-14. The
+focused backend tests, isolated migration/reset verification, and frontend
+typecheck/lint/webpack build pass. The full admin Vitest run still has unrelated
+baseline failures in existing modules.
+
+### Objective
+
+Allow `ADMIN` and `SUPERADMIN` users to block a date range so new day-tour and
+overnight bookings cannot be quoted, held, created, or amended into the blocked
+period. The backend remains authoritative for the block and all availability
+decisions.
+
+### Recommended product rules
+
+- A block is global across all booking packages and accommodation types. A
+  package-specific or unit-specific closure is out of scope for this feature.
+- Store dates as a half-open interval, `[startDate, endDate)`, using date-only
+  values in the resort's configured timezone. The admin UI should present the
+  end date as an inclusive “blocked through” date and normalize it before the
+  API request.
+- A day-tour booking is blocked when its service date is inside the interval.
+- An overnight booking is blocked when any occupied night overlaps the interval;
+  a checkout on the first blocked date is therefore allowed because that date is
+  not an occupied night.
+- Blocks affect new bookings, checkout holds, staff walk-ins, payment requests,
+  and booking-date amendments. Existing confirmed reservations are not changed
+  or automatically cancelled.
+- Pending holds are rechecked when they are completed or approved. Creating a
+  block does not automatically cancel or refund an existing hold; completion
+  fails with the normal availability conflict and the hold can expire normally.
+- Allow an optional reason when creating a block. Deactivation has no separate
+  reason field or required reason input. Do not hard-delete blocks; retain
+  inactive records for auditability.
+- Allow adjacent ranges, reject overlapping active ranges, and reject an empty
+  or reversed range. Initially allow only today and future dates and cap one
+  request to a bounded range (recommended maximum: 365 days).
+
+### Backend API and authorization
+
+- Add a dedicated permission such as `reservations:block-dates` and grant it to
+  `ADMIN` and `SUPERADMIN` in the identity definitions and seed/reset data.
+  Other staff roles must receive `403`; do not reuse the broad settings update
+  permission as the authorization boundary.
+- Add a booking-date-blocks module/service with protected endpoints:
+  - `GET /booking-date-blocks` with optional date-range and status filters;
+  - `POST /booking-date-blocks` to create an active block;
+  - `POST /booking-date-blocks/:id/deactivate` to mark a block inactive.
+- Return normalized dates, status, reason, creator/deactivator display data,
+  and timestamps. Keep all overlap, date policy, and authorization validation
+  server-side.
+- Add `BOOKING_DATE_BLOCKED` to the availability-reason contract. Public
+  availability and quote responses must identify the blocked date range without
+  exposing internal implementation details.
+- Apply the block check inside the shared reservation availability calculation
+  and in the shared `preparePaymentRequest` path. This must cover public quotes,
+  public payment holds, staff holds, walk-ins, payment-review approval, and
+  booking-change previews; a saved availability snapshot must not bypass a
+  newly-created block.
+- Keep cancellation, check-in, checkout, and other operations that do not move
+  booking dates unaffected. Do not duplicate block checks in controllers or in
+  the frontend.
+- Use the same transaction/concurrency boundary as availability checks. Serialize
+  create/deactivate operations with booking availability evaluation (for example,
+  a dedicated advisory-lock key) so a block cannot be created concurrently with
+  a final hold without one operation observing the other.
+
+### Database and migration
+
+Add a dedicated table, for example `booking_date_blocks`:
+
+| Column | Purpose |
+| --- | --- |
+| `id` | UUID primary key |
+| `start_date` | Inclusive first blocked date |
+| `end_date` | Exclusive boundary date |
+| `reason` | Optional operator explanation |
+| `status` | `ACTIVE` or `INACTIVE` |
+| `created_by_user_id`, `created_at` | Creation audit fields |
+| `deactivated_by_user_id`, `deactivated_at` | Optional lifecycle audit fields |
+| `updated_at` | Record update timestamp |
+
+- Add Prisma relations to the user/staff identity model, a check constraint for
+  `end_date > start_date`, and indexes supporting active-range queries by
+  status/start/end date.
+- Enforce active-range overlap in the service transaction while holding the
+  booking-date-block lock. Adjacent ranges are valid; overlapping active ranges
+  return a conflict response.
+- Add one forward migration for the new table and permission catalog/role seed
+  changes. No existing reservation, package, or inventory rows need conversion.
+- Keep reset/seed data free of active blocks so local environments are not
+  unexpectedly unavailable. Seed the permission assignment and, if needed, a
+  deterministic inactive fixture for tests only.
+- Because compatibility is not required for this planned change, remove any
+  unused temporary schema/API artifacts before implementation is finalized. A
+  reset followed by the migration must produce the same schema as a fresh
+  install. The rollback path is dropping the new table and permission seed
+  changes before the feature is adopted; do not alter historical reservations.
+
+### Audit and operational visibility
+
+- Record create and deactivate actions in the existing audit system with the
+  actor's readable name, exact normalized date range, optional creation reason,
+  previous status, and resulting status.
+- Ensure audit detail rendering uses the block reason and user names rather than
+  raw foreign-key IDs where display metadata is available.
+- Return request IDs and structured conflict/validation errors consistently with
+  the existing API error contract.
+
+### Admin frontend
+
+- Add a permission-gated “Booking date blocks” section, preferably as its own
+  route under the existing settings/operations navigation while keeping the
+  backend module independent of the singleton resort settings table.
+- Show active and inactive blocks with blocked-through dates, reason, creator,
+  status, and created/deactivated timestamps. Add range/status filters and clear
+  loading, empty, unavailable, forbidden, validation, overlap, and conflict
+  states.
+- Add a create-block form with start date, end date, and optional reason. Show
+  the inclusive date label used by staff and explain that all booking packages
+  are affected.
+- Add a deactivate confirmation without a reason field. Do not offer hard
+  delete.
+- Update availability, quote, hold, and booking-change UI handling so
+  `BOOKING_DATE_BLOCKED` is shown as a readable booking-unavailable message and
+  not as a generic capacity error. The frontend must not calculate availability
+  or payable totals.
+- Add route integration status and project-state documentation once the feature
+  is implemented, not during this planning-only change.
+
+### Verification plan
+
+- Unit/service tests cover date normalization, past-date and maximum-range
+  validation, optional reason handling, adjacent ranges, overlap rejection,
+  inactive range reuse, and concurrent create-versus-hold behavior.
+- Availability tests cover day tours, overnight occupied-night boundaries,
+  blocked dates, unblocked dates, and the new reason code.
+- Integration tests cover public quotes, public holds, staff holds, walk-ins,
+  payment approval, and amendment previews, including a block created after a
+  pending hold.
+- Regression tests prove confirmed reservations can still be viewed, cancelled,
+  checked in, and checked out, and that blocks do not alter inventory or room
+  readiness by themselves.
+- Authorization tests prove `ADMIN` and `SUPERADMIN` can list/create/deactivate,
+  while unauthorized staff receive `403`; audit entries are emitted for each
+  mutation.
+- Run the backend focused test suite, Prisma migration/reset verification, and
+  the admin frontend format, typecheck, lint, and build checks before handoff.
+
+### Non-goals
+
+- Package-specific, accommodation-unit-specific, hourly, recurring, or seasonal
+  closures.
+- Automatic cancellation, refund, reassignment, or notification for existing
+  reservations when a block is created.
+- Replacing existing room/accommodation inventory availability rules.
+
+### Implemented decisions
+
+1. Blocks are global across all packages and accommodation types.
+2. The admin uses an inclusive blocked-through date; the backend stores and
+   evaluates an exclusive `endDate` boundary.
+3. Overnight stays checking out on the first blocked date remain allowed because
+   that date is not an occupied night.
+4. Existing confirmed bookings remain valid. Pending holds are rechecked at
+   completion or approval and are not automatically cancelled or refunded.
+5. New blocks start today or later and cover at most 365 days.
+6. The creation reason is optional, and deactivation has no separate reason
+   field or input.
+
+# Archived plans
+
+## Archived: Package guest pricing and additional-guest charges
+
+**Status:** Archived; implemented in backend and admin frontend with disposable
+migration and focused verification pass on 2026-11-14.
 
 ### Objective
 
@@ -143,8 +337,6 @@ Stop when package configuration, every booking/payment entry point, saved
 pricing evidence, admin presentation, migration/reset fixtures, and focused
 tests agree on the confirmed surcharge cadence and capacity rules. Do not add
 new pricing modes or extra pricing abstractions beyond those acceptance cases.
-
-# Archived plans
 
 ## Archived: checkout room-material accountability
 

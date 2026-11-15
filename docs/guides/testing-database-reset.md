@@ -49,6 +49,20 @@ npm run prisma:migrate:deploy
 NODE_ENV=development TEST_DATABASE_RESET=YES TEST_DATABASE_RESET_TARGET='hostname/database' npm run db:reset:testing
 ```
 
+For presentation fixtures, set `DEMO_BASE_DATE` to a strict `YYYY-MM-DD`
+value. It defaults to the current Manila date and is shown by both preview and
+the completed reset report:
+
+```sh
+DEMO_BASE_DATE=2026-12-01 npm run db:reset:testing -- --preview
+DEMO_BASE_DATE=2026-12-01 NODE_ENV=development TEST_DATABASE_RESET=YES TEST_DATABASE_RESET_TARGET='hostname/database' npm run db:reset:testing
+```
+
+Booking, check-in/check-out, rental, HRIS, housekeeping, and related historical
+fixture dates use the selected date. Active checkout holds remain relative to
+the actual reset time so they are valid when the seed completes. Invalid
+calendar dates are rejected.
+
 The acknowledgement is a guard against accidental invocation, not a reliable
 way to detect a production Neon branch. You must select the correct branch.
 Do not use `prisma migrate reset`: that would erase the gallery metadata before
@@ -77,7 +91,10 @@ removed with the other test data.
 ## Fixture coverage
 
 The fixtures include every application table, all Prisma enum values, and the
-HRIS string statuses for employment, attendance, leave, and corrections.
+documented string lifecycle statuses for employment, attendance, leave,
+corrections, notifications, HRIS requests, and booking changes. Every value in
+each status/lifecycle field has at least two records; valid non-status enum
+values are covered globally.
 The command checks these before committing and prints table counts and the
 number of retained gallery rows. Missing coverage or a failed insertion rolls
 back the entire reset, including the original gallery metadata.
@@ -90,7 +107,10 @@ extensions, unpaid extra rental charges, refunds and voids, additional stay
 charges, housekeeping task priorities/statuses, material movement types,
 linked/unlinked and ended staff, roster revisions, recorded/pending/incomplete
 attendance, and reviewed leave/correction requests. Dates follow the current
-Manila date so fixtures remain useful on subsequent resets. Retired unpaid
+Manila date or `DEMO_BASE_DATE` so fixtures remain useful on subsequent resets.
+Package price rules, active/inactive booking-date blocks outside the primary
+demo scenarios, and room-material inspection lines are populated as well.
+Retired unpaid
 booking and downpayment records are explicitly legacy testing fixtures.
 
 Notification fixtures include read/unread staff inbox entries and every email
@@ -117,9 +137,10 @@ checks passed. It retained 16 existing gallery rows. A separate read-only check
 verified the active housekeeping role, demo password hash, linked active staff
 profile `TEST-2`, enabled department, four task assignments, and 16 gallery rows.
 
-The historical reset below predates the checkout-hold migration. A new reset
-has not been run in this worktree; concurrent application use and full browser
-workflows have not been verified.
+The historical reset below predates the checkout-hold migration. The reset
+workflow has also been verified against an explicitly disposable PostgreSQL
+database with `DEMO_BASE_DATE=2026-12-01`; concurrent application use and full
+browser workflows have not been verified.
 
 ## Normalized proof fixtures
 

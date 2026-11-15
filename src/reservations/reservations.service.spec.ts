@@ -38,6 +38,7 @@ describe('ReservationsService availability', () => {
       aggregate: jest.fn(),
       updateMany: jest.fn(),
     },
+    bookingDateBlock: { findFirst: jest.fn() },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
   };
@@ -89,6 +90,7 @@ describe('ReservationsService availability', () => {
     database.checkoutHold.aggregate.mockResolvedValue({
       _sum: { guestCount: 0 },
     });
+    database.bookingDateBlock.findFirst.mockResolvedValue(null);
     database.$transaction.mockImplementation(
       (operation: (transaction: typeof database) => unknown) =>
         Promise.resolve(operation(database)),
@@ -521,7 +523,7 @@ describe('ReservationsService availability', () => {
       roomSnapshot.contact,
       {},
     );
-    expect(database.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(database.$queryRaw).toHaveBeenCalledTimes(3);
   });
 
   it.each([
@@ -639,6 +641,31 @@ describe('ReservationsService availability', () => {
         status: { in: ['CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT'] },
       },
       _sum: { guestCount: true },
+    });
+  });
+
+  it('reports an active booking date block as an availability reason', async () => {
+    database.package.findFirst.mockResolvedValue({
+      id: 'a909eb13-c9a5-40b3-9d59-e6ef42c1ef38',
+      slug: 'basic-day-tour',
+      type: 'DAY_TOUR',
+      maxGuests: null,
+      requirements: [],
+    });
+    database.bookingDateBlock.findFirst.mockResolvedValue({
+      startDate: new Date('2026-09-05T00:00:00.000Z'),
+      endDate: new Date('2026-09-07T00:00:00.000Z'),
+    });
+
+    await expect(
+      service.checkPackageAvailability('basic-day-tour', {
+        startDate: '2026-09-05',
+        guestCount: 1,
+      }),
+    ).resolves.toMatchObject({
+      available: false,
+      unavailableReasons: ['BOOKING_DATE_BLOCKED'],
+      bookingDateBlock: { startDate: '2026-09-05', endDate: '2026-09-07' },
     });
   });
 

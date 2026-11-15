@@ -10,6 +10,7 @@ export const PACKAGE_AVAILABILITY_EXAMPLE = {
   requestedGuests: 4,
   available: true,
   unavailableReasons: [],
+  bookingDateBlock: null,
   dayTourCapacity: {
     limit: 100,
     reserved: 36,
@@ -37,6 +38,7 @@ export const PUBLIC_RESERVATION_QUOTE_EXAMPLE = {
   availability: {
     available: true,
     unavailableReasons: [],
+    bookingDateBlock: null,
     dayTourCapacity: null,
     accommodationCapacity: [],
   },
