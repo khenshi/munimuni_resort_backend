@@ -45,7 +45,7 @@ export const RENTAL_EXAMPLE = {
   payments: [
     {
       id: 'b5596fd7-49a4-470f-89c2-34f791f1998d',
-      reference: 'RPay-1234567890ABCDEF12345678',
+      reference: 'PAY-1234567890ABCDEF12345678',
       amount: '50.00',
       method: 'CASH',
       receivingAccountId: null,

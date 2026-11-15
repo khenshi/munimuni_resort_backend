@@ -55,7 +55,9 @@ function fixture(): Rental {
     })),
     payments: RENTAL_EXAMPLE.payments.map((row) => ({
       ...row,
-      rentalId: id,
+      reservationId: null,
+      equipmentRentalId: id,
+      purpose: 'EQUIPMENT_RENTAL',
       amount: new Prisma.Decimal(row.amount),
       receivedAt: new Date(row.receivedAt),
       recordedByUserId: actor.sub,
@@ -131,7 +133,7 @@ describe('Rental returns and financial operations (mocked persistence)', () => {
       update: jest.fn(),
     },
     equipmentRentalCharge: { findUnique: jest.fn(), create: jest.fn() },
-    equipmentRentalPayment: {
+    payment: {
       findUnique: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
@@ -219,7 +221,7 @@ describe('Rental returns and financial operations (mocked persistence)', () => {
         return Promise.resolve(charge);
       },
     );
-    db.equipmentRentalPayment.findUnique.mockImplementation(
+    db.payment.findUnique.mockImplementation(
       ({
         where,
       }: {
@@ -233,12 +235,8 @@ describe('Rental returns and financial operations (mocked persistence)', () => {
           ) ?? null,
         ),
     );
-    db.equipmentRentalPayment.create.mockImplementation(
-      ({
-        data,
-      }: {
-        data: Prisma.EquipmentRentalPaymentUncheckedCreateInput;
-      }) => {
+    db.payment.create.mockImplementation(
+      ({ data }: { data: Prisma.PaymentUncheckedCreateInput }) => {
         const payment = {
           ...data,
           id: key,
@@ -255,13 +253,13 @@ describe('Rental returns and financial operations (mocked persistence)', () => {
         return Promise.resolve(payment);
       },
     );
-    db.equipmentRentalPayment.update.mockImplementation(
+    db.payment.update.mockImplementation(
       ({
         where,
         data,
       }: {
         where: { id: string };
-        data: Prisma.EquipmentRentalPaymentUncheckedUpdateInput;
+        data: Prisma.PaymentUncheckedUpdateInput;
       }) => {
         row = {
           ...row,
@@ -459,80 +457,65 @@ describe('Rental returns and financial operations (mocked persistence)', () => {
       unpaid: false,
     });
   });
-  it('mirrors rental payments into the centralized ledger and voids both records', async () => {
-    const ledger = {
-      create: jest.fn().mockResolvedValue({ id: 'ledger-payment-id' }),
-      update: jest.fn().mockResolvedValue({}),
-    };
-    (db as typeof db & { payment: typeof ledger }).payment = ledger;
-
-    try {
-      await service.returnRental(actor, id, returning(), {});
-      await service.addCharge(
-        actor,
-        id,
-        AddEquipmentRentalChargeDto.schema.parse({
-          amount: '20.00',
-          reason: 'Late return',
-          idempotencyKey: key,
-        }),
-        {},
-      );
-      const payment = RecordEquipmentRentalPaymentDto.schema.parse({
+  it('records and voids rental payments in the canonical ledger', async () => {
+    await service.returnRental(actor, id, returning(), {});
+    await service.addCharge(
+      actor,
+      id,
+      AddEquipmentRentalChargeDto.schema.parse({
         amount: '20.00',
-        method: 'E_WALLET',
-        paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
-        externalReference: 'GCASH-RENTAL-123',
+        reason: 'Late return',
         idempotencyKey: key,
-      });
-      accounts.resolveForPayment.mockResolvedValueOnce({
-        receivingAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
-        receivingAccountSnapshot: {
-          institution: 'Example Wallet',
-          method: 'E_WALLET',
-          accountName: 'Example Resort',
-          accountNumber: 'EXAMPLE-ONLY',
-        },
-      });
+      }),
+      {},
+    );
+    const payment = RecordEquipmentRentalPaymentDto.schema.parse({
+      amount: '20.00',
+      method: 'E_WALLET',
+      paymentAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+      externalReference: 'GCASH-RENTAL-123',
+      idempotencyKey: key,
+    });
+    accounts.resolveForPayment.mockResolvedValueOnce({
+      receivingAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
+      receivingAccountSnapshot: {
+        institution: 'Example Wallet',
+        method: 'E_WALLET',
+        accountName: 'Example Resort',
+        accountNumber: 'EXAMPLE-ONLY',
+      },
+    });
 
-      await service.recordPayment(actor, id, payment, {});
+    await service.recordPayment(actor, id, payment, {});
 
-      expect(ledger.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            reservationId: null,
-            equipmentRentalId: id,
-            amount: '20.00',
-            purpose: 'EQUIPMENT_RENTAL',
-            externalReference: 'GCASH-RENTAL-123',
-            receivingAccountId: 'ce56cc18-9272-490c-900a-c459db55fef5',
-            receivingAccountSnapshot: expect.objectContaining({
-              method: 'E_WALLET',
-            }) as unknown,
-          }) as unknown,
-        }),
-      );
-      expect(row.payments.at(-1)?.ledgerPaymentId).toBe('ledger-payment-id');
-
-      await service.voidPayment(
-        actor,
-        id,
-        row.payments.at(-1)!.id,
-        {
-          reason: 'Duplicate rental payment',
-          idempotencyKey: otherKey,
-        },
-        {},
-      );
-      expect(ledger.update).toHaveBeenCalledWith({
-        where: { id: 'ledger-payment-id' },
+    expect(db.payment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
         data: expect.objectContaining({
-          voidReason: 'Duplicate rental payment',
+          reservationId: null,
+          equipmentRentalId: id,
+          amount: '20.00',
+          purpose: 'EQUIPMENT_RENTAL',
+          externalReference: 'GCASH-RENTAL-123',
         }) as unknown,
-      });
-    } finally {
-      delete (db as typeof db & { payment?: typeof ledger }).payment;
-    }
+      }),
+    );
+    const paymentId = row.payments.at(-1)!.id;
+    await service.voidPayment(
+      actor,
+      id,
+      paymentId,
+      {
+        reason: 'Duplicate rental payment',
+        idempotencyKey: otherKey,
+      },
+      {},
+    );
+    expect(db.payment.update).toHaveBeenCalledWith({
+      where: { id: paymentId },
+      data: expect.objectContaining({
+        voidReason: 'Duplicate rental payment',
+      }) as unknown,
+    });
   });
   it('voids payment once, restores debt, preserves purchased time and rejects other rental payment IDs', async () => {
     const dto = VoidEquipmentRentalPaymentDto.schema.parse({

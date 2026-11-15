@@ -22,6 +22,28 @@ seed tests, formatting/lint/build checks, and a disposable PostgreSQL reset with
 The reset remains destructive and development/test-only; the normal foundation
 `prisma:seed` workflow and application APIs are unchanged.
 
+## Schema integrity and normalization
+
+**Status:** Implemented on 2026-11-16. The schema migration, fresh disposable
+database, Docker reset, and explicitly acknowledged Neon reset all completed
+successfully.
+
+### Delivered
+
+- Replaced the redundant equipment-rental payment table with canonical
+  `payments` rows, enforcing reservation-versus-rental ownership and payment
+  purpose at the database boundary.
+- Normalized booking-extra package applicability into
+  `booking_extra_package_types` while preserving the existing API array shape.
+- Restored missing history and ownership foreign keys, added payment
+  additional-charge ownership enforcement, corrected package guest-count
+  checks, and enforced booking-date-block lifecycle metadata consistency.
+
+The shared `User` and `StaffProfile` identity fields remain intentionally
+separate: staff records can exist before login accounts and personnel history
+must not depend on authentication identity fields. The shared media table and
+other low-value cleanup items remain out of scope.
+
 ## Booking date blocks for booking availability
 
 **Status:** Implemented in backend and admin frontend on 2026-11-14. The

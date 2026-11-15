@@ -34,7 +34,6 @@ const include = {
   assets: true,
   charges: true,
   payments: true,
-  financialPayments: true,
 } satisfies Prisma.EquipmentRentalInclude;
 type Rental = Prisma.EquipmentRentalGetPayload<{ include: typeof include }>;
 const maximumAmount = new Prisma.Decimal('9999999999.99');
@@ -283,12 +282,12 @@ export class EquipmentRentalOperationsService {
         externalReference: dto.externalReference ?? null,
       },
       async (tx, row, fingerprint) => {
-        const prior = await tx.equipmentRentalPayment.findUnique({
+        const prior = await tx.payment.findUnique({
           where: { idempotencyKey: dto.idempotencyKey },
         });
         if (prior) {
           this.same(
-            prior.rentalId,
+            prior.equipmentRentalId ?? '',
             id,
             prior.idempotencyFingerprint,
             fingerprint,
@@ -336,12 +335,12 @@ export class EquipmentRentalOperationsService {
       'void-payment',
       { paymentId, reason: dto.reason },
       async (tx, row, fingerprint) => {
-        const prior = await tx.equipmentRentalPayment.findUnique({
+        const prior = await tx.payment.findUnique({
           where: { voidIdempotencyKey: dto.idempotencyKey },
         });
         if (prior) {
           this.same(
-            prior.rentalId,
+            prior.equipmentRentalId ?? '',
             id,
             prior.voidIdempotencyFingerprint,
             fingerprint,
@@ -365,7 +364,7 @@ export class EquipmentRentalOperationsService {
             'Rental corrections require an active or completed stay',
           );
         const now = new Date();
-        await tx.equipmentRentalPayment.update({
+        await tx.payment.update({
           where: { id: paymentId },
           data: {
             voidedAt: now,
@@ -375,16 +374,6 @@ export class EquipmentRentalOperationsService {
             voidIdempotencyFingerprint: fingerprint,
           },
         });
-        if (payment.ledgerPaymentId && tx.payment?.update) {
-          await tx.payment.update({
-            where: { id: payment.ledgerPaymentId },
-            data: {
-              voidedAt: now,
-              voidedByUserId: actor.sub,
-              voidReason: dto.reason,
-            },
-          });
-        }
         await this.log(
           tx,
           actor,
@@ -683,38 +672,17 @@ export class EquipmentRentalOperationsService {
       payment.method,
       payment.paymentAccountId,
     );
-    let ledgerPaymentId: string | null = null;
-    const paymentDelegate = tx.payment as
-      { create?: (args: unknown) => Promise<{ id: string }> } | undefined;
-    if (paymentDelegate?.create) {
-      const ledgerPayment = await paymentDelegate.create({
-        data: {
-          reference: `PAY-${randomUUID().replaceAll('-', '').slice(0, 24).toUpperCase()}`,
-          reservationId: null,
-          equipmentRentalId: row.id,
-          amount: payment.amount,
-          purpose: 'EQUIPMENT_RENTAL',
-          method: payment.method,
-          ...(classification.receivingAccountId ? classification : {}),
-          externalReference: payment.externalReference ?? null,
-          note: 'Equipment rental payment',
-          receivedAt: now,
-          recordedByUserId: actor.sub,
-          idempotencyKey: key,
-          idempotencyFingerprint: fingerprint,
-        },
-        select: { id: true },
-      });
-      ledgerPaymentId = ledgerPayment.id;
-    }
-    await tx.equipmentRentalPayment.create({
+    await tx.payment.create({
       data: {
-        reference: `RPay-${randomUUID().replaceAll('-', '').slice(0, 24).toUpperCase()}`,
-        ledgerPaymentId,
-        rentalId: row.id,
+        reference: `PAY-${randomUUID().replaceAll('-', '').slice(0, 24).toUpperCase()}`,
+        reservationId: null,
+        equipmentRentalId: row.id,
         amount: payment.amount,
+        purpose: 'EQUIPMENT_RENTAL',
         method: payment.method,
+        ...(classification.receivingAccountId ? classification : {}),
         externalReference: payment.externalReference ?? null,
+        note: 'Equipment rental payment',
         receivedAt: now,
         recordedByUserId: actor.sub,
         idempotencyKey: key,

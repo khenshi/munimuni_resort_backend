@@ -1369,11 +1369,17 @@ export class BookingManagementService {
         .map((x) => x.id);
       const liveExtras = await tx.bookingExtra.findMany({
         where: { id: { in: newIds }, status: 'ACTIVE' },
+        include: {
+          applicablePackageTypes: { select: { packageType: true } },
+        },
       });
       if (
         liveExtras.length !== newIds.length ||
         liveExtras.some(
-          (x) => !x.applicablePackageTypes.includes(snapshot.package.type),
+          (x) =>
+            !x.applicablePackageTypes.some(
+              ({ packageType }) => packageType === snapshot.package.type,
+            ),
         )
       )
         throw new ConflictException('A proposed extra is no longer available');

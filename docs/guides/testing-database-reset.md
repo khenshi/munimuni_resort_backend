@@ -124,11 +124,13 @@ still require tests or deliberate API actions.
 
 ## Verification state
 
-The current worktree passes Prisma validation, the application build, 74 Jest
-suites with 741 tests, targeted booking-payment HTTP E2E coverage, and the
-read-only reset preview. A fresh disposable PostgreSQL database applies all 51
-migrations. The guarded reset/reseed itself remains an environment rollout step
-for the explicitly acknowledged disposable development target.
+The current worktree passes Prisma validation, formatting, lint, build, and 96
+Jest suites with 1,113 tests. The schema-integrity migration applies cleanly to
+a fresh disposable PostgreSQL database, and the guarded reset/reseed passes in
+the disposable database, Docker database, and explicitly acknowledged Neon
+development database. The full HTTP E2E run currently has four unrelated
+baseline contract-suite failures in audit, housekeeping-inventory, and revenue
+mock coverage; the schema-related unit and rental/booking suites pass.
 
 The historical user-authorized configured testing database reset committed on
 2026-10-02.

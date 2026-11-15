@@ -10,14 +10,12 @@ import {
 
 describe('Revenue reporting', () => {
   const tx = {
-    equipmentRentalPayment: { count: jest.fn() },
     $queryRaw: jest.fn(),
   };
   const prisma = { $transaction: jest.fn() };
   const service = new RevenueService(prisma as unknown as PrismaService);
   beforeEach(() => {
     jest.resetAllMocks();
-    tx.equipmentRentalPayment.count.mockResolvedValue(0);
     prisma.$transaction.mockImplementation((fn: (db: typeof tx) => unknown) =>
       fn(tx),
     );
@@ -117,14 +115,6 @@ describe('Revenue reporting', () => {
     });
     expect(result.pagination.total).toBe(1);
   });
-  it('refuses to silently omit unlinked rental history', async () => {
-    tx.equipmentRentalPayment.count.mockResolvedValue(1);
-    await expect(
-      service.summary(RevenueQueryDto.schema.parse({})),
-    ).rejects.toThrow('backfill is incomplete');
-    expect(tx.$queryRaw).not.toHaveBeenCalled();
-  });
-
   it('reports gross booking sales and voucher discounts separately', async () => {
     tx.$queryRaw
       .mockResolvedValueOnce([

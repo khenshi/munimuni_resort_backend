@@ -99,14 +99,6 @@ async function raw(query) {
 }
 const tx = {
   $queryRaw: raw,
-  equipmentRentalPayment: {
-    count: async () =>
-      Number(
-        await sql(
-          'SELECT count(*) FROM equipment_rental_payments WHERE ledger_payment_id IS NULL;',
-        ),
-      ),
-  },
 };
 const prisma = {
   $transaction: async (fn, options) => {
@@ -147,7 +139,6 @@ INSERT INTO equipment_rentals(id,reference,reservation_id,equipment_type_id,equi
 VALUES('${rentalId}','RNT-${randomUUID().slice(0, 8)}','${rid}','${typeId}','Test','QUANTITY',1,'2026-10-01','06:00','17:00','2026-10-01T00:00Z','2026-10-01T01:00Z','${uid}','${randomUUID()}','${'a'.repeat(64)}',now());
 INSERT INTO payments(id,reference,reservation_id,amount,method,received_at,recorded_by_user_id) VALUES('${paymentId}','PAY-${randomUUID().slice(0, 8)}','${rid}',100.10,'CASH','2026-09-30T16:00Z','${uid}');
 INSERT INTO payments(id,reference,equipment_rental_id,purpose,amount,method,received_at,recorded_by_user_id) VALUES('${rentalPaymentId}','PAY-${randomUUID().slice(0, 8)}','${rentalId}','EQUIPMENT_RENTAL',50.20,'CASH','2026-10-01T01:00Z','${uid}');
-INSERT INTO equipment_rental_payments(id,reference,rental_id,amount,method,received_at,recorded_by_user_id,idempotency_key,idempotency_fingerprint,ledger_payment_id) VALUES('${randomUUID()}','RNP-${randomUUID().slice(0, 8)}','${rentalId}',50.20,'CASH','2026-10-01T01:00Z','${uid}','${randomUUID()}','${'a'.repeat(64)}','${rentalPaymentId}');
 INSERT INTO payment_refunds(id,reference,payment_id,amount,method,reason,refunded_at,recorded_by_user_id) VALUES('${refundId}','REF-${randomUUID().slice(0, 8)}','${paymentId}',20.30,'BANK_TRANSFER','Test','2026-10-02T00:00Z','${uid}');
 `);
   const quotedChangeId = randomUUID();

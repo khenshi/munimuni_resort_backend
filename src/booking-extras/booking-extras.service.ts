@@ -30,7 +30,10 @@ const select = {
   slug: true,
   description: true,
   status: true,
-  applicablePackageTypes: true,
+  applicablePackageTypes: {
+    select: { packageType: true },
+    orderBy: { packageType: 'asc' },
+  },
   pricingMode: true,
   price: true,
   maxQuantity: true,
@@ -79,8 +82,17 @@ export class BookingExtrasService {
         this.prisma.$transaction(async (transaction) => {
           await this.assertConfiguration(transaction, dto);
           const slug = await this.nextSlug(transaction, dto.name);
+          const { applicablePackageTypes, ...data } = dto;
           const record = await transaction.bookingExtra.create({
-            data: { ...dto, slug },
+            data: {
+              ...data,
+              slug,
+              applicablePackageTypes: {
+                create: applicablePackageTypes.map((packageType) => ({
+                  packageType,
+                })),
+              },
+            },
             select,
           });
           await this.audit.record(
@@ -109,7 +121,7 @@ export class BookingExtrasService {
     const where: Prisma.BookingExtraWhereInput = {
       status: query.status,
       applicablePackageTypes: query.packageType
-        ? { has: query.packageType }
+        ? { some: { packageType: query.packageType } }
         : undefined,
       OR: query.search
         ? [
@@ -159,7 +171,7 @@ export class BookingExtrasService {
         const records = await this.prisma.bookingExtra.findMany({
           where: {
             status: BookingExtraStatus.ACTIVE,
-            applicablePackageTypes: { has: packageType },
+            applicablePackageTypes: { some: { packageType } },
           },
           select,
           orderBy: [{ name: 'asc' }, { id: 'asc' }],
@@ -170,7 +182,7 @@ export class BookingExtrasService {
             name: record.name,
             slug: record.slug,
             description: record.description,
-            applicablePackageTypes: record.applicablePackageTypes,
+            applicablePackageTypes: this.packageTypes(record),
             pricingMode: record.pricingMode,
             price: record.price.toFixed(2),
             maxQuantity: record.maxQuantity,
@@ -196,10 +208,27 @@ export class BookingExtrasService {
             select,
           });
           if (!before) throw new NotFoundException('Booking extra not found');
-          await this.assertConfiguration(transaction, { ...before, ...dto });
+          await this.assertConfiguration(transaction, {
+            ...before,
+            applicablePackageTypes: this.packageTypes(before),
+            ...dto,
+          });
+          const { applicablePackageTypes, ...data } = dto;
           const after = await transaction.bookingExtra.update({
             where: { id },
-            data: dto,
+            data: {
+              ...data,
+              ...(applicablePackageTypes
+                ? {
+                    applicablePackageTypes: {
+                      deleteMany: {},
+                      create: applicablePackageTypes.map((packageType) => ({
+                        packageType,
+                      })),
+                    },
+                  }
+                : {}),
+            },
             select,
           });
           await this.audit.record(
@@ -296,10 +325,14 @@ export class BookingExtrasService {
   private toResponse(record: Record): BookingExtraResponseDto {
     return {
       ...record,
+      applicablePackageTypes: this.packageTypes(record),
       price: record.price.toFixed(2),
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
     };
+  }
+  private packageTypes(record: Record): PackageType[] {
+    return record.applicablePackageTypes.map(({ packageType }) => packageType);
   }
   private snapshot(record: Record): Prisma.InputJsonObject {
     return {
@@ -307,7 +340,7 @@ export class BookingExtrasService {
       slug: record.slug,
       description: record.description,
       status: record.status,
-      applicablePackageTypes: record.applicablePackageTypes,
+      applicablePackageTypes: this.packageTypes(record),
       pricingMode: record.pricingMode,
       price: record.price.toFixed(2),
       maxQuantity: record.maxQuantity,

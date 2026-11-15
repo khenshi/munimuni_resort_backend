@@ -318,15 +318,6 @@ export async function main(
               `Seed coverage below ${MINIMUM_COVERAGE} for ${model}.${column}: ${missing.join(', ')}`,
             );
         }
-        const [unlinkedRentalPayments] = await tx.$queryRawUnsafe<
-          { count: bigint }[]
-        >(
-          'SELECT count(*) FROM equipment_rental_payments WHERE ledger_payment_id IS NULL',
-        );
-        if (Number(unlinkedRentalPayments.count))
-          throw new Error(
-            `Seed coverage missing equipment rental ledger links: ${unlinkedRentalPayments.count.toString()}`,
-          );
         return {
           preservedPhotos,
           counts,
@@ -873,83 +864,140 @@ export async function seedDemoData(
     },
   });
 
-  const earlyCheckInData = {
+  const createBookingExtra = async (data: {
+    name: string;
+    slug: string;
+    description?: string | null;
+    status: BookingExtraStatus;
+    applicablePackageTypes: PackageType[];
+    pricingMode: BookingExtraPricingMode;
+    price: Prisma.Decimal;
+    maxQuantity?: number | null;
+    effect: BookingExtraEffect;
+    earlyCheckInTime?: string | null;
+  }) => {
+    const { applicablePackageTypes, ...base } = data;
+    return prisma.bookingExtra.create({
+      data: {
+        ...base,
+        applicablePackageTypes: {
+          create: applicablePackageTypes.map((packageType) => ({
+            packageType,
+          })),
+        },
+      },
+    });
+  };
+
+  const earlyCheckInBase = {
     name: 'Early Check-in',
+    slug: 'early-check-in',
     description:
       'Arrive from 10:00 instead of the standard overnight check-in time.',
     status: BookingExtraStatus.ACTIVE,
-    applicablePackageTypes: [PackageType.OVERNIGHT],
     pricingMode: BookingExtraPricingMode.FLAT,
     price: decimal('500.00'),
     maxQuantity: null,
     effect: BookingExtraEffect.EARLY_CHECK_IN,
     earlyCheckInTime: '10:00',
   };
+  const earlyCheckInTypes = [PackageType.OVERNIGHT];
   const earlyCheckIn = await prisma.bookingExtra.upsert({
     where: { slug: 'early-check-in' },
-    update: earlyCheckInData,
-    create: { slug: 'early-check-in', ...earlyCheckInData },
+    update: {
+      ...earlyCheckInBase,
+      applicablePackageTypes: {
+        deleteMany: {},
+        create: earlyCheckInTypes.map((packageType) => ({
+          packageType,
+        })),
+      },
+    },
+    create: {
+      ...earlyCheckInBase,
+      applicablePackageTypes: {
+        create: earlyCheckInTypes.map((packageType) => ({
+          packageType,
+        })),
+      },
+    },
   });
-  const corkageData = {
+  const corkageBase = {
     name: 'Corkage',
+    slug: 'corkage',
     description: 'Bring outside food or beverages, charged per quantity.',
     status: BookingExtraStatus.ACTIVE,
-    applicablePackageTypes: [PackageType.DAY_TOUR, PackageType.OVERNIGHT],
     pricingMode: BookingExtraPricingMode.PER_QUANTITY,
     price: decimal('500.00'),
     maxQuantity: 10,
     effect: BookingExtraEffect.NONE,
     earlyCheckInTime: null,
   };
+  const corkageTypes = [PackageType.DAY_TOUR, PackageType.OVERNIGHT];
   const corkage = await prisma.bookingExtra.upsert({
     where: { slug: 'corkage' },
-    update: corkageData,
-    create: { slug: 'corkage', ...corkageData },
+    update: {
+      ...corkageBase,
+      applicablePackageTypes: {
+        deleteMany: {},
+        create: corkageTypes.map((packageType) => ({
+          packageType,
+        })),
+      },
+    },
+    create: {
+      ...corkageBase,
+      applicablePackageTypes: {
+        create: corkageTypes.map((packageType) => ({
+          packageType,
+        })),
+      },
+    },
   });
-  await prisma.bookingExtra.createMany({
-    data: [
-      {
-        name: 'Breakfast Tray',
-        slug: 'breakfast-tray',
-        description: 'Breakfast charged per guest.',
-        status: BookingExtraStatus.ACTIVE,
-        applicablePackageTypes: [PackageType.OVERNIGHT],
-        pricingMode: BookingExtraPricingMode.PER_GUEST,
-        price: decimal('250.00'),
-        effect: BookingExtraEffect.NONE,
-      },
-      {
-        name: 'Nightly Parking',
-        slug: 'nightly-parking',
-        description: 'Parking charged for every booked night.',
-        status: BookingExtraStatus.ACTIVE,
-        applicablePackageTypes: [PackageType.OVERNIGHT],
-        pricingMode: BookingExtraPricingMode.PER_NIGHT,
-        price: decimal('200.00'),
-        effect: BookingExtraEffect.NONE,
-      },
-      {
-        name: 'Retired Picnic Setup',
-        slug: 'retired-picnic-setup',
-        description: 'Inactive catalog item for admin filtering.',
-        status: BookingExtraStatus.INACTIVE,
-        applicablePackageTypes: [PackageType.DAY_TOUR],
-        pricingMode: BookingExtraPricingMode.FLAT,
-        price: decimal('750.00'),
-        effect: BookingExtraEffect.NONE,
-      },
-      {
-        name: 'Retired Bonfire Setup',
-        slug: 'retired-bonfire-setup',
-        description: 'Second inactive catalog item for admin filtering.',
-        status: BookingExtraStatus.INACTIVE,
-        applicablePackageTypes: [PackageType.OVERNIGHT],
-        pricingMode: BookingExtraPricingMode.FLAT,
-        price: decimal('900.00'),
-        effect: BookingExtraEffect.NONE,
-      },
-    ],
-  });
+  for (const data of [
+    {
+      name: 'Breakfast Tray',
+      slug: 'breakfast-tray',
+      description: 'Breakfast charged per guest.',
+      status: BookingExtraStatus.ACTIVE,
+      applicablePackageTypes: [PackageType.OVERNIGHT],
+      pricingMode: BookingExtraPricingMode.PER_GUEST,
+      price: decimal('250.00'),
+      effect: BookingExtraEffect.NONE,
+    },
+    {
+      name: 'Nightly Parking',
+      slug: 'nightly-parking',
+      description: 'Parking charged for every booked night.',
+      status: BookingExtraStatus.ACTIVE,
+      applicablePackageTypes: [PackageType.OVERNIGHT],
+      pricingMode: BookingExtraPricingMode.PER_NIGHT,
+      price: decimal('200.00'),
+      effect: BookingExtraEffect.NONE,
+    },
+    {
+      name: 'Retired Picnic Setup',
+      slug: 'retired-picnic-setup',
+      description: 'Inactive catalog item for admin filtering.',
+      status: BookingExtraStatus.INACTIVE,
+      applicablePackageTypes: [PackageType.DAY_TOUR],
+      pricingMode: BookingExtraPricingMode.FLAT,
+      price: decimal('750.00'),
+      effect: BookingExtraEffect.NONE,
+    },
+    {
+      name: 'Retired Bonfire Setup',
+      slug: 'retired-bonfire-setup',
+      description: 'Second inactive catalog item for admin filtering.',
+      status: BookingExtraStatus.INACTIVE,
+      applicablePackageTypes: [PackageType.OVERNIGHT],
+      pricingMode: BookingExtraPricingMode.FLAT,
+      price: decimal('900.00'),
+      effect: BookingExtraEffect.NONE,
+    },
+  ]) {
+    await createBookingExtra(data);
+  }
 
   const kayak = await prisma.equipmentType.create({
     data: {
@@ -1948,7 +1996,7 @@ export async function seedDemoData(
     ],
   });
   const issuedRentalPaymentKey = randomUUID();
-  const issuedRentalLedger = await prisma.payment.create({
+  await prisma.payment.create({
     data: {
       reference: 'PAY-DEMO-RENTAL-ISSUED',
       equipmentRentalId: issuedRental.id,
@@ -1956,19 +2004,6 @@ export async function seedDemoData(
       purpose: 'EQUIPMENT_RENTAL',
       method: PaymentMethod.CASH,
       note: 'Equipment rental payment',
-      receivedAt: instant(issuedRentalOffset, '07:00'),
-      recordedByUserId: frontDesk.id,
-      idempotencyKey: issuedRentalPaymentKey,
-      idempotencyFingerprint: fingerprint('issued-rental-payment'),
-    },
-  });
-  await prisma.equipmentRentalPayment.create({
-    data: {
-      reference: 'RPAY-DEMO-ISSUED',
-      ledgerPaymentId: issuedRentalLedger.id,
-      rentalId: issuedRental.id,
-      amount: decimal('100.00'),
-      method: PaymentMethod.CASH,
       receivedAt: instant(issuedRentalOffset, '07:00'),
       recordedByUserId: frontDesk.id,
       idempotencyKey: issuedRentalPaymentKey,
@@ -2040,7 +2075,7 @@ export async function seedDemoData(
     },
   });
   const returnedRentalPaymentKey = randomUUID();
-  const returnedRentalLedger = await prisma.payment.create({
+  await prisma.payment.create({
     data: {
       reference: 'PAY-DEMO-RENTAL-RETURNED',
       equipmentRentalId: returnedRental.id,
@@ -2059,7 +2094,7 @@ export async function seedDemoData(
     },
   });
   const voidedRentalPaymentKey = randomUUID();
-  const voidedRentalLedger = await prisma.payment.create({
+  await prisma.payment.create({
     data: {
       reference: 'PAY-DEMO-RENTAL-VOIDED',
       equipmentRentalId: returnedRental.id,
@@ -2077,41 +2112,6 @@ export async function seedDemoData(
       idempotencyFingerprint: fingerprint('voided-rental-payment'),
     },
   });
-  await prisma.equipmentRentalPayment.createMany({
-    data: [
-      {
-        reference: 'RPAY-DEMO-RETURNED',
-        ledgerPaymentId: returnedRentalLedger.id,
-        rentalId: returnedRental.id,
-        amount: decimal('700.00'),
-        method: PaymentMethod.E_WALLET,
-        externalReference: 'GCASH-RENTAL-DEMO',
-        receivedAt: instant(-4, '07:00'),
-        recordedByUserId: frontDesk.id,
-        createdAt: instant(-4, '07:00'),
-        idempotencyKey: returnedRentalPaymentKey,
-        idempotencyFingerprint: fingerprint('returned-rental-payment'),
-      },
-      {
-        reference: 'RPAY-DEMO-VOIDED',
-        ledgerPaymentId: voidedRentalLedger.id,
-        rentalId: returnedRental.id,
-        amount: decimal('50.00'),
-        method: PaymentMethod.CASH,
-        receivedAt: instant(-4, '08:00'),
-        recordedByUserId: frontDesk.id,
-        voidedAt: instant(-4, '08:15'),
-        voidedByUserId: manager.id,
-        voidReason: 'Duplicate rental payment',
-        voidIdempotencyKey: randomUUID(),
-        voidIdempotencyFingerprint: fingerprint('void-rental-payment'),
-        createdAt: instant(-4, '08:00'),
-        idempotencyKey: voidedRentalPaymentKey,
-        idempotencyFingerprint: fingerprint('voided-rental-payment'),
-      },
-    ],
-  });
-
   await seedWalkInFixtures(prisma);
   await seedPriceRuleFixtures(prisma, {
     basicDayTour,
@@ -3614,7 +3614,7 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       },
     });
   }
-  const rentalLedger = await db.payment.create({
+  await db.payment.create({
     data: {
       reference: 'PAY-TEST-RENTAL',
       equipmentRentalId: rental.id,
@@ -3623,19 +3623,6 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       method: 'BANK_TRANSFER',
       receivedAt: issuedAt,
       recordedByUserId: actor.id,
-    },
-  });
-  await db.equipmentRentalPayment.create({
-    data: {
-      reference: 'RPAY-TEST-OCCUPIED',
-      rentalId: rental.id,
-      ledgerPaymentId: rentalLedger.id,
-      amount: '700',
-      method: 'BANK_TRANSFER',
-      receivedAt: issuedAt,
-      recordedByUserId: actor.id,
-      idempotencyKey: randomUUID(),
-      idempotencyFingerprint: fingerprint('test-rental-payment'),
     },
   });
   const returnedQuantityType = await db.equipmentType.findFirstOrThrow({

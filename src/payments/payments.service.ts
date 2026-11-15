@@ -100,7 +100,7 @@ const reservationFinancialSelect = {
   },
   equipmentRentals: {
     select: {
-      financialPayments: {
+      payments: {
         select: paymentSelect,
         orderBy: [{ receivedAt: 'asc' as const }, { id: 'asc' as const }],
       },
@@ -893,9 +893,7 @@ export class PaymentsService {
         .map((payment) => this.toPaymentResponse(payment))
         .concat(
           (reservation.equipmentRentals ?? []).flatMap((rental) =>
-            rental.financialPayments.map((payment) =>
-              this.toPaymentResponse(payment),
-            ),
+            rental.payments.map((payment) => this.toPaymentResponse(payment)),
           ),
         ),
     };

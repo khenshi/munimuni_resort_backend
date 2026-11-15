@@ -1,6 +1,6 @@
 import { receivingAccountSnapshotSchema } from '../settings/dto/payment-accounts.dto';
 import type { PaymentMethod } from '../generated/prisma/enums';
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -98,19 +98,9 @@ function total(rows: Aggregate[]) {
 export class RevenueService {
   constructor(private readonly prisma: PrismaService) {}
   private snapshot<T>(work: (tx: Prisma.TransactionClient) => Promise<T>) {
-    return this.prisma.$transaction(
-      async (tx) => {
-        const missing = await tx.equipmentRentalPayment.count({
-          where: { ledgerPaymentId: null },
-        });
-        if (missing)
-          throw new ServiceUnavailableException(
-            'Rental ledger backfill is incomplete; reporting is unavailable',
-          );
-        return work(tx);
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-    );
+    return this.prisma.$transaction(work, {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    });
   }
   private metadata(query: RevenueQueryDto, now: Date) {
     const range = revenueRange(query, now);

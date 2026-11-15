@@ -1669,9 +1669,19 @@ export class ReservationsService {
       );
     }
     const catalog = extraIds.length
-      ? await database.bookingExtra.findMany({
-          where: { id: { in: extraIds } },
-        })
+      ? (
+          await database.bookingExtra.findMany({
+            where: { id: { in: extraIds } },
+            include: {
+              applicablePackageTypes: { select: { packageType: true } },
+            },
+          })
+        ).map((extra) => ({
+          ...extra,
+          applicablePackageTypes: extra.applicablePackageTypes.map(
+            ({ packageType }) => packageType,
+          ),
+        }))
       : [];
     if (catalog.length !== extraIds.length) {
       throw new BadRequestException('Every selected booking extra must exist');

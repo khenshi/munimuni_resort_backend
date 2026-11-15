@@ -17,6 +17,9 @@ const { PrismaNeon } = require('@prisma/adapter-neon');
 const { AuditService } = require('../dist/audit/audit.service.js');
 const { SettingsService } = require('../dist/settings/settings.service.js');
 const {
+  PaymentAccountsService,
+} = require('../dist/settings/payment-accounts.service.js');
+const {
   EquipmentRentalsService,
 } = require('../dist/equipment-rentals/equipment-rentals.service.js');
 const {
@@ -117,13 +120,15 @@ try {
     'Raw service SQL must use synthetic schema',
   );
   const audit = new AuditService(db),
-    settings = new SettingsService(db, audit);
-  const rentals = new EquipmentRentalsService(db, audit, settings);
+    settings = new SettingsService(db, audit),
+    accounts = new PaymentAccountsService(db, undefined, audit, undefined);
+  const rentals = new EquipmentRentalsService(db, audit, settings, accounts);
   const operations = new EquipmentRentalOperationsService(
     db,
     audit,
     settings,
     rentals,
+    accounts,
   );
   const inventory = new EquipmentService(db, audit);
   const management = new ReservationManagementService(
@@ -293,8 +298,11 @@ try {
       1,
     );
     assert.equal(
-      await db.equipmentRentalPayment.count({
-        where: { rental: { equipmentTypeId: type.id } },
+      await db.payment.count({
+        where: {
+          purpose: 'EQUIPMENT_RENTAL',
+          equipmentRental: { equipmentTypeId: type.id },
+        },
       }),
       1,
     );

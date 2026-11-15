@@ -39,14 +39,6 @@ const rentalInclude = {
   charges: { orderBy: { createdAt: 'asc' as const } },
   payments: {
     orderBy: { createdAt: 'asc' as const },
-    include: {
-      ledgerPayment: {
-        select: {
-          receivingAccountId: true,
-          receivingAccountSnapshot: true,
-        },
-      },
-    },
   },
 } satisfies Prisma.EquipmentRentalInclude;
 type RentalRecord = Prisma.EquipmentRentalGetPayload<{
@@ -346,7 +338,7 @@ export class EquipmentRentalsService {
             },
             include: rentalInclude,
           });
-          const ledgerPayment = await tx.payment.create({
+          await tx.payment.create({
             data: {
               reference: reference('PAY'),
               reservationId: null,
@@ -357,21 +349,6 @@ export class EquipmentRentalsService {
               ...(classification.receivingAccountId ? classification : {}),
               externalReference: dto.payment.externalReference ?? null,
               note: 'Equipment rental payment',
-              receivedAt: now,
-              recordedByUserId: actor.sub,
-              idempotencyKey: dto.idempotencyKey,
-              idempotencyFingerprint: fingerprint,
-            },
-            select: { id: true },
-          });
-          await tx.equipmentRentalPayment.create({
-            data: {
-              reference: reference('RPay'),
-              ledgerPaymentId: ledgerPayment.id,
-              rentalId: rental.id,
-              amount: dto.payment.amount,
-              method: dto.payment.method,
-              externalReference: dto.payment.externalReference ?? null,
               receivedAt: now,
               recordedByUserId: actor.sub,
               idempotencyKey: dto.idempotencyKey,
@@ -474,11 +451,10 @@ export class EquipmentRentalsService {
         reference: payment.reference,
         amount: payment.amount.toFixed(2),
         method: payment.method,
-        receivingAccountId: payment.ledgerPayment?.receivingAccountId ?? null,
-        receivingAccountSnapshot: payment.ledgerPayment
-          ?.receivingAccountSnapshot
+        receivingAccountId: payment.receivingAccountId ?? null,
+        receivingAccountSnapshot: payment.receivingAccountSnapshot
           ? receivingAccountSnapshotSchema.parse(
-              payment.ledgerPayment.receivingAccountSnapshot,
+              payment.receivingAccountSnapshot,
             )
           : null,
         externalReference: payment.externalReference,

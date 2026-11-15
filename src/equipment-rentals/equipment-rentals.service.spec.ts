@@ -80,7 +80,6 @@ describe('Paid on-site issuance (mocked persistence)', () => {
       findMany: jest.fn(),
       create: jest.fn(),
     },
-    equipmentRentalPayment: { create: jest.fn() },
     payment: { create: jest.fn() },
     equipmentRentalAssetOccupancy: { createMany: jest.fn() },
     $queryRaw: jest.fn(),
@@ -124,9 +123,6 @@ describe('Paid on-site issuance (mocked persistence)', () => {
     );
     db.equipmentAsset.count.mockResolvedValue(1);
     db.payment.create.mockResolvedValue({ id: 'ledger-payment-id' });
-    db.equipmentRentalPayment.create.mockResolvedValue({
-      id: 'rental-payment-id',
-    });
     db.equipmentRental.findUnique.mockImplementation(
       ({ where }: { where: { idempotencyKey?: string; id?: string } }) =>
         Promise.resolve(
@@ -229,15 +225,6 @@ describe('Paid on-site issuance (mocked persistence)', () => {
     expect(paymentCall[0].data).toMatchObject({
       equipmentRentalId: RENTAL_EXAMPLE.id,
       purpose: 'EQUIPMENT_RENTAL',
-    });
-    type RentalPaymentCreateArgs = {
-      data: { rentalId: string; ledgerPaymentId: string };
-    };
-    const rentalPaymentCall = db.equipmentRentalPayment.create.mock
-      .calls[0] as unknown as [RentalPaymentCreateArgs];
-    expect(rentalPaymentCall[0].data).toMatchObject({
-      rentalId: RENTAL_EXAMPLE.id,
-      ledgerPaymentId: 'ledger-payment-id',
     });
     expect(audit.record).toHaveBeenCalledTimes(1);
     expect(db.$queryRaw).toHaveBeenCalled();
