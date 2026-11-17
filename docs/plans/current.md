@@ -18,6 +18,8 @@ seed tests, formatting/lint/build checks, and a disposable PostgreSQL reset with
   lifecycle fields, plus global coverage for valid non-status enum values.
 - Added readable fixtures for catalog, reservation, payment, hold, rental,
   housekeeping, notification, HRIS, and booking-change lifecycle coverage.
+- Notification fixtures are visible in both the Front Desk and Superadmin demo
+  inboxes; staff-assignment notifications remain staff-scoped at runtime.
 
 The reset remains destructive and development/test-only; the normal foundation
 `prisma:seed` workflow and application APIs are unchanged.

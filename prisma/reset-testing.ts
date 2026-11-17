@@ -2853,6 +2853,9 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
   const employee = await db.user.findUniqueOrThrow({
     where: { email: 'frontdesk@test.munimuni.local' },
   });
+  const superadmin = await db.user.findUniqueOrThrow({
+    where: { email: 'superadmin@test.munimuni.local' },
+  });
   const housekeeper = await db.user.findUniqueOrThrow({
     where: { email: 'housekeeping@test.munimuni.local' },
   });
@@ -3702,7 +3705,9 @@ export async function seedTestingFixtures(db: Prisma.TransactionClient) {
       failedAttempts: 0,
     },
   });
-  await seedNotificationFixtures(db, reservation.id, employee.id);
+  await seedNotificationFixtures(db, reservation.id, employee.id, [
+    superadmin.id,
+  ]);
 }
 
 export async function seedWalkInFixtures(
@@ -3950,9 +3955,11 @@ export async function seedNotificationFixtures(
   db: Prisma.TransactionClient,
   reservationId: string,
   userId: string,
+  additionalUserIds: string[] = [],
 ) {
   if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test')
     throw new Error('Notification fixtures require development or test mode');
+  const recipientIds = [...new Set([userId, ...additionalUserIds])];
   const createdAt = instant(-2, '09:00');
   for (const [index, status] of [
     'PENDING',
@@ -3974,12 +3981,12 @@ export async function seedNotificationFixtures(
         message: 'Development fixture. No live email is sent.',
         createdAt,
         inbox: {
-          create: {
-            userId,
+          create: recipientIds.map((recipientId) => ({
+            userId: recipientId,
             requiredPermission: 'reservations:read',
             readAt: index % 2 ? instant(-1, '09:00') : null,
             createdAt,
-          },
+          })),
         },
         delivery: {
           create: {

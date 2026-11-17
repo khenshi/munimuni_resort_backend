@@ -307,10 +307,12 @@ describe('Seed responsibilities and reset guards', () => {
       db as unknown as Prisma.TransactionClient,
       'reservation',
       'user',
+      ['superadmin'],
     );
     const calls = db.notificationEvent.create.mock.calls as [
       {
         data: {
+          inbox: { create: { userId: string }[] };
           delivery: {
             create: {
               status: string;
@@ -332,6 +334,9 @@ describe('Seed responsibilities and reset guards', () => {
       'ACCEPTED',
       'FAILED',
     ]);
+    expect(calls[0]?.[0].data.inbox.create.map(({ userId }) => userId)).toEqual(
+      ['user', 'superadmin'],
+    );
     for (const [input] of calls)
       expect(
         Date.now() - input.data.delivery.create.createdAt.getTime(),
