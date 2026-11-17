@@ -95,7 +95,7 @@ export class VouchersController {
     type: CreateVoucherDto,
     examples: {
       overnight: {
-        value: { ...definitionExample, reason: 'Launch overnight promotion' },
+        value: definitionExample,
       },
     },
   })
@@ -112,7 +112,7 @@ export class VouchersController {
   @Patch(':id')
   @RequirePermissions('vouchers:update')
   @ApiOperation({
-    summary: 'Update, activate, or deactivate a voucher with a reason',
+    summary: 'Update, activate, or deactivate a voucher',
     description:
       'Voucher codes are immutable. Saved booking prices retain their voucher evidence after catalog changes.',
   })

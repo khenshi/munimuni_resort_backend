@@ -52,14 +52,12 @@ export const voucherDefinitionSchema = fields.superRefine((value, ctx) => {
     ctx.addIssue({ code: 'custom', message: 'End must be after start' });
 });
 const reason = z.string().trim().min(1).max(1000);
-export class CreateVoucherDto extends createZodDto(
-  voucherDefinitionSchema.safeExtend({ reason }),
-) {}
+export class CreateVoucherDto extends createZodDto(voucherDefinitionSchema) {}
 export class UpdateVoucherDto extends createZodDto(
   fields
     .omit({ code: true })
     .partial()
-    .extend({ reason })
+    .extend({ reason: reason.optional() })
     .refine((value) => Object.keys(value).some((key) => key !== 'reason'), {
       message: 'At least one field must be provided',
     }),

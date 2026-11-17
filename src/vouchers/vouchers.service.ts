@@ -175,8 +175,7 @@ export class VouchersService {
             parsed.error.issues.map((issue) => issue.message),
           );
         const value = parsed.data;
-        const reason = dto.reason?.trim();
-        if (!reason) throw new BadRequestException('A reason is required');
+        const reason = 'reason' in dto ? dto.reason?.trim() || null : null;
         const packages = value.packageIds.length
           ? await tx.package.findMany({
               where: { id: { in: value.packageIds } },

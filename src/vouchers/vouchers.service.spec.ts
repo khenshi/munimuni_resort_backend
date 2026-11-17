@@ -83,7 +83,6 @@ describe('voucher definitions', () => {
     const parsed = CreateVoucherDto.schema.parse({
       ...definition,
       code: '  stay10  ',
-      reason: 'Launch campaign',
     });
     expect(parsed.code).toBe('STAY10');
     expect(parsed.value).toBe('10.00');
@@ -108,13 +107,9 @@ describe('voucher definitions', () => {
     ).toBe(false);
   });
 
-  it('creates a normalized voucher and audits the reason inside the transaction', async () => {
+  it('creates a normalized voucher without requiring a reason', async () => {
     await expect(
-      service.create(
-        actor,
-        { ...definition, code: ' stay10 ', reason: 'Launch campaign' },
-        {},
-      ),
+      service.create(actor, { ...definition, code: ' stay10 ' }, {}),
     ).resolves.toMatchObject({ code: 'STAY10', value: '10.00' });
     expect(tx.voucher.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -128,7 +123,7 @@ describe('voucher definitions', () => {
       expect.objectContaining({
         action: 'VOUCHER_CREATED',
         details: expect.objectContaining({
-          reason: 'Launch campaign',
+          reason: null,
         }) as unknown,
       }),
       tx,
@@ -138,22 +133,22 @@ describe('voucher definitions', () => {
   it('rejects missing and incompatible package targets before creating a voucher', async () => {
     tx.package.findMany.mockResolvedValue([]);
     await expect(
-      service.create(actor, { ...definition, reason: 'Launch' }, {}),
+      service.create(actor, { ...definition }, {}),
     ).rejects.toBeInstanceOf(BadRequestException);
     tx.package.findMany.mockResolvedValue([
       { id: packageId, type: 'DAY_TOUR' },
     ]);
     await expect(
-      service.create(actor, { ...definition, reason: 'Launch' }, {}),
+      service.create(actor, { ...definition }, {}),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.voucher.create).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
-  it('validates the merged update and requires a reason', async () => {
+  it('validates the merged update and allows an optional reason', async () => {
     expect(
       UpdateVoucherDto.schema.safeParse({ status: 'INACTIVE' }).success,
-    ).toBe(false);
+    ).toBe(true);
     expect(
       UpdateVoucherDto.schema.safeParse({ reason: 'Only a reason' }).success,
     ).toBe(false);
@@ -170,6 +165,19 @@ describe('voucher definitions', () => {
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.voucher.update).not.toHaveBeenCalled();
+  });
+
+  it('updates a voucher without a reason and records a null audit reason', async () => {
+    await expect(
+      service.update(actor, record.id, { name: 'Updated name' }, {}),
+    ).resolves.toMatchObject({ id: record.id });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'VOUCHER_UPDATED',
+        details: expect.objectContaining({ reason: null }) as unknown,
+      }),
+      tx,
+    );
   });
 
   it('locks and deactivates a voucher without modifying its code', async () => {
