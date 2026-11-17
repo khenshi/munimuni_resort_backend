@@ -54,7 +54,6 @@ describe('OccupantsService', () => {
             id: '0cbf350d-edcf-49d0-b596-6e42a45be829',
             firstName: 'Maria',
             lastName: 'Santos',
-            category: 'ADULT',
             dateOfBirth: new Date('2000-09-05T00:00:00.000Z'),
             email: 'maria@example.com',
             phone: '+639171234567',
@@ -64,7 +63,6 @@ describe('OccupantsService', () => {
             id: 'f752bec3-0aac-4efb-96a0-f9980a649531',
             firstName: 'Ana',
             lastName: 'Santos',
-            category: 'MINOR',
             dateOfBirth: new Date('2015-04-12T00:00:00.000Z'),
             email: null,
             phone: null,
@@ -81,7 +79,6 @@ describe('OccupantsService', () => {
           {
             firstName: 'Maria',
             lastName: 'Santos',
-            category: 'ADULT',
             dateOfBirth: '2000-09-05',
             email: 'maria@example.com',
             phone: '+639171234567',
@@ -89,7 +86,6 @@ describe('OccupantsService', () => {
           {
             firstName: 'Ana',
             lastName: 'Santos',
-            category: 'MINOR',
             dateOfBirth: '2015-04-12',
           },
         ],
@@ -110,6 +106,16 @@ describe('OccupantsService', () => {
         complete: true,
       }),
     );
+    expect(result.occupants[0]).toMatchObject({
+      firstName: 'Maria',
+      category: 'ADULT',
+      dateOfBirth: '2000-09-05',
+    });
+    expect(result.occupants[1]).toMatchObject({
+      firstName: 'Ana',
+      category: 'MINOR',
+      dateOfBirth: '2015-04-12',
+    });
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'reservation.occupants_replaced',
@@ -120,7 +126,7 @@ describe('OccupantsService', () => {
     expect(JSON.stringify(audit.record.mock.calls)).not.toContain('Maria');
   });
 
-  it('treats a guest turning 18 on arrival as an adult', async () => {
+  it('derives a guest turning 18 on arrival as an adult', async () => {
     database.reservation.findUnique
       .mockResolvedValueOnce(baseReservation)
       .mockResolvedValueOnce({ ...baseReservation, occupants: [] });
@@ -134,7 +140,6 @@ describe('OccupantsService', () => {
             {
               firstName: 'Birthday',
               lastName: 'Guest',
-              category: 'ADULT',
               dateOfBirth: '2008-09-05',
             },
           ],
@@ -200,24 +205,21 @@ describe('OccupantsService', () => {
     {
       reservation: { ...baseReservation, guestCount: 1 },
       occupants: [
-        { firstName: 'One', lastName: 'Guest', category: 'ADULT' as const },
-        { firstName: 'Two', lastName: 'Guest', category: 'ADULT' as const },
+        {
+          firstName: 'One',
+          lastName: 'Guest',
+          dateOfBirth: '2000-09-05',
+        },
+        {
+          firstName: 'Two',
+          lastName: 'Guest',
+          dateOfBirth: '2000-09-05',
+        },
       ],
     },
     {
       reservation: { ...baseReservation, status: 'CANCELLED' },
       occupants: [],
-    },
-    {
-      reservation: baseReservation,
-      occupants: [
-        {
-          firstName: 'Wrong',
-          lastName: 'Category',
-          category: 'MINOR' as const,
-          dateOfBirth: '2000-01-01',
-        },
-      ],
     },
   ])(
     'rejects invalid replacement rules',
@@ -248,8 +250,7 @@ describe('OccupantsService', () => {
         id: '0cbf350d-edcf-49d0-b596-6e42a45be829',
         firstName: 'One',
         lastName: 'Guest',
-        category: 'ADULT',
-        dateOfBirth: null,
+        dateOfBirth: new Date('2000-09-05T00:00:00.000Z'),
         email: null,
         phone: null,
         position: 0,
@@ -258,8 +259,7 @@ describe('OccupantsService', () => {
         id: 'f752bec3-0aac-4efb-96a0-f9980a649531',
         firstName: 'Two',
         lastName: 'Guest',
-        category: 'ADULT',
-        dateOfBirth: null,
+        dateOfBirth: new Date('2000-09-05T00:00:00.000Z'),
         email: null,
         phone: null,
         position: 1,
@@ -278,7 +278,7 @@ describe('OccupantsService', () => {
           occupants: occupants.map((item) => ({
             firstName: item.firstName,
             lastName: item.lastName,
-            category: 'ADULT' as const,
+            dateOfBirth: '2000-09-05',
           })),
         },
         {},
@@ -303,8 +303,16 @@ describe('OccupantsService', () => {
           bookingReference: baseReservation.bookingReference,
           email: 'maria@example.com',
           occupants: [
-            { firstName: 'One', lastName: 'Guest', category: 'ADULT' },
-            { firstName: 'Two', lastName: 'Guest', category: 'ADULT' },
+            {
+              firstName: 'One',
+              lastName: 'Guest',
+              dateOfBirth: '2000-09-05',
+            },
+            {
+              firstName: 'Two',
+              lastName: 'Guest',
+              dateOfBirth: '2000-09-05',
+            },
           ],
         },
         {},

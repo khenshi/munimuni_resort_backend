@@ -11,12 +11,12 @@ const optionalEmail = z
   .nullable()
   .optional();
 const optionalPhone = guestPhoneInputSchema.nullable().optional();
-const optionalDateOfBirth = date
-  .refine((value) => value <= new Date().toISOString().slice(0, 10), {
+const dateOfBirth = date.refine(
+  (value) => value <= new Date().toISOString().slice(0, 10),
+  {
     message: 'Date of birth cannot be in the future',
-  })
-  .nullable()
-  .optional();
+  },
+);
 const bookingReferenceInput = z
   .string()
   .trim()
@@ -34,8 +34,7 @@ const contactEmailInput = z
 export const occupantInputSchema = z.object({
   firstName: z.string().trim().min(1).max(100),
   lastName: z.string().trim().min(1).max(100),
-  category: z.enum(['ADULT', 'MINOR']),
-  dateOfBirth: optionalDateOfBirth,
+  dateOfBirth,
   email: optionalEmail,
   phone: optionalPhone,
 });
@@ -45,7 +44,7 @@ const occupantResponseSchema = z.object({
   firstName: z.string(),
   lastName: z.string(),
   category: z.enum(['ADULT', 'MINOR']),
-  dateOfBirth: date.nullable(),
+  dateOfBirth: date,
   email: z.email().nullable(),
   phone: z.string().nullable(),
 });

@@ -762,18 +762,6 @@ export class BookingManagementService {
       throw new ConflictException(
         'Correct registered occupants before reducing guest count',
       );
-    for (const o of b.occupants) {
-      if (o.dateOfBirth) {
-        const birth = o.dateOfBirth.toISOString().slice(0, 10);
-        let age =
-          Number(s.stay.startDate.slice(0, 4)) - Number(birth.slice(0, 4));
-        if (s.stay.startDate.slice(5) < birth.slice(5)) age--;
-        if ((age >= 18 ? 'ADULT' : 'MINOR') !== o.category)
-          throw new ConflictException(
-            'Correct occupant categories for the proposed date',
-          );
-      }
-    }
   }
   async feePolicy(token: string) {
     this.enabled();

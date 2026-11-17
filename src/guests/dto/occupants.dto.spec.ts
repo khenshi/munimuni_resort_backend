@@ -11,6 +11,7 @@ describe('Occupant DTOs', () => {
           firstName: ' Maria ',
           lastName: ' Santos ',
           category: 'ADULT',
+          dateOfBirth: '2000-09-05',
           email: 'MARIA@EXAMPLE.COM',
           phone: '+63 917 123 4567',
         },
@@ -20,10 +21,19 @@ describe('Occupant DTOs', () => {
     expect(result.occupants[0]).toEqual({
       firstName: 'Maria',
       lastName: 'Santos',
-      category: 'ADULT',
+      dateOfBirth: '2000-09-05',
       email: 'maria@example.com',
       phone: '+639171234567',
     });
+    expect(result.occupants[0]).not.toHaveProperty('category');
+  });
+
+  it('requires a birth date for every occupant', () => {
+    expect(() =>
+      ReplaceReservationOccupantsDto.schema.parse({
+        occupants: [{ firstName: 'Missing', lastName: 'Date' }],
+      }),
+    ).toThrow();
   });
 
   it('rejects a future birth date', () => {
@@ -33,7 +43,6 @@ describe('Occupant DTOs', () => {
           {
             firstName: 'Future',
             lastName: 'Guest',
-            category: 'MINOR',
             dateOfBirth: '2999-01-01',
           },
         ],

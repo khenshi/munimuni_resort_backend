@@ -252,7 +252,7 @@ export const OCCUPANT_REGISTRATION_EXAMPLE = {
       firstName: 'Maria',
       lastName: 'Santos',
       category: 'ADULT',
-      dateOfBirth: null,
+      dateOfBirth: '1990-04-12',
       email: 'maria@example.com',
       phone: '+639171234567',
     },

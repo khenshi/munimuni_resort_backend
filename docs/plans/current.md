@@ -1,5 +1,19 @@
 # Active plans
 
+## Reservation occupant birth dates and derived category
+
+**Status:** Implemented on 2026-11-18.
+
+- Reservation occupant inputs now require `dateOfBirth`.
+- The persisted `category` column and `ReservationOccupantCategory` enum were
+  removed.
+- API responses retain a read-only `ADULT`/`MINOR` label derived from the
+  occupant birth date and reservation `startDate`.
+- Staff and public guest-list editors no longer submit or edit category.
+- The migration refuses to invent dates for existing null birth dates; local
+  operators must backfill real dates or reset development fixtures before
+  applying it.
+
 ## Presentation-ready demo seed
 
 **Status:** Implemented in the guarded testing reset on 2026-11-15. Focused

@@ -8,10 +8,7 @@ import {
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import { Prisma } from '../generated/prisma/client';
-import {
-  ReservationOccupantCategory,
-  ReservationStatus,
-} from '../generated/prisma/enums';
+import { ReservationStatus } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   OccupantRegistrationResponseDto,
@@ -24,7 +21,6 @@ const occupantSelect = {
   id: true,
   firstName: true,
   lastName: true,
-  category: true,
   dateOfBirth: true,
   email: true,
   phone: true,
@@ -122,16 +118,14 @@ export class OccupantsService {
       const existing = before.occupants.map((occupant) => ({
         firstName: occupant.firstName,
         lastName: occupant.lastName,
-        category: occupant.category,
-        dateOfBirth: occupant.dateOfBirth?.toISOString().slice(0, 10) ?? null,
+        dateOfBirth: occupant.dateOfBirth.toISOString().slice(0, 10),
         email: occupant.email,
         phone: occupant.phone,
       }));
       const desired = dto.occupants.map((occupant) => ({
         firstName: occupant.firstName,
         lastName: occupant.lastName,
-        category: occupant.category,
-        dateOfBirth: occupant.dateOfBirth ?? null,
+        dateOfBirth: occupant.dateOfBirth,
         email: occupant.email ?? null,
         phone: occupant.phone ?? null,
       }));
@@ -147,10 +141,7 @@ export class OccupantsService {
             reservationId,
             firstName: occupant.firstName,
             lastName: occupant.lastName,
-            category: occupant.category,
-            dateOfBirth: occupant.dateOfBirth
-              ? this.toDatabaseDate(occupant.dateOfBirth)
-              : null,
+            dateOfBirth: this.toDatabaseDate(occupant.dateOfBirth),
             email: occupant.email ?? null,
             phone: occupant.phone ?? null,
             position,
@@ -222,23 +213,6 @@ export class OccupantsService {
         'Occupant count cannot exceed the reservation guest count',
       );
     }
-
-    dto.occupants.forEach((occupant, index) => {
-      if (!occupant.dateOfBirth) return;
-      const age = this.ageOnDate(
-        this.toDatabaseDate(occupant.dateOfBirth),
-        reservation.startDate,
-      );
-      const expected =
-        age >= 18
-          ? ReservationOccupantCategory.ADULT
-          : ReservationOccupantCategory.MINOR;
-      if (occupant.category !== expected) {
-        throw new BadRequestException(
-          `Occupant ${index + 1} category does not match date of birth on the reservation start date`,
-        );
-      }
-    });
   }
 
   private ageOnDate(dateOfBirth: Date, onDate: Date): number {
@@ -263,10 +237,8 @@ export class OccupantsService {
         id: occupant.id,
         firstName: occupant.firstName,
         lastName: occupant.lastName,
-        category: occupant.category,
-        dateOfBirth: occupant.dateOfBirth
-          ? this.toDateString(occupant.dateOfBirth)
-          : null,
+        category: this.categoryOnDate(occupant.dateOfBirth, record.startDate),
+        dateOfBirth: this.toDateString(occupant.dateOfBirth),
         email: occupant.email,
         phone: occupant.phone,
       })),
@@ -275,6 +247,10 @@ export class OccupantsService {
 
   private toDatabaseDate(value: string): Date {
     return new Date(`${value}T00:00:00.000Z`);
+  }
+
+  private categoryOnDate(dateOfBirth: Date, onDate: Date): 'ADULT' | 'MINOR' {
+    return this.ageOnDate(dateOfBirth, onDate) >= 18 ? 'ADULT' : 'MINOR';
   }
 
   private toDateString(value: Date): string {

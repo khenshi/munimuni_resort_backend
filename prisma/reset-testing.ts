@@ -120,7 +120,6 @@ import {
   PaymentMethod,
   PaymentSubmissionStatus,
   Prisma,
-  ReservationOccupantCategory,
   ReservationStatus,
 } from '../src/generated/prisma/client';
 
@@ -2442,18 +2441,24 @@ async function createReservation(
         : undefined,
       occupants: input.occupants
         ? {
-            create: Array.from({ length: input.occupants }, (_, position) => ({
-              firstName:
-                position === 0 ? input.guest.firstName : `Guest${position + 1}`,
-              lastName: position === 0 ? input.guest.lastName : 'Demo',
-              category:
-                position === input.occupants! - 1 && input.occupants! > 2
-                  ? ReservationOccupantCategory.MINOR
-                  : ReservationOccupantCategory.ADULT,
-              email: position === 0 ? input.guest.email : null,
-              phone: position === 0 ? input.guest.phone : null,
-              position,
-            })),
+            create: Array.from({ length: input.occupants }, (_, position) => {
+              const minor =
+                position === input.occupants! - 1 && input.occupants! > 2;
+              return {
+                firstName:
+                  position === 0
+                    ? input.guest.firstName
+                    : `Guest${position + 1}`,
+                lastName: position === 0 ? input.guest.lastName : 'Demo',
+                dateOfBirth: dateYearsBefore(
+                  dateAt(input.startOffset),
+                  minor ? 10 : 30,
+                ),
+                email: position === 0 ? input.guest.email : null,
+                phone: position === 0 ? input.guest.phone : null,
+                position,
+              };
+            }),
           }
         : undefined,
     },
@@ -2836,6 +2841,12 @@ function seedVolatileNow(): Date {
 
 function dateAt(offset: number): Date {
   return new Date(seedBaseDate().getTime() + offset * DAY_MS);
+}
+
+function dateYearsBefore(value: Date, years: number): Date {
+  const result = new Date(value.getTime());
+  result.setUTCFullYear(result.getUTCFullYear() - years);
+  return result;
 }
 
 function dateText(offset: number): string {
@@ -3867,7 +3878,7 @@ export async function seedWalkInFixtures(
                 position,
                 firstName: `Walk-in guest ${position + 1}`,
                 lastName: 'Fixture',
-                category: 'ADULT' as const,
+                dateOfBirth: dateYearsBefore(start, 30),
               })),
             }
           : undefined,

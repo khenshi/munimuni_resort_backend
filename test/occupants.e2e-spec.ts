@@ -97,7 +97,7 @@ describe('Staff reservation occupant routes (e2e)', () => {
           {
             firstName: ' Maria ',
             lastName: ' Santos ',
-            category: 'ADULT',
+            dateOfBirth: '1990-04-12',
             phone: '+63 917 123 4567',
           },
         ],
@@ -114,9 +114,11 @@ describe('Staff reservation occupant routes (e2e)', () => {
       expect.objectContaining({
         firstName: 'Maria',
         lastName: 'Santos',
+        dateOfBirth: '1990-04-12',
         phone: '+639171234567',
       }),
     );
+    expect(replaceCall[2].occupants[0]).not.toHaveProperty('category');
   });
 
   it('allows public lookup with normalized reservation proof', async () => {
