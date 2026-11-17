@@ -148,6 +148,21 @@ export const HRIS_EXAMPLES: Record<string, object> = {
       snapshot: { status: 'ACTIVE' },
     },
   ],
+  StaffHistoryDto: [
+    {
+      version: 1,
+      actorId: HRIS_IDS.user,
+      actor: {
+        id: HRIS_IDS.user,
+        firstName: 'Demo',
+        lastName: 'Administrator',
+        email: 'admin@example.com',
+      },
+      reason: 'Profile created',
+      createdAt: STAFF_EXAMPLE.createdAt,
+      snapshot: { status: 'ACTIVE' },
+    },
+  ],
   RequestHistoryDto: [
     {
       id: HRIS_IDS.request,

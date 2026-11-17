@@ -504,6 +504,16 @@ export class HrisService {
       await this.prisma.staffHistory.findMany({
         where: { staffId: id },
         orderBy: { version: 'asc' },
+        include: {
+          actor: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+            },
+          },
+        },
       })
     ).map((h) => ({
       ...h,

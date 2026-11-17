@@ -351,6 +351,23 @@ export class HistoryDto extends createZodDto(
     }),
   ),
 ) {}
+export class StaffHistoryDto extends createZodDto(
+  z.array(
+    z.object({
+      version: z.number(),
+      actorId: z.uuid(),
+      actor: z.object({
+        id: z.uuid(),
+        firstName: z.string(),
+        lastName: z.string(),
+        email: z.email(),
+      }),
+      reason: z.string().nullable(),
+      createdAt: z.iso.datetime(),
+      snapshot: z.record(z.string(), z.unknown()),
+    }),
+  ),
+) {}
 export class ManagerListDto extends createZodDto(
   z.array(z.object({ departmentId: z.uuid(), userId: z.uuid() })),
 ) {}

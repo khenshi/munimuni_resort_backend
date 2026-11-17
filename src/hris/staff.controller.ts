@@ -99,8 +99,8 @@ export class StaffController {
   }
   @Get(':id/history')
   @RequirePermissions('staff:manage')
-  @ApiSuccessExample(D.HistoryDto, HRIS_EXAMPLES['HistoryDto'], 200)
-  @ZodResponse({ status: 200, type: D.HistoryDto })
+  @ApiSuccessExample(D.StaffHistoryDto, HRIS_EXAMPLES['StaffHistoryDto'], 200)
+  @ZodResponse({ status: 200, type: D.StaffHistoryDto })
   history(@CurrentUser() actor: AccessTokenPayload, @Param() params: D.IdDto) {
     return this.hris.history(actor, params.id);
   }
