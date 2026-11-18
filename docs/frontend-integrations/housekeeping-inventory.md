@@ -6,11 +6,15 @@ This guide is the source of truth for the housekeeping, inventory, and
 stay-room material workflow. All paths below are relative to `/api/v1`.
 
 Room-material accountability is separate from housekeeping task execution:
-room-type standards define LINEN requirements, check-in issues any room deficit,
-and checkout accepts usable, damaged, and missing quantities. Checkout records
-usable laundry transfer, damaged disposal, and missing adjustment movements;
-housekeeping task start does not inspect rooms. Physical-unit material additions
-and task room-target/inspection fields are retired.
+room-type standards define LINEN requirements, and check-in shows the room
+deficit plus current stockroom availability so staff can submit an editable
+issue quantity for every line. Zero is valid when the stockroom cannot provide
+the item; the submitted quantity cannot exceed the room deficit or available
+stock, and room standards are never changed. Checkout accepts usable, damaged,
+and missing quantities for stock physically present in the room. Checkout
+records usable laundry transfer, damaged disposal, and missing adjustment
+movements; housekeeping task start does not inspect rooms. Physical-unit
+material additions and task room-target/inspection fields are retired.
 
 The backend exposes two related concepts:
 
@@ -663,8 +667,11 @@ Checkout task creation does not issue inventory. The normal sequence is:
 An accommodation unit exposes its current open housekeeping state through the
 existing accommodation-unit response. `housekeepingStatus` is `CLEAN`,
 `DIRTY`, or `CLEANING`; `housekeepingTask` identifies the first open task
-returned for that room. The stay-readiness/check-in evaluation blocks a room
-with any `PENDING` or `IN_PROGRESS` task using the `UNIT_NOT_CLEAN` blocker.
+returned for that room. Stay readiness reports `HOUSEKEEPING_PENDING` as a
+non-blocking check-in warning when any assigned room has a `PENDING` or
+`IN_PROGRESS` task. Staff may check the guest in, and housekeeping staff may
+continue operating the task after check-in. The room-material issuance form
+remains required during check-in.
 
 ## 9. Completion and inventory dispositions
 

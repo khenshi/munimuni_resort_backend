@@ -1,5 +1,46 @@
 # Active plans
 
+## Staff-recorded booking-change payments
+
+**Status:** Implemented on 2026-11-19.
+
+- Staff with `payments:create` can record a payment directly from an
+  `AWAITING_PAYMENT` amendment in the Booking Changes detail modal.
+- The endpoint accepts the existing payment methods and account/reference
+  rules, and accepts either the saved required amount or full amount.
+- Payment creation and amendment finalization run in one transaction with
+  idempotency, audit, notification, payment-window, and booking-version checks.
+- No database schema or migration change was required.
+
+## Editable room-material issuance at check-in
+
+**Status:** Implemented on 2026-11-18.
+
+- Check-in readiness now returns room-standard LINEN materials, current room
+  stock, and currently available stockroom quantities.
+- Staff submit an editable quantity for every room material during check-in;
+  zero is valid when the stockroom cannot provide the item.
+- The backend issues only the submitted quantity, which cannot exceed either
+  the room shortage or available stock. Room standards are not changed.
+- Missing check-in materials create no separate shortage record for now; the
+  existing checkout inspection continues to account for the stock physically
+  present in the room.
+- No database schema or migration change was required.
+
+## Early overnight checkout release and non-blocking housekeeping
+
+**Status:** Implemented on 2026-11-19.
+
+- Checking out an overnight reservation releases its active room assignments
+  for future booking immediately by setting `blocksAvailability` to false;
+  assignment rows and housekeeping task links remain for history.
+- Day-tour capacity remains consumed for the day that was used.
+- Open housekeeping tasks now produce a `HOUSEKEEPING_PENDING` check-in warning
+  instead of a blocker. Guests may check in while the task remains pending or
+  in progress, and housekeeping staff may continue the task after check-in.
+- Editable room-material issuance is still required during check-in.
+- No database schema or migration change was required.
+
 ## Guest booking request tracking
 
 Cancelled bookings can obtain a fresh email OTP to read guest request and
@@ -168,16 +209,16 @@ decisions.
 
 Add a dedicated table, for example `booking_date_blocks`:
 
-| Column | Purpose |
-| --- | --- |
-| `id` | UUID primary key |
-| `start_date` | Inclusive first blocked date |
-| `end_date` | Exclusive boundary date |
-| `reason` | Optional operator explanation |
-| `status` | `ACTIVE` or `INACTIVE` |
-| `created_by_user_id`, `created_at` | Creation audit fields |
+| Column                                     | Purpose                         |
+| ------------------------------------------ | ------------------------------- |
+| `id`                                       | UUID primary key                |
+| `start_date`                               | Inclusive first blocked date    |
+| `end_date`                                 | Exclusive boundary date         |
+| `reason`                                   | Optional operator explanation   |
+| `status`                                   | `ACTIVE` or `INACTIVE`          |
+| `created_by_user_id`, `created_at`         | Creation audit fields           |
 | `deactivated_by_user_id`, `deactivated_at` | Optional lifecycle audit fields |
-| `updated_at` | Record update timestamp |
+| `updated_at`                               | Record update timestamp         |
 
 - Add Prisma relations to the user/staff identity model, a check constraint for
   `end_date > start_date`, and indexes supporting active-range queries by
@@ -266,6 +307,13 @@ Add a dedicated table, for example `booking_date_blocks`:
 5. New blocks start today or later and cover at most 365 days.
 6. The creation reason is optional, and deactivation has no separate reason
    field or input.
+7. A new block cannot overlap an existing active reservation (`CONFIRMED` or
+   `CHECKED_IN`), an unexpired active checkout hold, or an unexpired
+   payment-gated booking-change inventory hold. Checked-out and cancelled
+   reservations, plus expired holds, do not prevent a block. The API returns a
+   structured `BOOKING_DATE_BLOCK_BOOKING_CONFLICT` response with readable
+   booking references, package names, statuses, dates, guest counts, and hold
+   expiry times for the admin to display.
 
 # Archived plans
 
@@ -282,11 +330,11 @@ holds, walk-ins, payment review, reservations, and amendments.
 
 ### Product rules
 
-| Package configuration | Base price | Included guests | Additional guests | Capacity |
-| --- | --- | --- | --- | --- |
-| Day tour + per guest | Per guest, one service date | Not used | No separate surcharge; every guest uses the package rate | Existing shared day-tour capacity |
-| Day tour + fixed | Per package, one service date | Required; zero allowed and free of charge | `guestCount - includedGuests`; use the package override when set, otherwise the active Basic Day Tour per-guest rate for that service date | Existing shared day-tour capacity |
-| Overnight | Per night | Required; zero allowed and free of entrance charge | `guestCount - includedGuests`; use the package's configured additional-guest rate | `guestCount <= maxGuests` |
+| Package configuration | Base price                    | Included guests                                    | Additional guests                                                                                                                          | Capacity                          |
+| --------------------- | ----------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- |
+| Day tour + per guest  | Per guest, one service date   | Not used                                           | No separate surcharge; every guest uses the package rate                                                                                   | Existing shared day-tour capacity |
+| Day tour + fixed      | Per package, one service date | Required; zero allowed and free of charge          | `guestCount - includedGuests`; use the package override when set, otherwise the active Basic Day Tour per-guest rate for that service date | Existing shared day-tour capacity |
+| Overnight             | Per night                     | Required; zero allowed and free of entrance charge | `guestCount - includedGuests`; use the package's configured additional-guest rate                                                          | `guestCount <= maxGuests`         |
 
 - Fixed day-tour packages retain their current “good for” behavior. The
   additional-guest rate is an optional package override; when blank, the quote
