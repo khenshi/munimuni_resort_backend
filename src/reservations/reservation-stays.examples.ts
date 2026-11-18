@@ -18,7 +18,7 @@ export const STAY_READINESS_EXAMPLE: StayReadinessResponseDto = {
     balanceDue: '0.00',
     state: 'PAID',
   },
-  checkIn: { eligible: true, blockers: [] },
+  checkIn: { eligible: true, blockers: [], warnings: [], rooms: [] },
   checkOut: { eligible: false, blockers: ['WRONG_STATUS'], rooms: [] },
 };
 export const CHECKED_IN_RESERVATION_EXAMPLE = {

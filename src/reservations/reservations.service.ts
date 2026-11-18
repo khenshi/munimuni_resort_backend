@@ -1497,6 +1497,7 @@ export class ReservationsService {
             startDate: { lt: endDate },
             endDate: { gt: startDate },
           },
+          unitAssignments: { some: { blocksAvailability: true } },
         },
         _sum: { quantity: true },
       });

@@ -4,6 +4,27 @@ import { z } from 'zod';
 import { stayScheduleSchema } from '../stay-schedule';
 import { paymentSummarySchema } from '../../payments/dto/payments.dto';
 
+const roomMaterialSchema = z.object({
+  material: z.object({
+    id: z.uuid(),
+    sku: z.string(),
+    name: z.string(),
+    kind: z.enum(['CONSUMABLE', 'REUSABLE']),
+    purpose: z.enum(['WORK_SUPPLY', 'LINEN']),
+    unit: z.object({
+      id: z.uuid(),
+      code: z.string(),
+      symbol: z.string().nullable(),
+    }),
+  }),
+  requiredQuantity: z.string(),
+  currentQuantity: z.string(),
+});
+
+const checkInRoomMaterialSchema = roomMaterialSchema.extend({
+  availableQuantity: z.string(),
+});
+
 export const stayBlockerSchema = z.enum([
   'BOOKING_REQUEST_PENDING',
   'AWAITING_CONTACT',
@@ -17,12 +38,13 @@ export const stayBlockerSchema = z.enum([
   'REFUND_PAYOUT_DUE',
   'INVALID_ASSIGNMENTS',
   'UNIT_OCCUPIED',
-  'UNIT_NOT_CLEAN',
   'RENTAL_ITEMS_OUTSTANDING',
   'RENTAL_PAYMENT_DUE',
   'ROOM_MATERIAL_INSPECTION_REQUIRED',
 ]);
 export type StayBlocker = z.infer<typeof stayBlockerSchema>;
+export const stayWarningSchema = z.enum(['HOUSEKEEPING_PENDING']);
+export type StayWarning = z.infer<typeof stayWarningSchema>;
 export class StayReadinessResponseDto extends createZodDto(
   z.object({
     reservationId: z.uuid(),
@@ -39,6 +61,17 @@ export class StayReadinessResponseDto extends createZodDto(
     checkIn: z.object({
       eligible: z.boolean(),
       blockers: z.array(stayBlockerSchema),
+      warnings: z.array(stayWarningSchema),
+      rooms: z.array(
+        z.object({
+          accommodationUnit: z.object({
+            id: z.uuid(),
+            code: z.string(),
+            name: z.string(),
+          }),
+          materials: z.array(checkInRoomMaterialSchema),
+        }),
+      ),
     }),
     checkOut: z.object({
       eligible: z.boolean(),
@@ -50,24 +83,7 @@ export class StayReadinessResponseDto extends createZodDto(
             code: z.string(),
             name: z.string(),
           }),
-          materials: z.array(
-            z.object({
-              material: z.object({
-                id: z.uuid(),
-                sku: z.string(),
-                name: z.string(),
-                kind: z.enum(['CONSUMABLE', 'REUSABLE']),
-                purpose: z.enum(['WORK_SUPPLY', 'LINEN']),
-                unit: z.object({
-                  id: z.uuid(),
-                  code: z.string(),
-                  symbol: z.string().nullable(),
-                }),
-              }),
-              requiredQuantity: z.string(),
-              currentQuantity: z.string(),
-            }),
-          ),
+          materials: z.array(roomMaterialSchema),
         }),
       ),
     }),
@@ -78,6 +94,19 @@ export class StayActionDto extends createZodDto(
   z
     .object({
       operationKey: z.uuid().optional(),
+      roomMaterials: z
+        .array(
+          z.object({
+            accommodationUnitId: z.uuid(),
+            lines: z.array(
+              z.object({
+                materialId: z.uuid(),
+                quantity: z.string().regex(/^\d{1,11}(\.\d{1,3})?$/),
+              }),
+            ),
+          }),
+        )
+        .optional(),
       inspection: z
         .array(
           z.object({

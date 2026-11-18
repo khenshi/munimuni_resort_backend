@@ -63,7 +63,10 @@ describe('Reservation stay actions (mocked persistence)', () => {
       createMany: jest.fn(),
       deleteMany: jest.fn(),
     },
-    reservationUnitAssignment: { findFirst: jest.fn() },
+    reservationUnitAssignment: {
+      findFirst: jest.fn(),
+      updateMany: jest.fn(),
+    },
     housekeepingTask: { findFirst: jest.fn() },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
@@ -72,7 +75,7 @@ describe('Reservation stay actions (mocked persistence)', () => {
     management = { findOne: jest.fn() },
     housekeeping = {
       createCheckoutTasks: jest.fn(),
-      roomMaterialCheckoutPreview: jest.fn(),
+      roomMaterialCheckInPreview: jest.fn(),
       issueRoomMaterialsAtCheckIn: jest.fn(),
       inspectRoomMaterialsAtCheckout: jest.fn(),
     };
@@ -227,7 +230,7 @@ describe('Reservation stay actions (mocked persistence)', () => {
     tx.reservationUnitOccupancy.findMany.mockResolvedValue([]);
     tx.reservationUnitAssignment.findFirst.mockResolvedValue(null);
     tx.housekeepingTask.findFirst.mockResolvedValue(null);
-    housekeeping.roomMaterialCheckoutPreview.mockResolvedValue({
+    housekeeping.roomMaterialCheckInPreview.mockResolvedValue({
       rooms: [],
       inspectionComplete: true,
     });
@@ -293,6 +296,23 @@ describe('Reservation stay actions (mocked persistence)', () => {
       tx,
     );
   });
+  it('passes staff-edited room material quantities into check-in issuance', async () => {
+    const roomMaterials = [
+      {
+        accommodationUnitId: unitId,
+        lines: [{ materialId: 'material-1', quantity: '0' }],
+      },
+    ];
+    await service.checkIn(actor, id, { roomMaterials });
+    expect(housekeeping.issueRoomMaterialsAtCheckIn).toHaveBeenCalledWith(
+      tx,
+      id,
+      [],
+      actor,
+      roomMaterials,
+      {},
+    );
+  });
   it('creates physical occupancy for valid rooms and checks active/disjoint occupancy under sorted unit locks', async () => {
     withRoom();
     await service.checkIn(actor, id, {});
@@ -315,18 +335,18 @@ describe('Reservation stay actions (mocked persistence)', () => {
       }),
     );
   });
-  it('blocks check-in while an assigned unit has open housekeeping work', async () => {
+  it('allows check-in while warning about open housekeeping work', async () => {
     withRoom();
     tx.housekeepingTask.findFirst.mockResolvedValue({ id: 'open-task' });
-    expect((await service.readiness(id)).checkIn.blockers).toContain(
-      'UNIT_NOT_CLEAN',
-    );
-    await expect(service.checkIn(actor, id, {})).rejects.toMatchObject({
-      response: {
-        blockers: expect.arrayContaining(['UNIT_NOT_CLEAN']) as unknown,
-      },
+    expect((await service.readiness(id)).checkIn).toMatchObject({
+      eligible: true,
+      blockers: [],
+      warnings: ['HOUSEKEEPING_PENDING'],
     });
-    expect(tx.reservationUnitOccupancy.createMany).not.toHaveBeenCalled();
+    await expect(service.checkIn(actor, id, {})).resolves.toEqual({
+      status: 'CHECKED_IN',
+    });
+    expect(tx.reservationUnitOccupancy.createMany).toHaveBeenCalled();
   });
   it('requires cottage assignments for day tours too', async () => {
     withRoom();
@@ -444,6 +464,13 @@ describe('Reservation stay actions (mocked persistence)', () => {
         { accommodationUnitId: unitId },
       ]);
       await service.checkOut(actor, id, {});
+      expect(tx.reservationUnitAssignment.updateMany).toHaveBeenCalledWith({
+        where: {
+          reservationRequirement: { reservationId: id },
+          blocksAvailability: true,
+        },
+        data: { blocksAvailability: false },
+      });
       expect(housekeeping.createCheckoutTasks).toHaveBeenCalledWith(
         tx,
         id,

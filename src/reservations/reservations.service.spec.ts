@@ -972,6 +972,7 @@ describe('ReservationsService availability', () => {
           startDate: { lt: new Date('2026-09-07T00:00:00.000Z') },
           endDate: { gt: new Date('2026-09-05T00:00:00.000Z') },
         },
+        unitAssignments: { some: { blocksAvailability: true } },
       },
       _sum: { quantity: true },
     });

@@ -23,6 +23,7 @@ import type {
   StayBlocker,
   StayReadinessResponseDto,
   StayActionDto,
+  StayWarning,
 } from './dto/reservation-stays.dto';
 
 const staySelect = {
@@ -84,7 +85,8 @@ export class ReservationStaysService {
   async checkIn(
     actor: AccessTokenPayload,
     id: string,
-    context: SessionContext,
+    dto: StayActionDto = {},
+    context: SessionContext = {},
   ) {
     try {
       await this.prisma.$transaction(
@@ -111,6 +113,7 @@ export class ReservationStaysService {
             id,
             unitIds,
             actor,
+            dto.roomMaterials ?? null,
             context,
           );
           await tx.reservation.update({
@@ -210,6 +213,14 @@ export class ReservationStaysService {
             dto.inspection ?? [],
             context,
           );
+        if (record.packageType === 'OVERNIGHT')
+          await tx.reservationUnitAssignment.updateMany({
+            where: {
+              reservationRequirement: { reservationId: id },
+              blocksAvailability: true,
+            },
+            data: { blocksAvailability: false },
+          });
         unitIdsForTask = [...new Set(occupiedUnitIds)];
         await tx.reservationUnitOccupancy.deleteMany({
           where: { reservationId: id },
@@ -317,7 +328,8 @@ export class ReservationStaysService {
     const complete = record._count.occupants === record.guestCount;
     const summary = toPaymentSummaryResponse(calculatePaymentSummary(record));
     const checkIn: StayBlocker[] = [],
-      checkOut: StayBlocker[] = [];
+      checkOut: StayBlocker[] = [],
+      checkInWarnings: StayWarning[] = [];
     if (record.changes?.some((x) => x.status === 'PENDING'))
       checkIn.push('BOOKING_REQUEST_PENDING');
     if (record.changes?.some((x) => x.status === 'AWAITING_CONTACT'))
@@ -359,7 +371,7 @@ export class ReservationStaysService {
     if (rentals.unpaid) checkOut.push('RENTAL_PAYMENT_DUE');
     const ids = this.unitIds(record);
     const roomMaterialPreview =
-      await this.housekeeping.roomMaterialCheckoutPreview(tx, record.id, ids);
+      await this.housekeeping.roomMaterialCheckInPreview(tx, record.id, ids);
     if (
       record.status === 'CHECKED_IN' &&
       !roomMaterialPreview.inspectionComplete &&
@@ -416,8 +428,16 @@ export class ReservationStaysService {
         },
         select: { id: true },
       });
-      if (openHousekeeping) checkIn.push('UNIT_NOT_CLEAN');
+      if (openHousekeeping) checkInWarnings.push('HOUSEKEEPING_PENDING');
     }
+    const checkoutRooms = roomMaterialPreview.rooms.map((room) => ({
+      ...room,
+      materials: room.materials.map((item) => ({
+        material: item.material,
+        requiredQuantity: item.requiredQuantity,
+        currentQuantity: item.currentQuantity,
+      })),
+    }));
     return {
       reservationId: record.id,
       status: record.status,
@@ -432,11 +452,16 @@ export class ReservationStaysService {
         complete,
       },
       paymentSummary: summary,
-      checkIn: { eligible: !checkIn.length, blockers: checkIn },
+      checkIn: {
+        eligible: !checkIn.length,
+        blockers: checkIn,
+        warnings: checkInWarnings,
+        rooms: roomMaterialPreview.rooms,
+      },
       checkOut: {
         eligible: !checkOut.length,
         blockers: checkOut,
-        rooms: roomMaterialPreview.rooms,
+        rooms: checkoutRooms,
       },
     };
   }

@@ -183,6 +183,10 @@ export type RoomMaterialCheckoutInput = {
   accommodationUnitId: string;
   lines: RoomMaterialCheckoutLineInput[];
 };
+export type RoomMaterialIssueInput = {
+  accommodationUnitId: string;
+  lines: Array<{ materialId: string; quantity: string }>;
+};
 
 @Injectable()
 export class HousekeepingService {
@@ -540,30 +544,195 @@ export class HousekeepingService {
     };
   }
 
+  async roomMaterialCheckInPreview(
+    database: Database,
+    reservationId: string,
+    accommodationUnitIds: string[],
+  ) {
+    const preview = await this.roomMaterialCheckoutPreview(
+      database,
+      reservationId,
+      accommodationUnitIds,
+    );
+    const materialIds = [
+      ...new Set(
+        preview.rooms.flatMap((room) =>
+          room.materials.map((material) => material.material.id),
+        ),
+      ),
+    ];
+    const availableByMaterial = await this.stockroomAvailableQuantities(
+      database,
+      materialIds,
+    );
+    return {
+      ...preview,
+      rooms: preview.rooms.map((room) => ({
+        ...room,
+        materials: room.materials.map((item) => ({
+          ...item,
+          availableQuantity: (
+            availableByMaterial.get(item.material.id) ?? new Prisma.Decimal(0)
+          ).toString(),
+        })),
+      })),
+    };
+  }
+
+  private async stockroomAvailableQuantities(
+    database: Database,
+    materialIds: string[],
+  ): Promise<Map<string, Prisma.Decimal>> {
+    const available = new Map<string, Prisma.Decimal>();
+    if (!materialIds.length) return available;
+    const stockroom = await database.housekeepingInventoryLocation.findUnique({
+      where: { key: 'STOCKROOM' },
+      select: { id: true },
+    });
+    if (!stockroom) return available;
+    const [balances, allocations] = await Promise.all([
+      database.housekeepingMaterialBalance.findMany({
+        where: {
+          locationId: stockroom.id,
+          materialId: { in: materialIds },
+          quantity: { gt: 0 },
+        },
+        select: { materialId: true, quantity: true },
+      }),
+      database.housekeepingTaskMaterialAllocation.findMany({
+        where: {
+          locationId: stockroom.id,
+          materialId: { in: materialIds },
+          quantity: { gt: 0 },
+        },
+        select: { materialId: true, quantity: true },
+      }),
+    ]);
+    const reservedByMaterial = new Map<string, Prisma.Decimal>();
+    for (const allocation of allocations)
+      reservedByMaterial.set(
+        allocation.materialId,
+        (
+          reservedByMaterial.get(allocation.materialId) ?? new Prisma.Decimal(0)
+        ).add(allocation.quantity),
+      );
+    for (const balance of balances)
+      available.set(
+        balance.materialId,
+        Prisma.Decimal.max(
+          0,
+          balance.quantity.sub(
+            reservedByMaterial.get(balance.materialId) ?? new Prisma.Decimal(0),
+          ),
+        ),
+      );
+    return available;
+  }
+
   async issueRoomMaterialsAtCheckIn(
     tx: Prisma.TransactionClient,
     reservationId: string,
     accommodationUnitIds: string[],
     actor: AccessTokenPayload,
+    input: RoomMaterialIssueInput[] | null,
     context: SessionContext,
   ): Promise<void> {
-    if (!this.inventory)
-      throw new ConflictException('Inventory is unavailable');
-    const preview = await this.roomMaterialCheckoutPreview(
+    const preview = await this.roomMaterialCheckInPreview(
       tx,
       reservationId,
       accommodationUnitIds,
     );
+    const expectedRooms = preview.rooms.filter((room) => room.materials.length);
+    if (!expectedRooms.length) return;
+    if (!input) {
+      throw new BadRequestException(
+        'Provide check-in quantities for every room material',
+      );
+    }
+    const byRoom = new Map(
+      input.map((room) => [room.accommodationUnitId, room]),
+    );
+    if (
+      byRoom.size !== input.length ||
+      byRoom.size !== expectedRooms.length ||
+      expectedRooms.some((room) => !byRoom.has(room.accommodationUnit.id))
+    )
+      throw new BadRequestException(
+        'Provide exactly one check-in material list for every room',
+      );
+    const pendingMovements: Array<{
+      roomId: string;
+      lines: Array<{ materialId: string; quantity: string }>;
+    }> = [];
+    const requestedByMaterial = new Map<string, Prisma.Decimal>();
+    const availabilityByMaterial = new Map<
+      string,
+      { name: string; quantity: Prisma.Decimal }
+    >();
     for (const room of preview.rooms) {
-      const lines = room.materials.flatMap((item) => {
-        const deficit = new Prisma.Decimal(item.requiredQuantity).sub(
-          new Prisma.Decimal(item.currentQuantity),
+      if (!room.materials.length) continue;
+      const roomInput = byRoom.get(room.accommodationUnit.id)!;
+      const byMaterial = new Map(
+        roomInput.lines.map((line) => [line.materialId, line]),
+      );
+      if (
+        byMaterial.size !== roomInput.lines.length ||
+        byMaterial.size !== room.materials.length ||
+        room.materials.some((item) => !byMaterial.has(item.material.id))
+      )
+        throw new BadRequestException(
+          `Provide exactly one check-in quantity for every material in ${room.accommodationUnit.name}`,
         );
-        return deficit.gt(0)
-          ? [{ materialId: item.material.id, quantity: deficit.toString() }]
+      const lines = room.materials.flatMap((item) => {
+        const line = byMaterial.get(item.material.id)!;
+        const quantity = new Prisma.Decimal(line.quantity);
+        const deficit = Prisma.Decimal.max(
+          0,
+          new Prisma.Decimal(item.requiredQuantity).sub(item.currentQuantity),
+        );
+        if (!quantity.isFinite() || quantity.lt(0))
+          throw new BadRequestException(
+            `Check-in quantity for ${item.material.name} must be non-negative`,
+          );
+        if (quantity.gt(deficit))
+          throw new BadRequestException(
+            `Check-in quantity for ${item.material.name} cannot exceed the room shortage of ${deficit.toString()}`,
+          );
+        if (quantity.gt(item.availableQuantity))
+          throw new BadRequestException(
+            `Check-in quantity for ${item.material.name} cannot exceed available stock of ${item.availableQuantity}`,
+          );
+        requestedByMaterial.set(
+          item.material.id,
+          (
+            requestedByMaterial.get(item.material.id) ?? new Prisma.Decimal(0)
+          ).add(quantity),
+        );
+        availabilityByMaterial.set(item.material.id, {
+          name: item.material.name,
+          quantity: new Prisma.Decimal(item.availableQuantity),
+        });
+        return quantity.gt(0)
+          ? [{ materialId: item.material.id, quantity: quantity.toString() }]
           : [];
       });
-      if (!lines.length) continue;
+      if (lines.length)
+        pendingMovements.push({
+          roomId: room.accommodationUnit.id,
+          lines,
+        });
+    }
+    for (const [materialId, quantity] of requestedByMaterial) {
+      const availability = availabilityByMaterial.get(materialId)!;
+      if (quantity.gt(availability.quantity))
+        throw new BadRequestException(
+          `The total check-in quantity for ${availability.name} cannot exceed available stock of ${availability.quantity.toString()}`,
+        );
+    }
+    if (!pendingMovements.length) return;
+    if (!this.inventory)
+      throw new ConflictException('Inventory is unavailable');
+    for (const movement of pendingMovements) {
       await this.inventory.createMovement(
         actor,
         {
@@ -571,15 +740,11 @@ export class HousekeepingService {
           idempotencyKey: randomUUID(),
           reservationId,
           destinationLocationId: (
-            await this.inventory.locationFor(
-              tx,
-              'ROOM',
-              room.accommodationUnit.id,
-            )
+            await this.inventory.locationFor(tx, 'ROOM', movement.roomId)
           ).id,
           reference: `Reservation ${reservationId} check-in linen issue`,
           reason: 'Issue linen to the occupied room at check-in',
-          lines,
+          lines: movement.lines,
         },
         context,
         tx,

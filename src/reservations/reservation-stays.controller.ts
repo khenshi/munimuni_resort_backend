@@ -89,7 +89,7 @@ export class ReservationStaysController {
   @ApiOperation({
     summary: 'Record arrival using server time',
     description:
-      'Requires a confirmed booking, full verified payment, complete guests, saved arrival/departure limits and valid free units. Repeats preserve original attendance.',
+      'Requires a confirmed booking, full verified payment, complete guests, saved arrival/departure limits and valid free units. Submit staff-edited LINEN issue quantities from stay readiness; zero is allowed when stock is unavailable. Repeats preserve original attendance.',
   })
   @ApiResponse(stayConflict)
   @ApiSuccessExample(
@@ -103,8 +103,7 @@ export class ReservationStaysController {
     @Body() dto: StayActionDto,
     @Req() req: Request,
   ) {
-    void dto;
-    return this.stays.checkIn(actor, params.id, this.context(req));
+    return this.stays.checkIn(actor, params.id, dto, this.context(req));
   }
   @Post('check-out')
   @HttpCode(HttpStatus.OK)
