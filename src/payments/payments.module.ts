@@ -23,6 +23,7 @@ import { AdditionalChargesService } from './additional-charges.service';
 import { CheckoutHoldsService } from './checkout-holds.service';
 import { PublicCheckoutHoldsController } from './public-checkout-holds.controller';
 import { StaffCheckoutHoldsController } from './staff-checkout-holds.controller';
+import { BookingChangePaymentController } from './booking-change-payment.controller';
 import { StaffCheckoutHoldsService } from './staff-checkout-holds.service';
 
 @Module({
@@ -39,6 +40,7 @@ import { StaffCheckoutHoldsService } from './staff-checkout-holds.service';
     AdditionalChargesController,
     PublicCheckoutHoldsController,
     StaffCheckoutHoldsController,
+    BookingChangePaymentController,
   ],
   providers: [
     PaymentsService,

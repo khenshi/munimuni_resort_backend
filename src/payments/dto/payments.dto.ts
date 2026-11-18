@@ -139,6 +139,38 @@ export class RecordPaymentDto extends createZodDto(
     ),
 ) {}
 
+export class RecordBookingChangePaymentDto extends createZodDto(
+  z
+    .object({
+      amount: positiveMoney,
+      method: paymentMethod,
+      paymentAccountId: id.optional(),
+      externalReference: optionalText(150),
+      note: optionalText(500),
+      receivedAt: transactionTime,
+      idempotencyKey: z.uuid().optional(),
+    })
+    .refine(
+      ({ method, externalReference }) =>
+        method === 'CASH' || Boolean(externalReference),
+      {
+        path: ['externalReference'],
+        message: 'Online payments require a reference',
+      },
+    )
+    .refine(
+      ({ method, paymentAccountId }) =>
+        usesPaymentAccount(method)
+          ? Boolean(paymentAccountId)
+          : !paymentAccountId,
+      {
+        path: ['paymentAccountId'],
+        message:
+          'Only bank transfers and e-wallets may specify a payment account, and both require one',
+      },
+    ),
+) {}
+
 export class FinancialRecordIdParamsDto extends createZodDto(
   z.object({ id }),
 ) {}

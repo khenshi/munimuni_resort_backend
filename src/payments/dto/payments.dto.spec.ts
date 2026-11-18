@@ -1,10 +1,29 @@
 import {
+  RecordBookingChangePaymentDto,
   RecordPaymentDto,
   RecordRefundDto,
   VoidFinancialRecordDto,
 } from './payments.dto';
 
 describe('payment DTOs', () => {
+  it('applies the existing payment rules to booking-change payments', () => {
+    expect(
+      RecordBookingChangePaymentDto.schema.safeParse({
+        amount: '300.00',
+        method: 'CASH',
+        receivedAt: '2026-01-02T01:30:00.000Z',
+      }).success,
+    ).toBe(true);
+    expect(
+      RecordBookingChangePaymentDto.schema.safeParse({
+        amount: '300.00',
+        method: 'E_WALLET',
+        receivedAt: '2026-01-02T01:30:00.000Z',
+        externalReference: 'TX-1',
+      }).success,
+    ).toBe(false);
+  });
+
   it('normalizes timestamps and optional text', () => {
     expect(
       RecordPaymentDto.schema.parse({

@@ -39,6 +39,14 @@ export const RECORD_PAYMENT_EXAMPLE = {
   paymentSummary: PAYMENT_SUMMARY_EXAMPLE,
 };
 
+export const BOOKING_CHANGE_PAYMENT_EXAMPLE = {
+  amount: '300.00',
+  method: 'CASH',
+  note: 'Received at front desk',
+  receivedAt: '2026-08-28T01:30:00.000Z',
+  idempotencyKey: 'd629857b-f83f-4a26-83c4-8da9ca947dc2',
+};
+
 export const PAYMENT_HISTORY_EXAMPLE = {
   reservation: {
     id: 'ae453ebd-aec4-46bb-8329-b8d1b8b7fa80',

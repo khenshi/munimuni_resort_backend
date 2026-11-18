@@ -68,6 +68,7 @@ const reservationRecord = (overrides: Record<string, unknown> = {}) => ({
 describe('PaymentsService', () => {
   const database = {
     bookingSettlement: { findUnique: jest.fn() },
+    bookingChange: { findUnique: jest.fn() },
     reservation: { findUnique: jest.fn() },
     payment: {
       findUnique: jest.fn(),
@@ -98,6 +99,20 @@ describe('PaymentsService', () => {
     audit as unknown as AuditService,
     accounts as never,
   );
+  const bookingChanges = {
+    finalizePaymentGatedAmendment: jest.fn(),
+    findOne: jest.fn(),
+  };
+  const bookingPaymentService = new PaymentsService(
+    database as unknown as PrismaService,
+    audit as unknown as AuditService,
+    accounts as never,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    bookingChanges as never,
+  );
   const media = {
     uploadAuthenticatedImage: jest.fn(),
     deleteAuthenticatedImage: jest.fn(),
@@ -120,6 +135,13 @@ describe('PaymentsService', () => {
     note: null,
     receivedAt: '2026-01-02T01:30:00.000Z',
     idempotencyKey: '260dd52d-3c2c-46de-86f7-44b40ccaf94d',
+  };
+  const bookingChangePaymentDto = {
+    amount: '300.00',
+    method: 'CASH' as const,
+    note: 'Received at front desk',
+    receivedAt: '2026-01-02T01:30:00.000Z',
+    idempotencyKey: '360dd52d-3c2c-46de-86f7-44b40ccaf94d',
   };
 
   beforeEach(() => {
@@ -219,6 +241,53 @@ describe('PaymentsService', () => {
     expect(JSON.stringify(audit.record.mock.calls)).not.toContain('GCASH-123');
     expect(JSON.stringify(audit.record.mock.calls)).not.toContain(
       dto.idempotencyKey,
+    );
+  });
+
+  it('records and finalizes an accepted booking-change payment atomically', async () => {
+    const changeId = 'a1fca7a8-c7ed-46cf-bd4c-0e0b45f0c1e5';
+    database.bookingChange.findUnique
+      .mockResolvedValueOnce({ reservationId })
+      .mockResolvedValueOnce({
+        id: changeId,
+        status: 'AWAITING_PAYMENT',
+        paymentRequiredAmount: new Prisma.Decimal('300.00'),
+        paymentFullAmount: new Prisma.Decimal('5600.00'),
+        paymentDueAt: new Date(Date.now() + 60_000),
+      });
+    database.payment.findUnique.mockResolvedValue(null);
+    database.reservation.findUnique.mockResolvedValue(reservationRecord());
+    database.payment.create.mockResolvedValue(paymentRecord());
+    bookingChanges.findOne.mockResolvedValue({
+      id: changeId,
+      status: 'APPROVED',
+    });
+
+    const result = await bookingPaymentService.recordBookingChangePayment(
+      actor,
+      changeId,
+      bookingChangePaymentDto,
+      {},
+    );
+
+    expect(result).toEqual({ id: changeId, status: 'APPROVED' });
+    expect(database.payment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          reservationId,
+          amount: new Prisma.Decimal('300.00'),
+          purpose: 'RESERVATION_BALANCE',
+          method: 'CASH',
+          note: 'Received at front desk',
+        }) as unknown,
+      }),
+    );
+    expect(bookingChanges.finalizePaymentGatedAmendment).toHaveBeenCalledWith(
+      database,
+      changeId,
+      actor.sub,
+      paymentRecord().id,
+      new Prisma.Decimal('300.00'),
     );
   });
 

@@ -3,6 +3,7 @@ import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { MediaService } from '../media/media.service';
 import { ImageFileValidator } from '../media/image-file.validator';
 import { MediaUploadResult } from '../media/media.types';
+import { BookingManagementService } from '../booking-management/booking-management.service';
 import { bookingFinancialSelect } from './payment-summary';
 import { NotificationPublisherService } from '../notifications/notification-publisher.service';
 import {
@@ -25,6 +26,7 @@ import {
   PaymentMutationResponseDto,
   RecordRefundDto,
   RecordPaymentDto,
+  RecordBookingChangePaymentDto,
   RecordPaymentResponseDto,
   VoidFinancialRecordDto,
 } from './dto/payments.dto';
@@ -119,6 +121,7 @@ type PaymentDatabase = Pick<
   Prisma.TransactionClient,
   | 'reservation'
   | 'reservationAdditionalCharge'
+  | 'bookingChange'
   | 'payment'
   | 'paymentRefund'
   | '$queryRaw'
@@ -137,6 +140,7 @@ export class PaymentsService {
     @Optional()
     @InjectPinoLogger(PaymentsService.name)
     private readonly logger?: PinoLogger,
+    @Optional() private readonly bookingChanges?: BookingManagementService,
   ) {}
 
   async findHistory(reservationId: string): Promise<PaymentHistoryResponseDto> {
@@ -302,6 +306,157 @@ export class PaymentsService {
         fingerprint,
       );
     }
+  }
+
+  async recordBookingChangePayment(
+    actor: AccessTokenPayload,
+    changeId: string,
+    dto: RecordBookingChangePaymentDto,
+    context: SessionContext,
+  ) {
+    const bookingChanges = this.bookingChanges;
+    if (!bookingChanges)
+      throw new ConflictException('Booking change payments are unavailable');
+    const fingerprint = this.bookingChangePaymentFingerprint(changeId, dto);
+
+    await this.prisma.$transaction(
+      async (transaction) => {
+        const owner = await transaction.bookingChange.findUnique({
+          where: { id: changeId },
+          select: { reservationId: true },
+        });
+        if (!owner) throw new NotFoundException('Booking change not found');
+        await this.lockReservation(transaction, owner.reservationId);
+
+        if (dto.idempotencyKey) {
+          const existing = await transaction.payment.findUnique({
+            where: { idempotencyKey: dto.idempotencyKey },
+            select: paymentSelect,
+          });
+          if (existing) {
+            if (
+              existing.reservationId !== owner.reservationId ||
+              existing.idempotencyFingerprint !== fingerprint
+            )
+              throw new ConflictException(
+                'Idempotency key was already used for a different payment request',
+              );
+            const change = await transaction.bookingChange.findUnique({
+              where: { id: changeId },
+            });
+            if (change?.status !== 'APPROVED')
+              throw new ConflictException(
+                'Payment was recorded but the booking change is not finalized',
+              );
+            return;
+          }
+        }
+
+        const change = await transaction.bookingChange.findUnique({
+          where: { id: changeId },
+          select: {
+            id: true,
+            status: true,
+            paymentRequiredAmount: true,
+            paymentFullAmount: true,
+            paymentDueAt: true,
+          },
+        });
+        if (!change) throw new NotFoundException('Booking change not found');
+        if (change.status !== 'AWAITING_PAYMENT')
+          throw new ConflictException(
+            'Booking change is no longer awaiting payment',
+          );
+        if (!change.paymentDueAt || change.paymentDueAt.getTime() <= Date.now())
+          throw new ConflictException(
+            'Booking change payment window has expired',
+          );
+        const amount = new Prisma.Decimal(dto.amount);
+        if (
+          !change.paymentRequiredAmount ||
+          !change.paymentFullAmount ||
+          (!amount.equals(change.paymentRequiredAmount) &&
+            !amount.equals(change.paymentFullAmount))
+        )
+          throw new ConflictException(
+            'Payment amount is not accepted for this change',
+          );
+
+        const reservation = await this.findReservation(
+          transaction,
+          owner.reservationId,
+        );
+        if (!reservation) throw new NotFoundException('Reservation not found');
+        if (reservation.status !== ReservationStatus.CONFIRMED)
+          throw new BadRequestException(
+            'Only confirmed reservations can receive booking change payments',
+          );
+        const classification = await this.accounts.resolveForPayment(
+          transaction,
+          dto.method,
+          dto.paymentAccountId,
+        );
+        const payment = await transaction.payment.create({
+          data: {
+            reference: this.generateReference(),
+            reservationId: owner.reservationId,
+            amount,
+            purpose: 'RESERVATION_BALANCE',
+            method: dto.method,
+            ...(classification.receivingAccountId ? classification : {}),
+            externalReference: dto.externalReference ?? null,
+            note: dto.note ?? null,
+            receivedAt: new Date(dto.receivedAt),
+            recordedByUserId: actor.sub,
+            idempotencyKey: dto.idempotencyKey,
+            idempotencyFingerprint: dto.idempotencyKey
+              ? fingerprint
+              : undefined,
+          },
+          select: paymentSelect,
+        });
+        await this.audit.record(
+          {
+            actorUserId: actor.sub,
+            action: 'payment.recorded',
+            targetType: 'PAYMENT',
+            targetId: payment.id,
+            details: {
+              reservationId: owner.reservationId,
+              bookingChangeId: changeId,
+              reference: payment.reference,
+              amount: payment.amount.toFixed(2),
+              method: payment.method,
+            },
+            context,
+          },
+          transaction,
+        );
+        await this.notifications?.publish(transaction, {
+          actorUserId: actor.sub,
+          action: 'payment.recorded',
+          targetType: 'PAYMENT',
+          targetId: payment.id,
+          details: {
+            reservationId: owner.reservationId,
+            bookingChangeId: changeId,
+            reference: payment.reference,
+            amount: payment.amount.toFixed(2),
+            method: payment.method,
+          },
+        });
+        await bookingChanges.finalizePaymentGatedAmendment(
+          transaction,
+          changeId,
+          actor.sub,
+          payment.id,
+          amount,
+        );
+      },
+      { timeout: 10_000 },
+    );
+
+    return bookingChanges.findOne(changeId);
   }
 
   async voidPayment(
@@ -995,6 +1150,25 @@ export class PaymentsService {
           amount: dto.amount,
           purpose: dto.purpose ?? 'RESERVATION_BALANCE',
           additionalChargeId: dto.additionalChargeId ?? null,
+          method: dto.method,
+          paymentAccountId: dto.paymentAccountId ?? null,
+          externalReference: dto.externalReference ?? null,
+          note: dto.note ?? null,
+          receivedAt: dto.receivedAt,
+        }),
+      )
+      .digest('hex');
+  }
+
+  private bookingChangePaymentFingerprint(
+    changeId: string,
+    dto: RecordBookingChangePaymentDto,
+  ): string {
+    return createHash('sha256')
+      .update(
+        JSON.stringify({
+          changeId,
+          amount: dto.amount,
           method: dto.method,
           paymentAccountId: dto.paymentAccountId ?? null,
           externalReference: dto.externalReference ?? null,
