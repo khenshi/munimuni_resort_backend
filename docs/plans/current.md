@@ -1,5 +1,41 @@
 # Active plans
 
+## Guest booking request tracking
+
+Cancelled bookings can obtain a fresh email OTP to read guest request and
+refund history. The history endpoint accepts that session for read access.
+
+## Configurable voucher redemption limits
+
+**Status:** Implemented on 2026-11-18.
+
+- Voucher definitions now require a positive `maxRedemptions` value or `null`
+  for unlimited use.
+- Successful redemptions and active checkout holds consume capacity; released
+  holds return capacity, while cancellations and refunds do not restore a
+  consumed use.
+- The staff voucher API and form expose the limit and consumed-use count.
+- The migration preserves existing single-use behavior before the authorized
+  development resets; the reset fixtures include both limited and unlimited
+  examples.
+- On 2026-11-18, the Docker and configured Neon development databases were
+  migrated, reset, and reseeded with the limited and unlimited voucher fixtures.
+
+## Required staff profile contacts
+
+**Status:** Implemented on 2026-11-18.
+
+- Staff profile create and update inputs require email, phone, emergency contact
+  name, and emergency contact phone.
+- The Prisma model and migration enforce non-null values for all four fields.
+- Privacy-scoped responses may omit the private contact fields for viewers who
+  are not authorized to see them.
+- The migration refuses to invent contact data for existing null rows; local
+  operators must backfill real values or reset development fixtures first.
+- On 2026-11-18, the Docker and configured Neon development databases were
+  migrated, reset, and reseeded; all seeded staff profiles have complete
+  required contact details.
+
 ## Reservation occupant birth dates and derived category
 
 **Status:** Implemented on 2026-11-18.

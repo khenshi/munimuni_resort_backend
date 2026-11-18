@@ -32,6 +32,13 @@ const include = {
     take: 1,
     select: { status: true, consumedAt: true },
   },
+  _count: {
+    select: {
+      redemptions: {
+        where: { status: VoucherRedemptionStatus.CONSUMED },
+      },
+    },
+  },
 } satisfies Prisma.VoucherInclude;
 type VoucherRecord = Prisma.VoucherGetPayload<{ include: typeof include }>;
 export type PricingVoucher = VoucherRecord;
@@ -196,6 +203,7 @@ export class VouchersService {
           status: value.status,
           discountType: value.discountType,
           value: value.value,
+          maxRedemptions: value.maxRedemptions,
           applicationBasis: value.applicationBasis,
           chargeScope: value.chargeScope,
           packageType: value.packageType,
@@ -261,13 +269,16 @@ export class VouchersService {
       code: record.code,
       name: record.name,
       status: record.status,
+      maxRedemptions: record.maxRedemptions,
       redemptionStatus:
-        redemption?.status === 'CONSUMED'
+        record.maxRedemptions !== null &&
+        record._count.redemptions >= record.maxRedemptions
           ? 'CONSUMED'
           : redemption?.status === 'HELD'
             ? 'HELD'
             : 'AVAILABLE',
       redeemedAt: redemption?.consumedAt?.toISOString() ?? null,
+      redemptionsUsed: record._count.redemptions,
       discountType: record.discountType,
       value: record.value.toFixed(2),
       applicationBasis: record.applicationBasis,

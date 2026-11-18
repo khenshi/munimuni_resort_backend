@@ -26,9 +26,13 @@ const consumed = {
 describe('VoucherRedemptionsService', () => {
   const tx = {
     $queryRaw: jest.fn(),
+    voucher: {
+      findUnique: jest.fn(),
+    },
     voucherRedemption: {
       findFirst: jest.fn(),
       findUnique: jest.fn(),
+      count: jest.fn(),
       findMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
@@ -40,6 +44,8 @@ describe('VoucherRedemptionsService', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     tx.$queryRaw.mockResolvedValue([{ id: voucherId }]);
+    tx.voucher.findUnique.mockResolvedValue({ maxRedemptions: null });
+    tx.voucherRedemption.count.mockResolvedValue(0);
     tx.voucherRedemption.findFirst.mockResolvedValue(null);
     tx.voucherRedemption.findUnique.mockResolvedValue(null);
     tx.voucherRedemption.create.mockResolvedValue(held);
@@ -57,6 +63,8 @@ describe('VoucherRedemptionsService', () => {
   it.each([held, consumed])(
     'rejects an unavailable $status code',
     async (current) => {
+      tx.voucher.findUnique.mockResolvedValue({ maxRedemptions: 1 });
+      tx.voucherRedemption.count.mockResolvedValue(1);
       tx.voucherRedemption.findFirst.mockResolvedValue(current);
       await expect(
         service.assertAvailable(tx as never, voucherId),
@@ -65,7 +73,12 @@ describe('VoucherRedemptionsService', () => {
   );
 
   it('allows only the same reservation to reuse a consumed code during preview', async () => {
-    tx.voucherRedemption.findFirst.mockResolvedValue(consumed);
+    tx.voucher.findUnique.mockResolvedValue({ maxRedemptions: 1 });
+    tx.voucherRedemption.count.mockResolvedValue(1);
+    tx.voucherRedemption.findFirst.mockImplementation(
+      ({ where }: { where?: { reservationId?: string } }) =>
+        where?.reservationId === 'booking' ? consumed : null,
+    );
     await expect(
       service.assertAvailable(tx as never, voucherId, {
         reservationId: 'booking',
@@ -81,7 +94,7 @@ describe('VoucherRedemptionsService', () => {
   it('locks before creating a temporary claim and preserves the hold origin', async () => {
     await service.reserve(tx as never, voucherId, 'hold');
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
-      tx.voucherRedemption.findFirst.mock.invocationCallOrder[0],
+      tx.voucher.findUnique.mock.invocationCallOrder[0],
     );
     expect(tx.voucherRedemption.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -94,7 +107,7 @@ describe('VoucherRedemptionsService', () => {
   });
 
   it('replays a reservation of the same hold without a second claim', async () => {
-    tx.voucherRedemption.findFirst.mockResolvedValue(held);
+    tx.voucherRedemption.findUnique.mockResolvedValue(held);
     await expect(
       service.reserve(tx as never, voucherId, 'hold'),
     ).resolves.toEqual(held);
@@ -103,6 +116,8 @@ describe('VoucherRedemptionsService', () => {
   });
 
   it('prevents another hold from claiming the same code', async () => {
+    tx.voucher.findUnique.mockResolvedValue({ maxRedemptions: 1 });
+    tx.voucherRedemption.count.mockResolvedValue(1);
     tx.voucherRedemption.findFirst.mockResolvedValue(held);
     await expect(
       service.reserve(tx as never, voucherId, 'other'),
@@ -115,6 +130,8 @@ describe('VoucherRedemptionsService', () => {
   });
 
   it('uses a generic unavailable conflict for public claims', async () => {
+    tx.voucher.findUnique.mockResolvedValue({ maxRedemptions: 1 });
+    tx.voucherRedemption.count.mockResolvedValue(1);
     tx.voucherRedemption.findFirst.mockResolvedValue(consumed);
     await expect(
       service.assertAvailable(tx as never, voucherId, {}, 'PUBLIC'),
@@ -149,7 +166,10 @@ describe('VoucherRedemptionsService', () => {
   });
 
   it('consumes a held voucher only for its owning hold', async () => {
-    tx.voucherRedemption.findFirst.mockResolvedValue(held);
+    tx.voucherRedemption.findUnique.mockImplementation(
+      ({ where }: { where: { checkoutHoldId: string } }) =>
+        where.checkoutHoldId === 'hold' ? held : null,
+    );
     await expect(
       service.consume(tx as never, voucherId, 'booking', {
         checkoutHoldId: 'other',
@@ -185,6 +205,24 @@ describe('VoucherRedemptionsService', () => {
     });
   });
 
+  it('allows multiple permanent claims up to a finite limit', async () => {
+    tx.voucher.findUnique.mockResolvedValue({ maxRedemptions: 2 });
+    tx.voucherRedemption.count
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(1);
+    await service.consume(tx as never, voucherId, 'booking-one');
+    await service.consume(tx as never, voucherId, 'booking-two');
+    expect(tx.voucherRedemption.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('allows repeated claims when the voucher has no limit', async () => {
+    tx.voucher.findUnique.mockResolvedValue({ maxRedemptions: null });
+    await service.consume(tx as never, voucherId, 'booking-one');
+    await service.consume(tx as never, voucherId, 'booking-two');
+    expect(tx.voucherRedemption.create).toHaveBeenCalledTimes(2);
+    expect(tx.voucherRedemption.count).not.toHaveBeenCalled();
+  });
+
   it('does not recreate a missing or released checkout claim during conversion', async () => {
     await expect(
       service.consume(tx as never, voucherId, 'booking', {
@@ -199,7 +237,12 @@ describe('VoucherRedemptionsService', () => {
   });
 
   it('replays permanent consumption only for the original reservation', async () => {
-    tx.voucherRedemption.findFirst.mockResolvedValue(consumed);
+    tx.voucher.findUnique.mockResolvedValue({ maxRedemptions: 1 });
+    tx.voucherRedemption.count.mockResolvedValue(1);
+    tx.voucherRedemption.findFirst.mockImplementation(
+      ({ where }: { where: { reservationId?: string } }) =>
+        where.reservationId === 'booking' ? consumed : null,
+    );
     await expect(
       service.consume(tx as never, voucherId, 'booking'),
     ).resolves.toEqual(consumed);

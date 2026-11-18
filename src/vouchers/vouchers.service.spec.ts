@@ -26,6 +26,7 @@ const definition = {
   status: 'ACTIVE' as const,
   discountType: 'PERCENTAGE' as const,
   value: '10.00',
+  maxRedemptions: null,
   applicationBasis: 'SUBTOTAL' as const,
   chargeScope: 'PACKAGE_ONLY' as const,
   packageType: 'OVERNIGHT' as const,
@@ -39,6 +40,7 @@ const record = {
   value: new Prisma.Decimal(definition.value),
   targets: [{ packageId }],
   redemptions: [],
+  _count: { redemptions: 0 },
   createdAt: new Date('2026-10-27T00:00:00Z'),
   updatedAt: new Date('2026-10-27T00:00:00Z'),
 };
@@ -96,6 +98,7 @@ describe('voucher definitions', () => {
     { value: '0' },
     { value: '100.01' },
     { value: '-1.00' },
+    { maxRedemptions: 0 },
     { packageIds: [packageId, packageId] },
     { applicationBasis: 'PER_NIGHT', packageType: 'DAY_TOUR' },
     { applicationBasis: 'PER_NIGHT', packageType: null },
@@ -115,6 +118,7 @@ describe('voucher definitions', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           code: 'STAY10',
+          maxRedemptions: null,
           targets: { create: [{ packageId }] },
         }) as unknown,
       }),

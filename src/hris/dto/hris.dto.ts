@@ -15,10 +15,10 @@ export const staffSchema = z.object({
   employeeNumber: z.string().trim().min(1).max(50),
   firstName: text,
   lastName: text,
-  email: z.email().nullable().optional(),
-  phone: z.string().trim().max(50).nullable().optional(),
-  emergencyContactName: z.string().trim().max(200).nullable().optional(),
-  emergencyContactPhone: z.string().trim().max(50).nullable().optional(),
+  email: z.email(),
+  phone: z.string().trim().min(1).max(50),
+  emergencyContactName: z.string().trim().min(1).max(200),
+  emergencyContactPhone: z.string().trim().min(1).max(50),
   departmentId: z.uuid(),
   jobTitleId: z.uuid(),
   employmentType: employmentTypeSchema,
@@ -214,6 +214,10 @@ export class WithdrawalDto extends createZodDto(
 
 // Responses deliberately enumerate fields; no persistence objects bypass serialization.
 export const staffResponseSchema = staffSchema.extend({
+  email: z.email().optional(),
+  phone: z.string().min(1).max(50).optional(),
+  emergencyContactName: z.string().min(1).max(200).optional(),
+  emergencyContactPhone: z.string().min(1).max(50).optional(),
   id: z.uuid(),
   status: z.enum(['ACTIVE', 'ENDED']),
   endDate: dateSchema.nullable(),

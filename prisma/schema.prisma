@@ -609,6 +609,7 @@ model Voucher {
   status           VoucherStatus           @default(ACTIVE)
   discountType     VoucherDiscountType     @map("discount_type")
   value            Decimal                 @db.Decimal(12, 2)
+  maxRedemptions   Int?                    @map("max_redemptions")
   applicationBasis VoucherApplicationBasis @map("application_basis")
   chargeScope      VoucherChargeScope      @map("charge_scope")
   packageType      PackageType?            @map("package_type")
@@ -1626,10 +1627,10 @@ model StaffProfile {
   employeeNumber        String              @unique @db.VarChar(50)
   firstName             String              @db.VarChar(100)
   lastName              String              @db.VarChar(100)
-  email                 String?             @db.VarChar(320)
-  phone                 String?             @db.VarChar(50)
-  emergencyContactName  String?             @db.VarChar(200)
-  emergencyContactPhone String?             @db.VarChar(50)
+  email                 String              @db.VarChar(320)
+  phone                 String              @db.VarChar(50)
+  emergencyContactName  String              @db.VarChar(200)
+  emergencyContactPhone String              @db.VarChar(50)
   departmentId          String              @db.Uuid
   jobTitleId            String              @db.Uuid
   employmentType        String              @db.VarChar(30)

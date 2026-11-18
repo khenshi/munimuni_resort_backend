@@ -8,7 +8,8 @@ profiles:
   servers.
 - **Offline development:** Docker runs PostgreSQL, the API, the customer
   frontend, the staff frontend, and local media on one device. Email-dependent
-  workflows are disabled.
+  workflows are disabled by default, but the local stack can use Resend when
+  its email settings are added to the ignored `docker/local.env`.
 
 The profiles are independent. Do not point the offline Compose installation at
 the online database or reuse its named volumes for another profile.

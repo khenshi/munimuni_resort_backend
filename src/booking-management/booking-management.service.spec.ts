@@ -968,33 +968,46 @@ describe('Booking management workflow', () => {
     ).rejects.toThrow('invalid');
     expect(tx.bookingManagement.update).toHaveBeenCalledTimes(5);
   });
-  it('consumes a correct OTP once and stores only a token hash', async () => {
-    const challengeId = randomUUID();
-    state = {
-      reservationId: id,
-      email: b.contactEmail,
-      challengeId,
-      otpHash: service.hash(`${challengeId}:012345`),
-      otpExpiresAt: new Date(Date.now() + 600000),
-      delivered: true,
-      failedAttempts: 0,
-    };
-    const result = await service.verifyOtp({
-      bookingReference: b.bookingReference,
-      email: b.contactEmail!,
-      otp: '012345',
-    });
-    expect(state.otpHash).toBeNull();
-    expect(state.tokenHash).toBe(service.hash(result.managementToken));
-    expect(state.tokenHash).not.toBe(result.managementToken);
-    await expect(
-      service.verifyOtp({
+  it.each(['CONFIRMED', 'CANCELLED'] as const)(
+    'consumes an OTP once for a %s booking',
+    async (status) => {
+      b.status = status;
+      const challengeId = randomUUID();
+      state = {
+        reservationId: id,
+        email: b.contactEmail,
+        challengeId,
+        otpHash: service.hash(`${challengeId}:012345`),
+        otpExpiresAt: new Date(Date.now() + 600000),
+        delivered: true,
+        failedAttempts: 0,
+      };
+      const result = await service.verifyOtp({
         bookingReference: b.bookingReference,
         email: b.contactEmail!,
         otp: '012345',
-      }),
-    ).rejects.toThrow('invalid');
-  });
+      });
+      expect(state.otpHash).toBeNull();
+      expect(state.tokenHash).toBe(service.hash(result.managementToken));
+      expect(state.tokenHash).not.toBe(result.managementToken);
+      if (status === 'CANCELLED') {
+        await expect(
+          service.authorize(
+            tx as unknown as Prisma.TransactionClient,
+            result.managementToken,
+            true,
+          ),
+        ).resolves.toMatchObject({ id, status });
+      }
+      await expect(
+        service.verifyOtp({
+          bookingReference: b.bookingReference,
+          email: b.contactEmail!,
+          otp: '012345',
+        }),
+      ).rejects.toThrow('invalid');
+    },
+  );
   it.each(['expiry', 'email', 'cancelled'])(
     'rejects management tokens after %s',
     async (condition) => {

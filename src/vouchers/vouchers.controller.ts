@@ -40,6 +40,7 @@ const definitionExample = {
   status: 'ACTIVE',
   discountType: 'PERCENTAGE',
   value: '10.00',
+  maxRedemptions: null,
   applicationBasis: 'SUBTOTAL',
   chargeScope: 'PACKAGE_ONLY',
   packageType: 'OVERNIGHT',
@@ -52,6 +53,7 @@ const responseExample = {
   id: '4da3afc6-497f-4a84-97ee-76f9769e1cb7',
   redemptionStatus: 'AVAILABLE',
   redeemedAt: null,
+  redemptionsUsed: 0,
   createdAt: '2026-10-27T00:00:00.000Z',
   updatedAt: '2026-10-27T00:00:00.000Z',
 };

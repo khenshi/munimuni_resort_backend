@@ -15,9 +15,10 @@ Staff with the voucher permissions can use:
 
 Voucher codes are normalized to uppercase, cannot be changed after creation,
 and are deactivated/reactivated with a reason. Staff responses include
-`redemptionStatus` (`AVAILABLE`, `HELD`, or `CONSUMED`) and `redeemedAt`. A voucher can target a package
-type, selected package IDs, or the intersection of both. Basic Day Tour is
-identified by its package ID, not its display name.
+`maxRedemptions` (`null` means unlimited), `redemptionsUsed`,
+`redemptionStatus` (`AVAILABLE`, `HELD`, or `CONSUMED`), and `redeemedAt`. A
+voucher can target a package type, selected package IDs, or the intersection of
+both. Basic Day Tour is identified by its package ID, not its display name.
 
 ## Booking workflow
 
@@ -62,14 +63,16 @@ saved voucher discount, so booking extras and approved financial adjustments
 already included in completed sales remain included. Discounts are reporting
 values only and never create payment or refund ledger rows.
 
-Each voucher code is single-use. Multiple codes may share the same discount
-rules, but each code is consumed independently. A quote or amendment preview
-does not consume a code. A checkout hold temporarily reserves it; expiry,
-cancellation, or payment-proof rejection releases it. Successful payment
-approval, staff-hold completion, or walk-in creation consumes it permanently.
-Cancellation or refund does not restore a consumed code. The frontend must not
-mark a code consumed locally; use the server response and handle an unavailable
-code as a fresh-quote conflict. Staff APIs may receive `VOUCHER_ALREADY_HELD`,
+Each voucher code has a redemption limit. A positive `maxRedemptions` value
+limits successful bookings to that many uses; `null` allows unlimited uses.
+Multiple codes may share the same discount rules, but each code tracks its own
+capacity. A quote or amendment preview does not consume a use. Each checkout
+hold temporarily reserves one use; expiry, cancellation, or payment-proof
+rejection releases it. Successful payment approval, staff-hold completion, or
+walk-in creation consumes it permanently. Cancellation or refund does not
+restore a consumed use. The frontend must not calculate or reserve capacity
+locally; use the server response and handle an exhausted code as a fresh-quote
+conflict. Staff APIs may receive `VOUCHER_ALREADY_HELD`,
 `VOUCHER_ALREADY_CONSUMED`, or `VOUCHER_UNAVAILABLE` in a conflict response.
 
 During an amendment preview, the server revalidates and recalculates the

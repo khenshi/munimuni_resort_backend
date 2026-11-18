@@ -1,5 +1,20 @@
 # Local email behavior
 
+Docker email delivery is disabled by default. To connect the local stack to
+Resend, add the following settings to the ignored `docker/local.env` file and
+restart the Compose services:
+
+```dotenv
+EMAIL_PROVIDER=resend
+NOTIFICATIONS_ENABLED=true
+NOTIFICATION_EMAIL_ENABLED=true
+NOTIFICATION_WORKER_ENABLED=true
+PASSWORD_RECOVERY_ENABLED=true
+RESEND_API_KEY=...
+RESEND_FROM_EMAIL=verified-sender@example.com
+PASSWORD_RECOVERY_SECRET=...
+```
+
 Set `EMAIL_PROVIDER=disabled` for a single-device installation without internet
 email delivery. Keep these feature flags disabled as well:
 

@@ -171,7 +171,7 @@ export class BookingManagementService {
         where: {
           bookingReference: dto.bookingReference,
           contactEmail: dto.email,
-          status: 'CONFIRMED',
+          status: { in: ['CONFIRMED', 'CANCELLED'] },
         },
         select: { id: true },
       });
@@ -179,7 +179,10 @@ export class BookingManagementService {
       const challenge = await this.prisma.$transaction(async (tx) => {
         await this.lock(tx, candidate.id);
         const b = await this.booking(tx, candidate.id);
-        if (b.contactEmail !== dto.email || b.status !== 'CONFIRMED')
+        if (
+          b.contactEmail !== dto.email ||
+          !['CONFIRMED', 'CANCELLED'].includes(b.status)
+        )
           return null;
         const previous = await tx.bookingManagement.findUnique({
           where: { reservationId: b.id },
@@ -280,7 +283,7 @@ export class BookingManagementService {
         !state ||
         state.email !== dto.email ||
         b.contactEmail !== dto.email ||
-        b.status !== 'CONFIRMED' ||
+        !['CONFIRMED', 'CANCELLED'].includes(b.status) ||
         !state.delivered ||
         !state.otpHash ||
         state.otpExpiresAt.getTime() <= Date.now() ||
@@ -314,7 +317,11 @@ export class BookingManagementService {
     if (!result) throw new BadRequestException(invalid);
     return result;
   }
-  async authorize(tx: Prisma.TransactionClient, token: string) {
+  async authorize(
+    tx: Prisma.TransactionClient,
+    token: string,
+    historyOnly = false,
+  ) {
     this.enabled();
     this.emailEnabled();
     if (!/^[a-f0-9]{64}$/.test(token)) throw new UnauthorizedException(invalid);
@@ -332,10 +339,11 @@ export class BookingManagementService {
       !live.tokenExpiresAt ||
       live.tokenExpiresAt.getTime() <= Date.now() ||
       live.email !== b.contactEmail ||
-      b.status === 'CANCELLED'
+      (!historyOnly && b.status === 'CANCELLED')
     )
       throw new UnauthorizedException(invalid);
-    await this.expirePaymentGatedChanges(tx, b.id);
+    if (b.status !== 'CANCELLED')
+      await this.expirePaymentGatedChanges(tx, b.id);
     return b;
   }
   snapshot(b: Booking): BookingPaymentSnapshot {
@@ -1093,7 +1101,7 @@ export class BookingManagementService {
   async list(query: BookingChangeListQueryDto, token?: string) {
     this.enabled();
     return this.prisma.$transaction(async (tx) => {
-      const b = token ? await this.authorize(tx, token) : null;
+      const b = token ? await this.authorize(tx, token, true) : null;
       const where = {
         ...(b ? { reservationId: b.id } : {}),
         ...(query.status ? { status: query.status } : {}),
