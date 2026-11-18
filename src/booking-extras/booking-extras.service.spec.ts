@@ -16,7 +16,10 @@ describe('BookingExtrasService', () => {
       create,
       findMany: jest.fn(),
     },
-    resortSetting: { findUnique: jest.fn() },
+    resortSetting: {
+      findUnique: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+    },
     $transaction: jest.fn(),
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
@@ -105,5 +108,43 @@ describe('BookingExtrasService', () => {
 
     const createCall = create.mock.calls[0]?.[0];
     expect(createCall.data.slug).toBe('early-check-in-3');
+  });
+
+  it('allows an early arrival after the checkout clock when it precedes check-in', async () => {
+    database.bookingExtra.findMany.mockResolvedValue([]);
+    database.resortSetting.findUniqueOrThrow.mockResolvedValue({
+      overnightCheckInTime: '14:00',
+      overnightCheckOutTime: '12:00',
+    });
+    database.bookingExtra.create.mockResolvedValue({
+      id: 'b9271c63-36dc-4c1e-adc6-27d58b019ba8',
+      name: 'Early Check-in',
+      slug: 'early-check-in',
+      description: null,
+      status: 'INACTIVE',
+      applicablePackageTypes: [{ packageType: 'OVERNIGHT' }],
+      pricingMode: 'FLAT',
+      price: new Prisma.Decimal('500.00'),
+      maxQuantity: null,
+      effect: 'EARLY_CHECK_IN',
+      earlyCheckInTime: '13:00',
+      createdAt: new Date('2026-11-07T00:00:00.000Z'),
+      updatedAt: new Date('2026-11-07T00:00:00.000Z'),
+    });
+
+    await service.create(
+      actor,
+      {
+        name: 'Early Check-in',
+        applicablePackageTypes: ['OVERNIGHT'],
+        pricingMode: 'FLAT',
+        price: '500.00',
+        effect: 'EARLY_CHECK_IN',
+        earlyCheckInTime: '13:00',
+      },
+      context,
+    );
+
+    expect(database.bookingExtra.create).toHaveBeenCalled();
   });
 });

@@ -172,6 +172,14 @@ describe('SettingsService', () => {
       ),
     ).resolves.toMatchObject({ overnightCheckInTime: '15:00' });
     expect(database.resortSetting.update).toHaveBeenCalled();
+    expect(database.bookingExtra.findFirst).toHaveBeenCalledWith({
+      where: {
+        status: 'ACTIVE',
+        effect: 'EARLY_CHECK_IN',
+        earlyCheckInTime: { gte: '15:00' },
+      },
+      select: { name: true },
+    });
   });
 
   it('rejects a schedule that invalidates an active early check-in extra', async () => {

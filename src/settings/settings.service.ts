@@ -56,16 +56,11 @@ export class SettingsService {
       }
       const overnightCheckInTime =
         dto.overnightCheckInTime ?? current.overnightCheckInTime;
-      const overnightCheckOutTime =
-        dto.overnightCheckOutTime ?? current.overnightCheckOutTime;
       const conflictingExtra = await transaction.bookingExtra.findFirst({
         where: {
           status: BookingExtraStatus.ACTIVE,
           effect: BookingExtraEffect.EARLY_CHECK_IN,
-          OR: [
-            { earlyCheckInTime: { gte: overnightCheckInTime } },
-            { earlyCheckInTime: { gte: overnightCheckOutTime } },
-          ],
+          earlyCheckInTime: { gte: overnightCheckInTime },
         },
         select: { name: true },
       });

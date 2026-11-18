@@ -287,12 +287,9 @@ export class BookingExtrasService {
         where: { id: 1 },
         select: { overnightCheckInTime: true, overnightCheckOutTime: true },
       });
-      if (
-        value.earlyCheckInTime >= settings.overnightCheckInTime ||
-        value.earlyCheckInTime >= settings.overnightCheckOutTime
-      ) {
+      if (value.earlyCheckInTime >= settings.overnightCheckInTime) {
         throw new BadRequestException(
-          'Early check-in time must be before the standard overnight arrival and checkout times',
+          'Early check-in time must be before the standard overnight arrival time',
         );
       }
     } else if (value.earlyCheckInTime)
