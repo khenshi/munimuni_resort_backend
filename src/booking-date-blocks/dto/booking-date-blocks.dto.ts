@@ -33,6 +33,20 @@ const bookingDateBlock = z.object({
   updatedAt: z.iso.datetime(),
 });
 
+export const bookingDateBlockConflict = z.object({
+  kind: z.enum(['RESERVATION', 'CHECKOUT_HOLD', 'BOOKING_CHANGE_HOLD']),
+  reference: z.string(),
+  status: z.string(),
+  packageName: z.string(),
+  packageType: z.enum(['DAY_TOUR', 'OVERNIGHT']),
+  startDate: date,
+  endDate: date,
+  guestCount: z.number().int().positive(),
+  contactName: z.string().nullable(),
+  contactEmail: z.string().nullable(),
+  expiresAt: z.iso.datetime().nullable(),
+});
+
 export class BookingDateBlockParamsDto extends createZodDto(z.object({ id })) {}
 
 export class CreateBookingDateBlockDto extends createZodDto(
@@ -63,3 +77,4 @@ export class BookingDateBlockListResponseDto extends createZodDto(
 ) {}
 
 export type BookingDateBlockResponse = z.infer<typeof bookingDateBlock>;
+export type BookingDateBlockConflict = z.infer<typeof bookingDateBlockConflict>;

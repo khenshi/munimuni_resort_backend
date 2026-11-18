@@ -49,7 +49,9 @@ export class BookingDateBlocksController {
   @Post()
   @ApiOperation({ summary: 'Block a date range for new bookings' })
   @ApiValidationError()
-  @ApiConflictError('Dates overlap an active booking block')
+  @ApiConflictError(
+    'Dates overlap an active booking block, reservation, checkout hold, or booking-change hold',
+  )
   @ZodResponse({
     status: HttpStatus.CREATED,
     type: BookingDateBlockResponseDto,

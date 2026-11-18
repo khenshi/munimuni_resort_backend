@@ -5,18 +5,26 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
-import { BookingDateBlockStatus } from '../generated/prisma/enums';
+import {
+  BookingDateBlockStatus,
+  ReservationStatus,
+} from '../generated/prisma/enums';
 import type { AccessTokenPayload, SessionContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   BookingDateBlockResponse,
+  BookingDateBlockConflict,
   CreateBookingDateBlockDto,
   ListBookingDateBlocksQueryDto,
 } from './dto/booking-date-blocks.dto';
 import { lockBookingDateBlocks } from './booking-date-blocks.constants';
 
 const MAX_BLOCK_DAYS = 365;
+const BLOCKING_RESERVATION_STATUSES = [
+  ReservationStatus.CONFIRMED,
+  ReservationStatus.CHECKED_IN,
+] as const;
 
 const bookingDateBlockSelect = {
   id: true,
@@ -90,6 +98,22 @@ export class BookingDateBlocksService {
         throw new ConflictException(
           `The selected dates overlap an active booking block (${this.toDateString(overlap.startDate)} to ${this.toDateString(overlap.endDate)})`,
         );
+      }
+
+      const bookingConflicts = await this.findBookingConflicts(
+        transaction,
+        startDate,
+        endDate,
+      );
+      if (bookingConflicts.length > 0) {
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          code: 'BOOKING_DATE_BLOCK_BOOKING_CONFLICT',
+          message:
+            'The selected dates cannot be blocked because they overlap existing bookings.',
+          conflicts: bookingConflicts,
+        });
       }
 
       const record = await transaction.bookingDateBlock.create({
@@ -179,6 +203,149 @@ export class BookingDateBlocksService {
       throw new BadRequestException(
         `A booking block cannot exceed ${MAX_BLOCK_DAYS} days`,
       );
+  }
+
+  private async findBookingConflicts(
+    transaction: Prisma.TransactionClient,
+    startDate: Date,
+    endDate: Date,
+  ): Promise<BookingDateBlockConflict[]> {
+    const now = new Date();
+    const [reservations, checkoutHolds, bookingChangeAssignments] =
+      await Promise.all([
+        transaction.reservation.findMany({
+          where: {
+            status: { in: [...BLOCKING_RESERVATION_STATUSES] },
+            startDate: { lt: endDate },
+            endDate: { gt: startDate },
+          },
+          select: {
+            bookingReference: true,
+            status: true,
+            packageName: true,
+            packageType: true,
+            startDate: true,
+            endDate: true,
+            guestCount: true,
+            contactFirstName: true,
+            contactLastName: true,
+            contactEmail: true,
+          },
+          orderBy: [{ startDate: 'asc' }, { bookingReference: 'asc' }],
+        }),
+        transaction.checkoutHold.findMany({
+          where: {
+            status: 'ACTIVE',
+            expiresAt: { gt: now },
+            startDate: { lt: endDate },
+            endDate: { gt: startDate },
+          },
+          select: {
+            reference: true,
+            status: true,
+            package: { select: { name: true } },
+            packageType: true,
+            startDate: true,
+            endDate: true,
+            guestCount: true,
+            contactEmail: true,
+            expiresAt: true,
+          },
+          orderBy: [{ startDate: 'asc' }, { reference: 'asc' }],
+        }),
+        transaction.reservationUnitAssignment.findMany({
+          where: {
+            blocksAvailability: true,
+            startDate: { lt: endDate },
+            endDate: { gt: startDate },
+            bookingChange: {
+              status: 'AWAITING_PAYMENT',
+              paymentDueAt: { gt: now },
+            },
+          },
+          select: {
+            startDate: true,
+            endDate: true,
+            bookingChange: {
+              select: {
+                id: true,
+                status: true,
+                paymentDueAt: true,
+                reservation: {
+                  select: {
+                    bookingReference: true,
+                    packageName: true,
+                    packageType: true,
+                    guestCount: true,
+                    contactFirstName: true,
+                    contactLastName: true,
+                    contactEmail: true,
+                  },
+                },
+              },
+            },
+          },
+          orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
+        }),
+      ]);
+
+    const bookingChangeConflicts = new Map<string, BookingDateBlockConflict>();
+    for (const assignment of bookingChangeAssignments) {
+      const change = assignment.bookingChange;
+      if (!change || bookingChangeConflicts.has(change.id)) continue;
+      const reservation = change.reservation;
+      bookingChangeConflicts.set(change.id, {
+        kind: 'BOOKING_CHANGE_HOLD',
+        reference: reservation.bookingReference,
+        status: change.status,
+        packageName: reservation.packageName,
+        packageType: reservation.packageType,
+        startDate: this.toDateString(assignment.startDate),
+        endDate: this.toDateString(assignment.endDate),
+        guestCount: reservation.guestCount,
+        contactName:
+          `${reservation.contactFirstName} ${reservation.contactLastName}`.trim() ||
+          null,
+        contactEmail: reservation.contactEmail,
+        expiresAt: change.paymentDueAt?.toISOString() ?? null,
+      });
+    }
+
+    return [
+      ...reservations.map((reservation) => ({
+        kind: 'RESERVATION' as const,
+        reference: reservation.bookingReference,
+        status: reservation.status,
+        packageName: reservation.packageName,
+        packageType: reservation.packageType,
+        startDate: this.toDateString(reservation.startDate),
+        endDate: this.toDateString(reservation.endDate),
+        guestCount: reservation.guestCount,
+        contactName:
+          `${reservation.contactFirstName} ${reservation.contactLastName}`.trim() ||
+          null,
+        contactEmail: reservation.contactEmail,
+        expiresAt: null,
+      })),
+      ...checkoutHolds.map((hold) => ({
+        kind: 'CHECKOUT_HOLD' as const,
+        reference: hold.reference,
+        status: hold.status,
+        packageName: hold.package.name,
+        packageType: hold.packageType,
+        startDate: this.toDateString(hold.startDate),
+        endDate: this.toDateString(hold.endDate),
+        guestCount: hold.guestCount,
+        contactName: null,
+        contactEmail: hold.contactEmail || null,
+        expiresAt: hold.expiresAt.toISOString(),
+      })),
+      ...bookingChangeConflicts.values(),
+    ].sort(
+      (left, right) =>
+        left.startDate.localeCompare(right.startDate) ||
+        left.reference.localeCompare(right.reference),
+    );
   }
 
   private toResponse(record: BookingDateBlockRecord): BookingDateBlockResponse {
