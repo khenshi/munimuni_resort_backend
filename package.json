@@ -66,6 +66,9 @@
     "seed:foundation": "tsx prisma/seed.ts foundation",
     "seed:accounts:bootstrap": "tsx prisma/seed.ts bootstrap",
     "seed:accounts:demo": "tsx prisma/seed.ts demo",
+    "seed:hr": "tsx prisma/seed.ts hr",
+    "seed:hr:week": "tsx prisma/seed.ts hr-week",
+    "seed:inventory": "tsx prisma/seed.ts inventory",
     "verify:payment-evidence-normalization": "node scripts/verify-payment-evidence-normalization.mjs"
   },
   "dependencies": {

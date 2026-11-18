@@ -4,6 +4,9 @@ import {
   seedBootstrapAccount,
   seedDemoAccounts,
 } from '../../prisma/accounts-seed';
+import { seedHumanResources } from '../../prisma/hr-seed';
+import { seedCurrentWeekScheduleAndLeaves } from '../../prisma/hr-week-seed';
+import { seedInventory } from '../../prisma/inventory-seed';
 import { PrismaClient } from '../generated/prisma/client';
 import { createDatabaseAdapter } from './database-adapter';
 
@@ -15,6 +18,15 @@ jest.mock('../../prisma/foundation-seed', () => ({
 jest.mock('../../prisma/accounts-seed', () => ({
   seedBootstrapAccount: jest.fn(),
   seedDemoAccounts: jest.fn(),
+}));
+jest.mock('../../prisma/hr-seed', () => ({
+  seedHumanResources: jest.fn(),
+}));
+jest.mock('../../prisma/hr-week-seed', () => ({
+  seedCurrentWeekScheduleAndLeaves: jest.fn(),
+}));
+jest.mock('../../prisma/inventory-seed', () => ({
+  seedInventory: jest.fn(),
 }));
 
 describe('seed runner database selection', () => {
@@ -81,6 +93,42 @@ describe('seed runner database selection', () => {
     );
   });
 
+  it('runs only the HR seed part when selected', async () => {
+    process.argv = ['node', 'prisma/seed.ts', 'hr'];
+
+    await main();
+
+    expect(seedHumanResources).toHaveBeenCalledWith(transaction);
+    expect(seedFoundation).not.toHaveBeenCalled();
+    expect(seedBootstrapAccount).not.toHaveBeenCalled();
+    expect(seedDemoAccounts).not.toHaveBeenCalled();
+  });
+
+  it('runs only the current-week HR seed part when selected', async () => {
+    process.argv = ['node', 'prisma/seed.ts', 'hr-week'];
+
+    await main();
+
+    expect(seedCurrentWeekScheduleAndLeaves).toHaveBeenCalledWith(transaction);
+    expect(seedFoundation).not.toHaveBeenCalled();
+    expect(seedBootstrapAccount).not.toHaveBeenCalled();
+    expect(seedDemoAccounts).not.toHaveBeenCalled();
+    expect(seedHumanResources).not.toHaveBeenCalled();
+  });
+
+  it('runs only the inventory seed part when selected', async () => {
+    process.argv = ['node', 'prisma/seed.ts', 'inventory'];
+
+    await main();
+
+    expect(seedInventory).toHaveBeenCalledWith(transaction);
+    expect(seedFoundation).not.toHaveBeenCalled();
+    expect(seedBootstrapAccount).not.toHaveBeenCalled();
+    expect(seedDemoAccounts).not.toHaveBeenCalled();
+    expect(seedHumanResources).not.toHaveBeenCalled();
+    expect(seedCurrentWeekScheduleAndLeaves).not.toHaveBeenCalled();
+  });
+
   it('initializes foundation and bootstrap without creating demo accounts', async () => {
     process.argv = ['node', 'prisma/seed.ts', 'all'];
     process.env.DATABASE_PROVIDER = 'postgres';
@@ -95,6 +143,7 @@ describe('seed runner database selection', () => {
       }),
     );
     expect(seedDemoAccounts).not.toHaveBeenCalled();
+    expect(seedHumanResources).not.toHaveBeenCalled();
   });
 
   it('disconnects and reports no success when initialization fails', async () => {

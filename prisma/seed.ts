@@ -4,10 +4,23 @@ import { validateBootstrapEnvironment } from '../src/config/bootstrap-environmen
 import { createDatabaseAdapter } from '../src/prisma/database-adapter';
 import { seedFoundation } from './foundation-seed';
 import { seedBootstrapAccount, seedDemoAccounts } from './accounts-seed';
+import { seedHumanResources } from './hr-seed';
+import { seedCurrentWeekScheduleAndLeaves } from './hr-week-seed';
+import { seedInventory } from './inventory-seed';
 
 export async function main(): Promise<void> {
   const mode = process.argv[2] ?? 'all';
-  if (!['all', 'foundation', 'bootstrap', 'demo'].includes(mode))
+  if (
+    ![
+      'all',
+      'foundation',
+      'bootstrap',
+      'demo',
+      'hr',
+      'hr-week',
+      'inventory',
+    ].includes(mode)
+  )
     throw new Error('Unknown seed mode');
   if (
     mode === 'demo' &&
@@ -34,6 +47,9 @@ export async function main(): Promise<void> {
         if (mode === 'all' || mode === 'bootstrap')
           await seedBootstrapAccount(tx, environment!);
         if (mode === 'demo') await seedDemoAccounts(tx);
+        if (mode === 'hr') await seedHumanResources(tx);
+        if (mode === 'hr-week') await seedCurrentWeekScheduleAndLeaves(tx);
+        if (mode === 'inventory') await seedInventory(tx);
       },
       { timeout: 120000 },
     );
