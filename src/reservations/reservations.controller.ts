@@ -45,6 +45,7 @@ export class PublicReservationAvailabilityController {
 
   @Public()
   @Get(':slug/availability')
+  @Throttle({ default: { limit: 300, ttl: 60_000 } })
   @ApiOperation({ summary: 'Check package availability for selected dates' })
   @ApiValidationError()
   @ApiNotFoundError('Package not found')
@@ -67,7 +68,7 @@ export class PublicReservationsController {
   constructor(private readonly reservations: ReservationsService) {}
 
   @Public()
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
   @Post('quote')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Estimate availability and authoritative pricing' })

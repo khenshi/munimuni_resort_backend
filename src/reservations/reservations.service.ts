@@ -1094,138 +1094,144 @@ export class ReservationsService {
     slug: string,
     query: CheckPackageAvailabilityQueryDto,
   ): Promise<PackageAvailabilityResponseDto> {
-    return this.prisma.$transaction(async (transaction) => {
-      await this.expireStaleCheckoutHolds(transaction);
-      const packageRecord = await transaction.package.findFirst({
-        where: { slug, status: PackageStatus.ACTIVE },
-        select: reservationPackageSelect,
-      });
-      if (!packageRecord) throw new NotFoundException('Package not found');
+    return this.prisma.$transaction(
+      async (transaction) => {
+        await this.expireStaleCheckoutHolds(transaction);
+        const packageRecord = await transaction.package.findFirst({
+          where: { slug, status: PackageStatus.ACTIVE },
+          select: reservationPackageSelect,
+        });
+        if (!packageRecord) throw new NotFoundException('Package not found');
 
-      const { startDate, endDate } = this.resolveDates(packageRecord, query);
-      const settings = await this.settings.get(transaction);
-      return this.calculateAvailability(
-        transaction,
-        packageRecord,
-        startDate,
-        endDate,
-        query.guestCount,
-        settings.dayTourDailyCapacity,
-      );
-    });
+        const { startDate, endDate } = this.resolveDates(packageRecord, query);
+        const settings = await this.settings.get(transaction);
+        return this.calculateAvailability(
+          transaction,
+          packageRecord,
+          startDate,
+          endDate,
+          query.guestCount,
+          settings.dayTourDailyCapacity,
+        );
+      },
+      { maxWait: 10_000, timeout: 20_000 },
+    );
   }
 
   async quotePublic(
     dto: QuotePublicReservationDto,
   ): Promise<PublicReservationQuoteResponseDto> {
-    return this.prisma.$transaction(async (transaction) => {
-      await this.expireStaleCheckoutHolds(transaction);
-      const packageRecord = await transaction.package.findFirst({
-        where: { id: dto.packageId, status: PackageStatus.ACTIVE },
-        select: reservationPackageSelect,
-      });
-      if (!packageRecord) throw new NotFoundException('Package not found');
+    return this.prisma.$transaction(
+      async (transaction) => {
+        await this.expireStaleCheckoutHolds(transaction);
+        const packageRecord = await transaction.package.findFirst({
+          where: { id: dto.packageId, status: PackageStatus.ACTIVE },
+          select: reservationPackageSelect,
+        });
+        if (!packageRecord) throw new NotFoundException('Package not found');
 
-      const { startDate, endDate } = this.resolveDates(packageRecord, dto);
-      const settings = await this.settings.get(transaction);
-      const downpaymentPercentage =
-        settings.reservationDownpaymentPercentage ?? 50;
-      const availability = await this.calculateAvailability(
-        transaction,
-        packageRecord,
-        startDate,
-        endDate,
-        dto.guestCount,
-        settings.dayTourDailyCapacity,
-      );
-      const pricing = await this.calculatePricing(
-        transaction,
-        packageRecord,
-        startDate,
-        endDate,
-        dto.guestCount,
-        dto.selectedExtras,
-        undefined,
-        dto.voucherCode,
-        'PUBLIC',
-      );
+        const { startDate, endDate } = this.resolveDates(packageRecord, dto);
+        const settings = await this.settings.get(transaction);
+        const downpaymentPercentage =
+          settings.reservationDownpaymentPercentage ?? 50;
+        const availability = await this.calculateAvailability(
+          transaction,
+          packageRecord,
+          startDate,
+          endDate,
+          dto.guestCount,
+          settings.dayTourDailyCapacity,
+        );
+        const pricing = await this.calculatePricing(
+          transaction,
+          packageRecord,
+          startDate,
+          endDate,
+          dto.guestCount,
+          dto.selectedExtras,
+          undefined,
+          dto.voucherCode,
+          'PUBLIC',
+        );
 
-      return {
-        package: {
-          id: packageRecord.id,
-          name: packageRecord.name,
-          type: packageRecord.type,
-          pricingMode: packageRecord.pricingMode,
-          additionalGuestPrice:
-            packageRecord.additionalGuestPrice?.toFixed(2) ?? null,
-          includedGuests: packageRecord.includedGuests,
-          maxGuests: packageRecord.maxGuests,
-        },
-        stay: {
-          startDate: this.toDateString(startDate),
-          endDate: this.toDateString(endDate),
-          guestCount: dto.guestCount,
-          numberOfNights: this.numberOfNights(
+        return {
+          package: {
+            id: packageRecord.id,
+            name: packageRecord.name,
+            type: packageRecord.type,
+            pricingMode: packageRecord.pricingMode,
+            additionalGuestPrice:
+              packageRecord.additionalGuestPrice?.toFixed(2) ?? null,
+            includedGuests: packageRecord.includedGuests,
+            maxGuests: packageRecord.maxGuests,
+          },
+          stay: {
+            startDate: this.toDateString(startDate),
+            endDate: this.toDateString(endDate),
+            guestCount: dto.guestCount,
+            numberOfNights: this.numberOfNights(
+              packageRecord.type,
+              startDate,
+              endDate,
+            ),
+          },
+          availability: {
+            available: availability.available,
+            unavailableReasons: availability.unavailableReasons,
+            bookingDateBlock: availability.bookingDateBlock,
+            dayTourCapacity: availability.dayTourCapacity,
+            accommodationCapacity: availability.accommodationCapacity,
+          },
+          pricing: {
+            basePricePerNight:
+              packageRecord.type === PackageType.OVERNIGHT
+                ? (pricing.packageBasePrice?.toFixed(2) ?? null)
+                : null,
+            breakdown: pricing.breakdown,
+            chargedEntranceGuestCount: pricing.chargedEntranceGuestCount,
+            chargedAdditionalGuestCount: pricing.chargedAdditionalGuestCount,
+            packageSubtotal: pricing.packageSubtotal.toFixed(2),
+            entranceSubtotal: pricing.entranceSubtotal.toFixed(2),
+            additionalGuestSubtotal: pricing.additionalGuestSubtotal.toFixed(2),
+            extrasSubtotal: pricing.extrasSubtotal.toFixed(2),
+            voucher: pricing.voucher,
+            discountAmount: pricing.discountAmount.toFixed(2),
+            discountAllocations: pricing.discountAllocations,
+            totalAmount: pricing.totalAmount.toFixed(2),
+          },
+          extras: pricing.extras,
+          schedule: toStaySchedule(
             packageRecord.type,
-            startDate,
-            endDate,
-          ),
-        },
-        availability: {
-          available: availability.available,
-          unavailableReasons: availability.unavailableReasons,
-          bookingDateBlock: availability.bookingDateBlock,
-          dayTourCapacity: availability.dayTourCapacity,
-          accommodationCapacity: availability.accommodationCapacity,
-        },
-        pricing: {
-          basePricePerNight:
+            this.toDateString(startDate),
+            this.toDateString(endDate),
             packageRecord.type === PackageType.OVERNIGHT
-              ? (pricing.packageBasePrice?.toFixed(2) ?? null)
-              : null,
-          breakdown: pricing.breakdown,
-          chargedEntranceGuestCount: pricing.chargedEntranceGuestCount,
-          chargedAdditionalGuestCount: pricing.chargedAdditionalGuestCount,
-          packageSubtotal: pricing.packageSubtotal.toFixed(2),
-          entranceSubtotal: pricing.entranceSubtotal.toFixed(2),
-          additionalGuestSubtotal: pricing.additionalGuestSubtotal.toFixed(2),
-          extrasSubtotal: pricing.extrasSubtotal.toFixed(2),
-          voucher: pricing.voucher,
-          discountAmount: pricing.discountAmount.toFixed(2),
-          discountAllocations: pricing.discountAllocations,
-          totalAmount: pricing.totalAmount.toFixed(2),
-        },
-        extras: pricing.extras,
-        schedule: toStaySchedule(
-          packageRecord.type,
-          this.toDateString(startDate),
-          this.toDateString(endDate),
-          packageRecord.type === PackageType.OVERNIGHT
-            ? {
-                checkInTime:
-                  pricing.extras.find(
-                    (extra) =>
-                      extra.effect === BookingExtraEffect.EARLY_CHECK_IN,
-                  )?.earlyCheckInTime ?? settings.overnightCheckInTime,
-                checkOutTime: settings.overnightCheckOutTime,
-              }
-            : {
-                checkInTime: settings.dayTourCheckInTime,
-                checkOutTime: settings.dayTourCheckOutTime,
-              },
-        ),
-        payment: {
-          fullPaymentRequired: false,
-          downpaymentPercentage,
-          fullAmount: pricing.totalAmount.toFixed(2),
-          requiredAmount: new Prisma.Decimal(pricing.totalAmount)
-            .mul(downpaymentPercentage)
-            .div(100)
-            .toDecimalPlaces(2)
-            .toFixed(2),
-        },
-      };
-    });
+              ? {
+                  checkInTime:
+                    pricing.extras.find(
+                      (extra) =>
+                        extra.effect === BookingExtraEffect.EARLY_CHECK_IN,
+                    )?.earlyCheckInTime ?? settings.overnightCheckInTime,
+                  checkOutTime: settings.overnightCheckOutTime,
+                }
+              : {
+                  checkInTime: settings.dayTourCheckInTime,
+                  checkOutTime: settings.dayTourCheckOutTime,
+                },
+          ),
+          payment: {
+            fullPaymentRequired: false,
+            downpaymentPercentage,
+            fullAmount: pricing.totalAmount.toFixed(2),
+            requiredAmount: new Prisma.Decimal(pricing.totalAmount)
+              .mul(downpaymentPercentage)
+              .div(100)
+              .toDecimalPlaces(2)
+              .toFixed(2),
+          },
+        };
+      },
+      { maxWait: 10_000, timeout: 20_000 },
+    );
   }
 
   async lookupPublic(

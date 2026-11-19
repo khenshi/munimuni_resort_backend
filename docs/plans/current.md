@@ -1,5 +1,14 @@
 # Active plans
 
+## Reservation availability request limits
+
+- Availability checks allow 300 requests per minute; reservation quotes allow
+  120 requests per minute. Other route limits remain unchanged.
+- Both operations allow 10 seconds to acquire a transaction and 20 seconds
+  to execute, accommodating slower database responses during date selection.
+- Customer frontend request timeout remains 45 seconds. Live reproduction of
+  the reported errors is still needed to confirm whether throttling was the cause.
+
 ## Staff-recorded booking-change payments
 
 **Status:** Implemented on 2026-11-19.
