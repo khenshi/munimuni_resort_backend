@@ -1,202 +1,177 @@
-# MuniMuni Resort Management API
+# Muni-Muni Resort Management API
 
-Current state, architecture, decisions, completed milestones, and integration
-guides are indexed in the [project documentation](./docs/README.md).
+NestJS + Prisma REST API powering the **Muni-Muni Beach Resort** platform—serving both the customer-facing booking portal and the internal staff administration dashboard.
 
-NestJS backend for the MuniMuni Resort Management System. The current milestones
-provide the application foundation, health checks, staff identity persistence,
-secure staff authentication, administrative staff-account management,
-accommodation inventory, and customer-facing package configuration.
-Security-sensitive and administrative changes are recorded in an append-only
-audit history.
+## Table of Contents
 
-## Requirements
+- [Key Capabilities](#key-capabilities)
+- [Tech Stack](#tech-stack)
+- [Architecture & Security](#architecture--security)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+  - [Requirements](#requirements)
+  - [Local Setup (Node.js)](#local-setup-nodejs)
+  - [Full-Stack Docker Setup](#full-stack-docker-setup)
+  - [Database Migrations & Seeding](#database-migrations--seeding)
+- [Core API Areas](#core-api-areas)
+- [Available Scripts](#available-scripts)
+- [Testing & Verification](#testing--verification)
+- [Documentation](#documentation)
+- [Related Repositories](#related-repositories)
 
-- Node.js 22–24
-- npm 10 or newer
-- A Neon or standard PostgreSQL database
+## Key Capabilities
 
-## Development setup
+- **Authentication & RBAC** — Staff login with short-lived access JWTs, rotating `HttpOnly` refresh cookies, session revocation, password recovery, and database-backed role/permission management (`SUPERADMIN`, `ADMIN`, `MANAGER`, `FRONT_DESK`).
+- **Accommodations & Packages** — Manage amenities, accommodation types, physical units, and day-tour/overnight packages with seasonal pricing, included/additional guest pricing, and public catalog endpoints.
+- **Reservations & Checkout Holds** — Server-timed checkout holds, live availability and quoting, guest/occupant records, check-in/check-out lifecycle, booking extras, vouchers with transactional redemption limits, and global booking date blocks.
+- **Guest Booking Management** — Email OTP verification for guest-initiated booking amendments, cancellations, refund tracking, and request history.
+- **Payments & Revenue** — Manual payment-proof submission and staff review queue, payment accounts, verified payment ledger, refunds, and financial/revenue reporting.
+- **Housekeeping & Inventory** — Housekeeping tasks, room-type linen standards, multi-location material balances, and versioned stock movement history.
+- **Equipment & Rentals** — Rental equipment catalog, rates, and concurrency-safe rental tracking.
+- **HRIS** — Staff directory profiles, shift scheduling/rosters, attendance tracking, leave requests, and personnel history.
+- **Notifications, Media & Audit Logs** — Transactional guest emails (Resend or disabled offline mode), Cloudinary or signed local media storage, optional Redis public catalog caching, and append-only security/administrative audit logging.
 
-The complete clone-to-run guide covers both direct Node development against an
-online database and the one-device offline Docker profile:
+## Tech Stack
 
-[Development setup guide](./docs/guides/development-setup.md)
+- **Framework**: [NestJS 11](https://nestjs.com/) & [TypeScript 5](https://www.typescriptlang.org/)
+- **Database & ORM**: [PostgreSQL](https://www.postgresql.org/) (Neon Serverless or standard TCP PostgreSQL) with [Prisma 7](https://www.prisma.io/)
+- **Validation & API Docs**: [Zod 4](https://zod.dev/) (`nestjs-zod`) & Swagger / OpenAPI (`@nestjs/swagger`)
+- **Security**: Argon2 password hashing, JWT + rotating `HttpOnly` cookies, Helmet, CORS origin checks, and global rate limiting (`@nestjs/throttler`)
+- **Observability**: Structured JSON logging via [Pino](https://getpino.io/) (`nestjs-pino`) with automatic redaction of credentials, tokens, and private media URLs
+- **Integrations**: [Cloudinary](https://cloudinary.com/) (or local signed media), [Resend](https://resend.com/) (transactional email), and optional [Redis](https://redis.io/) (public catalog cache)
 
-For the short Docker command list, see the [Docker development quick guide](./docs/guides/docker-development.md).
+## Architecture & Security
 
-### Backend-only online setup
+- **Environment validation**: All environment variables are strictly validated with Zod at startup; the process fails fast on missing or invalid values.
+- **Session model**: Access tokens expire in 15 minutes (in-memory on the client); refresh tokens live in 7-day rotating `HttpOnly` cookies protected by explicit `CORS_ORIGINS` checks.
+- **Database adapters**: Supports both Neon (`DATABASE_PROVIDER=neon`, default) and standard PostgreSQL (`DATABASE_PROVIDER=postgres`). Existing migrations require the `btree_gist` PostgreSQL extension.
+- **Redacted logging**: Authorization headers, cookies, passwords, OTPs, reset/management tokens, and signed URL parameters are redacted automatically in request logs.
+
+## Project Structure
+
+```text
+munimuni_resort_backend/
+├── docker/                     # Local Docker environment templates and helper configs
+├── docs/                       # Setup guides, integration contracts, and plans
+├── prisma/                     # Prisma schema, migrations, and seed scripts
+├── scripts/                    # Swagger generation, email previews, and verification scripts
+├── src/
+│   ├── accommodations/         # Accommodation types, physical units, and amenities
+│   ├── audit/                  # Append-only security and administrative audit logs
+│   ├── auth/                   # JWT auth, rotating refresh sessions, and password recovery
+│   ├── booking-date-blocks/    # Global booking blackout dates
+│   ├── booking-extras/         # Optional add-ons and extra charges
+│   ├── booking-management/     # Guest OTP verification, amendments, and cancellations
+│   ├── config/                 # Zod environment schema and configuration
+│   ├── equipment/              # Rental equipment catalog
+│   ├── equipment-rentals/      # Guest equipment rental operations
+│   ├── guests/                 # Guest and occupant management
+│   ├── health/                 # Liveness and database readiness probes
+│   ├── housekeeping/           # Room housekeeping tasks and workflows
+│   ├── housekeeping-inventory/ # Material stock locations, balances, and movements
+│   ├── hris/                   # Staff profiles, rosters, attendance, and leave management
+│   ├── media/                  # Cloudinary and signed local media providers
+│   ├── notifications/          # Staff notifications and guest transactional emails
+│   ├── packages/               # Day-tour and overnight packages and seasonal pricing
+│   ├── payments/               # Payment ledger, proof submissions, accounts, and refunds
+│   ├── permissions/            # Permission catalog
+│   ├── prisma/                 # Database client and adapter configuration
+│   ├── reservations/           # Quotes, checkout holds, reservations, check-in/out
+│   ├── revenue/                # Revenue and financial reporting
+│   ├── roles/                  # Role definitions and permission grants
+│   ├── settings/               # Resort operational settings
+│   ├── users/                  # Staff account administration
+│   └── vouchers/               # Voucher management and discount validation
+├── test/                       # Jest end-to-end test suites
+├── compose.test.yaml           # Isolated Docker PostgreSQL for E2E testing
+├── docker-compose.local.yaml   # Full-stack local Docker deployment
+├── docker-compose.dev.yaml     # Hot-reload Docker development override
+├── Dockerfile                  # Production container build
+└── package.json
+```
+
+## Getting Started
+
+### Requirements
+
+- **Node.js** 22–24
+- **npm** 10 or newer
+- **PostgreSQL** (Neon or local PostgreSQL with the `btree_gist` extension)
+- **Docker** (optional, for the isolated test database or full-stack local deployment)
+
+### Local Setup (Node.js)
 
 ```bash
-npm install
+git clone https://github.com/khenshi/munimuni_resort_backend.git
+cd munimuni_resort_backend
+npm ci
 cp .env.example .env
 npm run prisma:generate
 npm run start:dev
 ```
 
-Set `DATABASE_URL` to Neon's pooled connection string. Set `DIRECT_URL` to the
-direct connection string used by Prisma CLI operations. Environment values are
-validated at startup; the application will fail fast with a readable error when
-a required value is missing or invalid.
+Configure `.env` before starting:
 
-`DIRECT_URL` is required by Prisma CLI commands, but it is not required by the
-running API. Production application environments only need the pooled
-`DATABASE_URL` unless they also execute migrations.
+- Set `DATABASE_URL` and `DIRECT_URL` (for Neon, use pooled and direct URLs respectively; for local PostgreSQL, set `DATABASE_PROVIDER=postgres` and point both to your local database).
+- Set distinct 32+ character secrets for `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` (startup rejects identical secrets).
+- Configure media (`MEDIA_PROVIDER=cloudinary` or `local`) and email (`EMAIL_PROVIDER=disabled` or `resend`).
 
-`DATABASE_PROVIDER` defaults to `neon` when absent, preserving the online
-deployment. Set `DATABASE_PROVIDER=postgres` to use standard PostgreSQL over TCP
-in the API and foundation/bootstrap seeds. Set `DATABASE_URL` and `DIRECT_URL`
-to the local database; the same direct URL can be used for both. PostgreSQL
-connection acquisition times out after five seconds and never falls back to Neon.
-Existing migrations require the `btree_gist` extension and a migration role
-authorized to install it. No new schema migration is needed for adapter selection.
+By default, the API runs at `http://localhost:3100/api/v1` and serves Swagger UI at `http://localhost:3100/api/v1/docs` when `SWAGGER_ENABLED=true`.
 
-For an explicitly selected local database, initialize with
-`npm run prisma:migrate:deploy` followed by `npm run prisma:seed`. The latter
-creates foundation data and the first administrator using the configured
-`BOOTSTRAP_ADMIN_*` values; it does not create demo accounts. Repeat bootstrap
-seeding skips an existing superadmin and does not reset credentials. Foundation
-seeding preserves settings and existing grants while adding required reference
-definitions. It does not reset operational records. Keep bootstrap credentials
-outside images and source control. These initialization commands are explicit
-operations and are not run automatically by API startup.
+### Full-Stack Docker Setup
 
-Local media is available through `MEDIA_PROVIDER=local`; see the
-[local media guide](./docs/guides/local-media.md) for required storage, origin,
-and signing-key settings. A complete offline installation still requires
-disabled email behavior, documented in the [local email guide](./docs/guides/local-email.md), and persistent Docker deployment from the
-[current plan](./docs/plans/current.md). Test-reset and synthetic concurrency
-verification scripts still use their existing Neon adapter paths and are not
-local installation/startup commands. Do not use demo seeds or database reset
-scripts to initialize or update a retained local installation.
+The repository includes Compose configurations to run PostgreSQL, the API, the admin dashboard, and the customer booking frontend together:
 
-The one-device Docker stack is documented in the [local Docker deployment
-guide](./docs/guides/local-deployment.md). It builds the API and both frontend
-repositories, keeps PostgreSQL and local media in named volumes, and binds
-browser-facing services to loopback ports.
+- See the [Development Setup Guide](./docs/guides/development-setup.md) for the complete online and offline walkthrough.
+- See the [Docker Development Quick Guide](./docs/guides/docker-development.md) and [Local Docker Deployment Guide](./docs/guides/local-deployment.md) for Docker commands.
 
-## Foundation routes
+### Database Migrations & Seeding
 
-All routes use the configurable `API_PREFIX` (`api/v1` by default).
-
-| Method | Route                  | Purpose                                      |
-| ------ | ---------------------- | -------------------------------------------- |
-| GET    | `/api/v1/health/live`  | Confirms that the API process is running     |
-| GET    | `/api/v1/health/ready` | Confirms that the API can query the database |
-| GET    | `/api/v1/docs`         | Swagger UI (when enabled)                    |
-
-The readiness route returns HTTP 503 when PostgreSQL cannot be reached.
-
-Swagger documents successful responses and the applicable `400`, `401`, `403`,
-`404`, `409`, `429`, and `503` errors for each route. Error operations share a
-consistent documented schema containing `statusCode`, `message`, and optional
-validation `errors`. Successful JSON responses include realistic named examples;
-`204 No Content` operations intentionally have no response body.
-
-## Staff authentication routes
-
-| Method | Route                          | Purpose                              |
-| ------ | ------------------------------ | ------------------------------------ |
-| POST   | `/api/v1/auth/login`           | Authenticate and create a session    |
-| POST   | `/api/v1/auth/refresh`         | Rotate the refresh token             |
-| POST   | `/api/v1/auth/logout`          | Revoke the current session           |
-| POST   | `/api/v1/auth/logout-all`      | Revoke every session for the user    |
-| POST   | `/api/v1/auth/change-password` | Change password and revoke sessions  |
-| GET    | `/api/v1/auth/me`              | Return the authenticated staff user  |
-| PATCH  | `/api/v1/auth/me`              | Update the current staff name        |
-
-Login and refresh return a 15-minute access JWT in the response body. The refresh
-token is stored only in a rotating, seven-day `HttpOnly` cookie. Browser clients
-must send requests with credentials enabled and keep the access token in memory.
-Cookie-authenticated routes reject requests whose `Origin` is not listed in
-`CORS_ORIGINS`.
-
-After changing a password, all refresh sessions are revoked. The frontend should
-discard its access token and return the user to login. Accounts with
-`mustChangePassword` can access only the identity, password-change, and logout
-operations until the password is changed.
-
-## Staff administration routes
-
-| Method | Route                              | Purpose                          |
-| ------ | ---------------------------------- | -------------------------------- |
-| POST   | `/api/v1/users`                    | Create a staff account           |
-| GET    | `/api/v1/users`                    | List visible staff accounts      |
-| GET    | `/api/v1/users/:id`                | Get a visible staff account      |
-| PATCH  | `/api/v1/users/:id`                | Update identity or role          |
-| PATCH  | `/api/v1/users/:id/status`         | Suspend or reactivate an account |
-| POST   | `/api/v1/users/:id/reset-password` | Assign a temporary password      |
-| GET    | `/api/v1/roles`                    | List assignable roles            |
-| GET    | `/api/v1/permissions`              | List the permission catalog      |
-| PUT    | `/api/v1/roles/:key/permissions`   | Replace role permissions         |
-
-Superadmins can manage all initial roles. Admins can manage only manager and
-front-desk accounts. Role changes, suspension, and password resets revoke the
-target account's active refresh sessions; the final active superadmin cannot be
-demoted or suspended. See the
-[Milestone 4 documentation](./docs/plans/archives/04-staff-account-administration.md) for the
-permission and lifecycle rules.
-
-## Audit-log route
-
-| Method | Route                | Purpose                             |
-| ------ | -------------------- | ----------------------------------- |
-| GET    | `/api/v1/audit-logs` | List security and administrative events |
-
-Audit-log access requires both the `audit:read` permission and the
-`SUPERADMIN` role. Results support actor, action, target, and date filtering.
-Passwords, password hashes, tokens, cookies, and authorization headers are
-never stored. See the
-[Milestone 5 documentation](./docs/plans/archives/05-audit-logging.md) for the event contract.
-
-## Accommodation inventory routes
-
-Staff inventory routes are available under `/api/v1/amenities`,
-`/api/v1/accommodation-types`, and `/api/v1/accommodation-units`. They support
-creation, paginated listing, detail lookup where applicable, and updates through
-the `accommodations:read`, `accommodations:create`, and
-`accommodations:update` permissions.
-
-`GET /api/v1/public/accommodation-types` is public and returns only active types
-that have an active physical unit. See the
-[Milestone 7 documentation](./docs/plans/archives/07-accommodation-inventory.md) for routes and
-activation rules.
-
-## Package routes
-
-Staff can create, list, view, and update packages through `/api/v1/packages`
-using the `packages:read`, `packages:create`, and `packages:update` permissions.
-
-| Method | Public route                    | Purpose                 |
-| ------ | ------------------------------- | ----------------------- |
-| GET    | `/api/v1/public/packages`       | List active packages    |
-| GET    | `/api/v1/public/packages/:slug` | View an active package  |
-
-See the [Milestone 8 documentation](./docs/plans/archives/08-packages.md) for pricing and
-composition rules.
-
-## Commands
+Apply committed migrations and seed foundation data plus the initial superadmin account:
 
 ```bash
-npm run build
-npm run lint
-npm run lint:fix
-npm run format:check
-npm test
-npm run test:e2e
-npm run verify:test-db
-npm run prisma:generate
-npm run prisma:migrate:dev -- --name <migration-name>
 npm run prisma:migrate:deploy
 npm run prisma:seed
-npm run prisma:studio
 ```
 
-### Local test database
+Set `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD`, `BOOTSTRAP_ADMIN_FIRST_NAME`, and `BOOTSTRAP_ADMIN_LAST_NAME` in `.env` before running the seed for the first time. Seeding is idempotent and will not overwrite an existing superadmin's credentials.
 
-Database verification uses an isolated Docker PostgreSQL instance on
-`127.0.0.1:55439`. Its credentials are test-only and its data directory is a
-container tmpfs, so stopping the Compose project discards all data.
+## Core API Areas
+
+All routes are served under `API_PREFIX` (`api/v1` by default). Interactive schemas and response examples are available at `/api/v1/docs` when Swagger is enabled.
+
+| Area | Base Routes | Notes |
+| --- | --- | --- |
+| Health & Docs | `/health/live`, `/health/ready`, `/docs` | Liveness, DB readiness (`503` on failure), Swagger UI |
+| Staff Auth | `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/me`, `/auth/change-password` | JWT + rotating `HttpOnly` refresh cookie |
+| Staff & RBAC | `/users`, `/roles`, `/permissions`, `/audit-logs` | Role-scoped account administration and audit trail |
+| Catalog | `/amenities`, `/accommodation-types`, `/accommodation-units`, `/packages`, `/booking-extras`, `/vouchers` | Staff management + `/public/*` customer endpoints |
+| Bookings | `/reservations`, `/booking-date-blocks`, `/public/checkout-holds`, `/public/reservations/*` | Availability, quotes, holds, and guest booking management |
+| Finance | `/payments`, `/revenue`, `/public/booking-payment-requests` | Proof review, ledger, refunds, and financial reports |
+| Operations | `/housekeeping`, `/housekeeping-inventory`, `/equipment`, `/equipment-rentals`, `/guests`, `/hris`, `/notifications`, `/settings` | Day-to-day resort operations |
+
+## Available Scripts
+
+| Command | Description |
+| --- | --- |
+| `npm run start:dev` | Start the NestJS server in watch mode |
+| `npm run build` | Generate Prisma client and compile TypeScript |
+| `npm run start:prod` | Run the compiled production build (`dist/main`) |
+| `npm run lint` / `npm run lint:fix` | Run or auto-fix ESLint checks |
+| `npm run format` / `npm run format:check` | Format or check formatting with Prettier |
+| `npm test` | Run Jest unit tests |
+| `npm run test:e2e` | Run Jest end-to-end tests |
+| `npm run verify:test-db` | Start isolated test DB, apply migrations, and run E2E suite |
+| `npm run prisma:generate` | Regenerate Prisma client |
+| `npm run prisma:migrate:dev` | Create and apply a development migration |
+| `npm run prisma:migrate:deploy` | Apply committed migrations |
+| `npm run prisma:seed` | Run foundation and bootstrap admin seed |
+| `npm run prisma:studio` | Open Prisma Studio |
+| `npm run swagger:generate` | Export the OpenAPI/Swagger specification |
+
+## Testing & Verification
+
+End-to-end database tests run against an isolated tmpfs PostgreSQL container on `127.0.0.1:55439`:
 
 ```bash
 npm run db:test:up
@@ -205,57 +180,24 @@ npm run test:e2e
 npm run db:test:down
 ```
 
-`npm run verify:test-db` performs startup, ordered migration deployment, and
-the route E2E suite. Use `npm run db:test:reset` for a completely fresh test
-database. Never replace these test URLs with a production database.
-
-For a new environment, apply the committed migrations and then run the seed:
+Or run the combined verification script:
 
 ```bash
-npm run prisma:migrate:deploy
-npm run prisma:seed
+npm run verify:test-db
 ```
 
-The seed creates the initial permissions, the `SUPERADMIN`, `ADMIN`, `MANAGER`,
-and `FRONT_DESK` roles, and the first superadmin account. It is idempotent and
-does not replace the password of an existing superadmin. Set the four
-`BOOTSTRAP_ADMIN_*` variables before running it. The first superadmin is required
-to change the temporary password when authentication endpoints become available.
+## Documentation
 
-## Identity persistence
+Full guides, integration contracts, and architecture notes are indexed in [docs/README.md](./docs/README.md):
 
-The current Prisma schema contains the approved identity, audit, and
-accommodation inventory and package models:
+- [Development Setup Guide](./docs/guides/development-setup.md)
+- [Docker Development Quick Guide](./docs/guides/docker-development.md)
+- [Local Docker Deployment Guide](./docs/guides/local-deployment.md)
+- [Local Media Guide](./docs/guides/local-media.md)
+- [Local Email Guide](./docs/guides/local-email.md)
+- [Public Catalog Cache Guide](./docs/guides/catalog-cache.md)
 
-- `User` for staff login identity
-- `Role` and `Permission` for database-backed authorization
-- `RolePermission` for explicit role assignments
-- `AuthSession` for revocable, per-device refresh sessions
-- `AuditLog` for append-only security and administrative history
-- `AccommodationType`, `AccommodationUnit`, `Amenity`, and
-  `AccommodationTypeAmenity` for physical accommodation inventory
-- `Package`, `PackageAccommodationRequirement`, and `PackageInclusion` for
-  customer-facing package configuration
-- Reservation, guest/occupant, accommodation-requirement, and unit-assignment
-  records for booking operations
-- `Payment`, `PaymentRefund`, and `PaymentSubmission` for verified ledger
-  entries and private customer payment claims
+## Related Repositories
 
-Staff HR records, check-in/check-out, maintenance, notifications, and online
-payment-gateway processing remain future modules.
-
-## Authentication configuration
-
-Use separate random values of at least 32 characters for `JWT_ACCESS_SECRET` and
-`JWT_REFRESH_SECRET`; startup validation rejects identical secrets. In production,
-serve the API over HTTPS and set `AUTH_COOKIE_SECURE=true`. `SameSite=None` is
-accepted only with secure cookies enabled.
-
-## Foundation behavior
-
-- Strict Zod validation for environment configuration and future request DTOs
-- Structured request-aware JSON logging with sensitive headers redacted
-- Helmet security headers, explicit CORS origins, and global rate limiting
-- Zod-backed OpenAPI generation
-- Prisma 7 with the Neon serverless adapter
-- Graceful application and database-client shutdown
+- **Admin Dashboard**: [khenshi/munimuni-resort-admin](https://github.com/khenshi/munimuni-resort-admin)
+- **Guest Booking Frontend**: [khenshi/munimuni_resort_booking](https://github.com/khenshi/munimuni_resort_booking)
